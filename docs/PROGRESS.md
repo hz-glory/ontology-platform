@@ -11,7 +11,7 @@
 | 当前分支 | `main` |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑 | M1：认证、租户、成员、项目、Onboarding |
-| M1 状态 | 刚开始，仅新增共享枚举文件，尚未接入 |
+| M1 状态 | 配置基础完成；下一步 `security.py` |
 | 工作区 | 本文件提交后应保持 clean |
 
 ### 本轮已完成
@@ -23,10 +23,15 @@
   - `packages/core/odp_core/enums.py`
   - 包含 `Role`、`UserStatus`、`AuthTokenType`、`ProjectStatus`、`ActorType`、`EmailTemplate`
   - 该文件目前没有被任何代码引用。
+- 完成 M1 配置基础：
+  - 新增 `argon2-cffi`、`PyJWT`、`email-validator` 依赖并更新 `uv.lock`。
+  - `Settings` 增加 JWT（secret/issuer/audience/TTL）、密码最小长度、登录限流、SMTP、交易邮件 TTL、邀请 TTL、项目上限。
+  - 生产环境拒绝默认或过短的 `JWT_SECRET`；`SMTP_FROM` 做邮箱格式校验。
+  - `.env.example` 同步新增配置。
 
 ### 已暂停事项
 
-- 未开始 M1 的依赖、模型、迁移、API、UI。
+- 未开始 M1 的 `security.py`、模型、迁移、API、UI。
 - 未修改 PRD、schema、M0 基线。
 - 临时 PostgreSQL 已停止；本地服务进程已清理。
 
@@ -228,12 +233,8 @@ M1 验收目标：
 
 按以下顺序，不要一次性跳到 M2：
 
-1. 更新 `pyproject.toml`：
-   - `argon2-cffi`
-   - `pyjwt`
-   - `email-validator`
-   - 如做 OIDC：`authlib`
-2. 扩展 `odp_core/settings.py`：JWT、邮件、邀请、限流、项目上限。
+1. [x] 更新 `pyproject.toml`：`argon2-cffi`、`pyjwt`、`email-validator`。
+2. [x] 扩展 `odp_core/settings.py`：JWT、邮件、邀请、限流、项目上限。
 3. 新增 `odp_core/security.py`：Argon2、JWT、opaque token、hash、slugify。
 4. 扩展 `odp_db/models.py` 并新增 `0002_auth_tenancy.py`。
 5. 补 `odp_api/errors.py`、认证依赖、RBAC 依赖。
@@ -247,6 +248,8 @@ M1 验收目标：
 9. 再实现 Web 登录、注册、验证、Onboarding、项目/成员页面。
 10. 更新 `README.md`、本文件、必要时新增 ADR。
 11. 最后提交 M1。
+
+> 当前只做第 3 步，完成并验证后暂停。不要在同一轮继续第 4 步。
 
 ## 6. 环境恢复提示
 
@@ -314,6 +317,7 @@ npm run build
   仓库没有配置持久 git 身份。
 - `next lint` 是 Next 15 的旧命令；M2 前可考虑迁移到 ESLint CLI，但不是 M1 阻塞项。
 - FastAPI/Starlette 的 TestClient 弃用警告来自 `httpx`，当前测试全部通过；如未来要求零 warning，再迁移到 `httpx2`。
+- `uv.lock` 通过 `[tool.uv]` 约束 `argon2-cffi-bindings<26`：26.x 不再提供 macOS x86_64 wheel，本机 Intel 会现场编译且极慢；25.1.0 有可用 wheel。
 
 ## 8. 当前待办勾选
 
@@ -322,7 +326,7 @@ npm run build
 - [x] M0 提交
 - [x] 设计/PRD 文档迁移到 `docs/`
 - [x] 新增 M1 共享枚举（未接入）
-- [ ] M1 依赖与 settings
+- [x] M1 依赖与 settings
 - [ ] M1 模型与迁移
 - [ ] M1 密码/JWT/refresh
 - [ ] M1 注册/登录/验证/重置

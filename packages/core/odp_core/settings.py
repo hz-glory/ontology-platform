@@ -5,7 +5,8 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, field_validator
+from email_validator import EmailNotValidError, validate_email
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,6 +37,35 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 
+    # Authentication. Production deployments must override the development secret.
+    jwt_secret: str = "dev-only-change-me"
+    jwt_algorithm: Literal["HS256"] = "HS256"
+    jwt_issuer: str = "odp-core"
+    jwt_audience: str = "odp-web"
+    jwt_access_ttl: int = Field(default=900, gt=0)
+    jwt_refresh_ttl: int = Field(default=2_592_000, gt=0)
+
+    password_min_length: int = Field(default=12, ge=8, le=128)
+    login_rate_limit_attempts: int = Field(default=10, gt=0)
+    login_rate_limit_window_seconds: int = Field(default=60, gt=0)
+
+    # Transactional email. "smtp" is used by local MailHog and production SMTP;
+    # "console" is a development fallback that logs the message instead.
+    email_backend: Literal["smtp", "console"] = "smtp"
+    smtp_host: str = "localhost"
+    smtp_port: int = Field(default=1025, gt=0, le=65535)
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "no-reply@example.com"
+    smtp_from_name: str = "ODP Core"
+    smtp_use_tls: bool = False
+
+    email_verification_ttl: int = Field(default=86_400, gt=0)
+    password_reset_ttl: int = Field(default=3_600, gt=0)
+    invitation_ttl: int = Field(default=604_800, gt=0)
+
+    max_projects_per_tenant: int = Field(default=10, ge=1, le=100)
+
     worker_poll_interval: float = 1.0
     worker_max_attempts: int = 8
     worker_id: str = "worker-local"
@@ -46,6 +76,25 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
+
+    @field_validator("smtp_from")
+    @classmethod
+    def validate_smtp_from(cls, value: str) -> str:
+        try:
+            validate_email(value, check_deliverability=False)
+        except EmailNotValidError as exc:
+            raise ValueError("SMTP_FROM must be a valid email address") from exc
+        return value
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self) -> Settings:
+        if self.is_production and (
+            self.jwt_secret == "dev-only-change-me" or len(self.jwt_secret) < 32
+        ):
+            raise ValueError(
+                "JWT_SECRET must be at least 32 characters and must not use the development default in production"
+            )
+        return self
 
     @property
     def is_production(self) -> bool:
