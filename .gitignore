@@ -1,0 +1,38 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+.turbo/
+
+# Build / runtime
+dist/
+build/
+*.log
+.DS_Store
+coverage/
+tmp/
+
+# Local data
+postgres-data/
+minio-data/
+
+# TypeScript incremental build
+*.tsbuildinfo

@@ -1,0 +1,141 @@
+# ODP Core
+
+Ontology Delivery Platform: a multi-tenant SaaS semantic layer that turns one
+ontology schema into object storage, generated forms, REST APIs, actions,
+approvals, audit events, and agent tools.
+
+The product contract is [`odp-prd.md`](./odp-prd.md). It is the source of truth
+for scope, APIs, data model, milestones, and acceptance criteria.
+
+## Status
+
+**M0 complete** — repository, local runtime, first migration, health checks, and
+CI. Authentication, ontology editing, object data, and MCP runtime start in M1
+and later milestones.
+
+| Area | M0 state |
+|---|---|
+| Python runtime | FastAPI API, worker loop, MCP service shell |
+| Web | Next.js 15 App Router shell and service status page |
+| Database | PostgreSQL 16, Alembic baseline (`tenants`, `projects`, `job_queue`) |
+| Local stack | Docker Compose + `make dev` |
+| Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
+| CI | Ruff, mypy, pytest, migrations, schema validation, web build, Docker build |
+
+## Requirements
+
+- Python 3.12
+- [uv](https://docs.astral.sh/uv/)
+- Node.js 22 + npm
+- Docker + Docker Compose (for PostgreSQL, MinIO, MailHog)
+- `make`
+
+## Quick start
+
+```bash
+cp .env.example .env
+make install
+
+# PostgreSQL, MinIO, MailHog
+make infra
+
+make migrate
+make seed
+make dev
+```
+
+Services:
+
+| Service | URL |
+|---|---|
+| Web | http://localhost:3000 |
+| API | http://localhost:8000 |
+| API docs | http://localhost:8000/docs |
+| MCP shell | http://localhost:8001 |
+| MinIO console | http://localhost:9001 |
+| MailHog | http://localhost:8025 |
+
+`make dev` starts the four application processes. The web app needs
+`apps/web/node_modules`; run `npm --prefix apps/web install` once.
+
+### Run everything in Docker
+
+```bash
+docker compose up --build
+```
+
+The `migrate` service runs `alembic upgrade head` before API, worker, and MCP
+start.
+
+## Common commands
+
+```bash
+make help          # list targets
+make test          # pytest
+make lint          # ruff + mypy
+make schema        # validate ontology examples
+make check         # lint + test + schema
+make smoke         # curl health endpoints
+make migrate          # apply migrations
+make migrate-down     # roll back
+make migration-check  # fail on model/migration drift
+make revision m="add auth tables"
+make seed          # M0 demo tenant/project
+```
+
+Web checks:
+
+```bash
+make web-install
+make web-check
+```
+
+## Repository layout
+
+```text
+apps/
+  api/             FastAPI application
+  worker/          PostgreSQL-backed job loop
+  mcp/             MCP service shell (runtime arrives in M6)
+  web/             Next.js application
+packages/
+  core/            IDs, settings, logging
+  db/              SQLAlchemy models, session, Alembic migrations
+schema/            Ontology JSON Schemas and reference packs
+scripts/           Dev, seed, and smoke helpers
+infra/docker/      Shared Python image
+docs/adr/          Architecture decisions
+tests/             Unit/API tests
+```
+
+## M0 boundaries
+
+Implemented:
+
+- UUIDv7 identifiers.
+- Environment-backed settings and structured JSON logs.
+- Tenant/project/job queue tables.
+- Worker queue claim/fail/retry loop (no handlers yet).
+- Health and readiness endpoints.
+- Next.js shell with live API health.
+- CI and local/docker run paths.
+
+Deliberately not implemented yet:
+
+- Registration, login, sessions, invitations.
+- Ontology designer, validation, publish.
+- Object data, manual entry, CSV import.
+- Action runtime, approvals, audit, outbox.
+- Real MCP protocol handling. `POST /mcp` returns `501 MCP_NOT_IMPLEMENTED`.
+
+## Security notes
+
+- `.env` is git-ignored. `.env.example` contains local-only defaults.
+- Never commit real tokens, database passwords, or encryption keys.
+- API docs are disabled when `APP_ENV=production`.
+- The current Docker Compose file is for local development, not production.
+
+## Next milestone
+
+M1: registration/login, refresh tokens, tenants, memberships, invitations, and
+onboarding. See `odp-prd.md` §11.1.

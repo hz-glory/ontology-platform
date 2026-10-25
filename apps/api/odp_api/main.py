@@ -1,0 +1,70 @@
+"""FastAPI application entry point."""
+
+from __future__ import annotations
+
+import logging
+
+import uvicorn
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from odp_api.middleware.request_id import RequestIdMiddleware
+from odp_api.routers import health
+from odp_core.logging import configure_logging
+from odp_core.settings import get_settings
+
+logger = logging.getLogger(__name__)
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    configure_logging(settings.service_name, settings.log_level)
+
+    app = FastAPI(
+        title="ODP Core API",
+        summary="Ontology Delivery Platform API",
+        version=settings.version,
+        docs_url=None if settings.is_production else "/docs",
+        redoc_url=None,
+    )
+
+    app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Request-Id"],
+    )
+
+    app.include_router(health.router)
+
+    @app.get("/", include_in_schema=False)
+    def root() -> dict[str, str]:
+        return {
+            "service": settings.service_name,
+            "version": settings.version,
+            "docs": "/docs" if not settings.is_production else "disabled",
+            "health": "/healthz",
+            "ready": "/readyz",
+        }
+
+    return app
+
+
+app = create_app()
+
+
+def run() -> None:
+    settings = get_settings()
+    uvicorn.run(
+        "odp_api.main:app",
+        host="0.0.0.0",
+        port=8000,
+        log_level=settings.log_level.lower(),
+    )
+
+
+if __name__ == "__main__":
+    run()

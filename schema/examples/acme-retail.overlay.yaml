@@ -1,0 +1,243 @@
+apiVersion: odp/v1alpha1
+kind: OntologyOverlay
+metadata:
+  name: acme-retail
+  version: 0.1.0
+  layer: L2
+  tenant: acme
+  description: Acme-specific extensions for the retail supply-chain reference pack.
+  owners:
+    - acme-fde
+  labels:
+    customer: acme
+    industry: retail
+  extends:
+    - pack: retail-supply-chain
+      version: "^0.1.0"
+
+spec:
+  patches:
+    # 1. Tenant-specific risk score on orders.
+    - op: add
+      target:
+        kind: ObjectType
+        apiName: Order
+        path: properties
+      value:
+        apiName: riskScore
+        displayName: Risk score
+        description: Acme internal risk score, 0-100.
+        dataType:
+          type: double
+        required: false
+        sensitive: true
+        classification: confidential
+      reason: Acme credit-risk model output.
+      ticket: ACME-1042
+
+    # 2. Tenant-specific supplier compliance tier.
+    - op: add
+      target:
+        kind: ObjectType
+        apiName: Supplier
+        path: properties
+      value:
+        apiName: complianceTier
+        displayName: Compliance tier
+        dataType:
+          type: enum
+          values: [tier_1, tier_2, tier_3]
+        required: false
+      reason: Acme procurement segmentation.
+      ticket: ACME-1043
+
+    # 3. Cap standard approval at 10,000; high-value refunds go to a separate action.
+    - op: replace
+      target:
+        kind: ActionType
+        apiName: ApproveRefund
+        path: submissionCriteria
+      value:
+        - engine: cel
+          expression: "refund.status == 'pending'"
+          message: Refund must be pending.
+          severity: error
+        - engine: cel
+          expression: "approvedAmount.amount <= 10000.0"
+          message: Amounts above 10,000 require CFO approval.
+          severity: error
+        - engine: cel
+          expression: "approvedAmount.currency == refund.amount.currency"
+          message: Currency must match the refund.
+          severity: error
+        - engine: cel
+          expression: "user.groups.exists(g, g == 'finance-approvers')"
+          message: Only finance approvers can approve refunds.
+          severity: error
+      reason: Acme delegation-of-authority policy.
+      ticket: ACME-1050
+
+    # 4. Tighten autonomy for the standard approval.
+    - op: replace
+      target:
+        kind: ActionType
+        apiName: ApproveRefund
+        path: governance.autonomy.maxLevel
+      value: L2
+      reason: Human approval required above L2.
+      ticket: ACME-1050
+
+    # 5. Add a tenant-specific notification.
+    - op: add
+      target:
+        kind: ActionType
+        apiName: ApproveRefund
+        path: sideEffects
+      value:
+        type: notification
+        template: acme-refund-approved
+        payload:
+          refundId: "$refund.refundId"
+          approvedAmount: "$approvedAmount"
+        delivery: outbox
+        idempotencyKey: "acme-notification:$refund.refundId:$action.id"
+      reason: Notify Acme finance shared mailbox.
+      ticket: ACME-1051
+
+    # 6. Add a compliance guardrail to supplier assignment.
+    - op: add
+      target:
+        kind: ActionType
+        apiName: AssignSupplier
+        path: submissionCriteria
+      value:
+        engine: cel
+        expression: "supplier.complianceTier != 'tier_3'"
+        message: Tier 3 suppliers require procurement committee approval.
+        severity: error
+      reason: Acme procurement policy.
+      ticket: ACME-1060
+
+    # 7. High-value refund action, only CFO can execute.
+    - op: add
+      target:
+        kind: ActionType
+        apiName: ApproveRefundHighValue
+      value:
+        apiName: ApproveRefundHighValue
+        displayName: Approve high-value refund
+        description: Approve a pending refund above 10,000. Requires CFO approval.
+        status: active
+        parameters:
+          - name: refund
+            displayName: Refund
+            dataType: { type: objectRef, objectType: Refund }
+            required: true
+          - name: approvedAmount
+            displayName: Approved amount
+            dataType: { type: shared, sharedPropertyType: Money }
+            required: true
+          - name: reason
+            displayName: Reason
+            dataType: { type: string }
+            required: true
+            validation:
+              engine: cel
+              expression: "size(reason) >= 20"
+              message: High-value approvals require a detailed reason.
+        rules:
+          - type: modifyObject
+            object: "$refund"
+            assignments:
+              status: approved
+              approvedAmount: "$approvedAmount"
+              decidedAt: "$now"
+              decisionNotes: "$reason"
+          - type: createObject
+            objectType: RefundDecision
+            id: "$uuid"
+            assignments:
+              decisionId: "$uuid"
+              decisionNumber: "$uuid"
+              decision: approved
+              decidedAt: "$now"
+              notes: "$reason"
+              refundId: "$refund.refundId"
+        submissionCriteria:
+          - engine: cel
+            expression: "refund.status == 'pending'"
+            message: Refund must be pending.
+            severity: error
+          - engine: cel
+            expression: "approvedAmount.amount > 10000.0"
+            message: Use the standard approval action for amounts up to 10,000.
+            severity: error
+          - engine: cel
+            expression: "approvedAmount.amount <= refund.amount.amount"
+            message: Approved amount cannot exceed the requested amount.
+            severity: error
+          - engine: cel
+            expression: "user.groups.exists(g, g == 'cfo')"
+            message: Only CFO can approve high-value refunds.
+            severity: error
+        sideEffects:
+          - type: event
+            topic: retail.refund.approved
+            payload:
+              refundId: "$refund.refundId"
+              approvedAmount: "$approvedAmount"
+              tier: high_value
+            delivery: outbox
+            idempotencyKey: "$refund.refundId:$action.id"
+        permissions:
+          execute:
+            roles: [cfo]
+            groups: [finance]
+        governance:
+          riskTier: critical
+          autonomy:
+            maxLevel: L2
+            requiresHumanApproval: true
+            approval:
+              roles: [cfo]
+              quorum: 2
+              timeout: PT48H
+          reversible: true
+          compensation:
+            action: ReverseRefund
+            window: PT24H
+            mode: manual
+        projections:
+          mcp:
+            enabled: true
+            toolName: approve_refund_high_value
+            description: Approve a high-value refund; requires CFO approval.
+            scopes: ["refund:write"]
+          rest:
+            enabled: true
+            method: POST
+            path: /refunds/{refundId}/approve-high-value
+            scopes: ["refund:write"]
+          form:
+            enabled: true
+            layout: two_column
+            submitLabel: Approve high-value refund
+        audit:
+          enabled: true
+          eventType: retail.refund.approved
+          include:
+            parameters: true
+            before: true
+            after: true
+      reason: Acme CFO approval threshold.
+      ticket: ACME-1070
+
+    # 8. Adjust the form label without changing the contract.
+    - op: replace
+      target:
+        kind: ActionType
+        apiName: ApproveRefund
+        path: projections.form.submitLabel
+      value: Approve refund (up to 10,000)
+      reason: Make the threshold visible in the UI.
+      ticket: ACME-1050

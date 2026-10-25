@@ -1,0 +1,156 @@
+"""PostgreSQL-backed worker loop.
+
+M0 provides the queue mechanics only. Import, outbox, and cleanup handlers are
+added with their respective milestones.
+"""
+
+from __future__ import annotations
+
+import logging
+import signal
+import socket
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from odp_core.logging import configure_logging
+from odp_core.settings import get_settings
+from odp_db.models import JobQueue
+from odp_db.session import SessionLocal
+
+logger = logging.getLogger(__name__)
+
+Handler = Callable[[dict[str, Any]], None]
+HANDLERS: dict[str, Handler] = {}
+
+
+def _worker_id() -> str:
+    settings = get_settings()
+    return f"{settings.worker_id}:{socket.gethostname()}"
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def _claim_job(session: Session) -> JobQueue | None:
+    statement = (
+        select(JobQueue)
+        .where(
+            JobQueue.status == "pending",
+            JobQueue.available_at <= func.now(),
+        )
+        .order_by(JobQueue.available_at)
+        .with_for_update(skip_locked=True)
+        .limit(1)
+    )
+    job = session.scalar(statement)
+    if job is None:
+        return None
+
+    job.status = "running"
+    job.locked_by = _worker_id()
+    job.locked_at = _utcnow()
+    session.commit()
+    return job
+
+
+def process_one() -> bool:
+    """Process at most one job. Return True when a job was claimed."""
+
+    settings = get_settings()
+
+    with SessionLocal() as session:
+        job = _claim_job(session)
+        if job is None:
+            return False
+
+        logger.info(
+            "job.claimed",
+            extra={"job_id": str(job.id), "job_type": job.type, "attempt": job.attempts},
+        )
+
+        try:
+            handler = HANDLERS.get(job.type)
+            if handler is None:
+                raise LookupError(f"no handler registered for job type {job.type!r}")
+            handler(job.payload)
+        except Exception as exc:
+            job.attempts += 1
+            job.locked_by = None
+            job.locked_at = None
+            if job.attempts >= settings.worker_max_attempts:
+                job.status = "dead"
+                job.completed_at = _utcnow()
+            else:
+                job.status = "pending"
+                backoff = min(2**job.attempts, 300)
+                job.available_at = _utcnow() + timedelta(seconds=backoff)
+
+            logger.exception(
+                "job.failed",
+                extra={
+                    "job_id": str(job.id),
+                    "job_type": job.type,
+                    "attempt": job.attempts,
+                    "error": str(exc),
+                },
+            )
+            session.commit()
+            return True
+
+        job.status = "succeeded"
+        job.completed_at = _utcnow()
+        job.locked_by = None
+        job.locked_at = None
+        session.commit()
+
+        logger.info("job.succeeded", extra={"job_id": str(job.id), "job_type": job.type})
+        return True
+
+
+def run_forever() -> None:
+    settings = get_settings()
+    stop = False
+
+    def handle_signal(signum: int, _frame: object) -> None:
+        nonlocal stop
+        logger.info("worker.shutdown", extra={"signal": signum})
+        stop = True
+
+    signal.signal(signal.SIGINT, handle_signal)
+    signal.signal(signal.SIGTERM, handle_signal)
+
+    logger.info(
+        "worker.started",
+        extra={
+            "worker_id": _worker_id(),
+            "poll_interval": settings.worker_poll_interval,
+        },
+    )
+
+    while not stop:
+        try:
+            worked = process_one()
+        except Exception:
+            logger.exception("worker.loop_error")
+            worked = False
+
+        if not worked:
+            time.sleep(settings.worker_poll_interval)
+
+    logger.info("worker.stopped", extra={"worker_id": _worker_id()})
+
+
+def run() -> None:
+    settings = get_settings()
+    configure_logging(settings.service_name, settings.log_level)
+    run_forever()
+
+
+if __name__ == "__main__":
+    run()

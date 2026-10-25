@@ -1,0 +1,158 @@
+name: odp
+
+x-python-image: &python-image
+  build:
+    context: .
+    dockerfile: infra/docker/python.Dockerfile
+  image: odp-python:dev
+
+x-python-env: &python-env
+  APP_ENV: development
+  LOG_LEVEL: INFO
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-odp}:${POSTGRES_PASSWORD:-odp}@postgres:5432/${POSTGRES_DB:-odp}
+  PUBLIC_WEB_URL: http://localhost:3000
+  PUBLIC_API_URL: http://localhost:8000
+  MCP_PUBLIC_URL: http://localhost:8001/mcp
+  WORKER_POLL_INTERVAL: "1.0"
+  WORKER_MAX_ATTEMPTS: "8"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-odp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-odp}
+      POSTGRES_DB: ${POSTGRES_DB:-odp}
+    ports:
+      - "5432:5432"
+    volumes:
+      - odp-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-odp} -d ${POSTGRES_DB:-odp}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-odp}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-odp-secret}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - odp-minio:/data
+    restart: unless-stopped
+
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    restart: unless-stopped
+
+  migrate:
+    <<: *python-image
+    command: ["alembic", "-c", "packages/db/alembic.ini", "upgrade", "head"]
+    environment:
+      <<: *python-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *python-image
+    command: ["uvicorn", "odp_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *python-env
+      SERVICE_NAME: odp-api
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  worker:
+    <<: *python-image
+    command: ["python", "-m", "odp_worker"]
+    environment:
+      <<: *python-env
+      SERVICE_NAME: odp-worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-m", "odp_worker.health"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 10s
+    restart: unless-stopped
+
+  mcp:
+    <<: *python-image
+    command: ["uvicorn", "odp_mcp.main:app", "--host", "0.0.0.0", "--port", "8001"]
+    environment:
+      <<: *python-env
+      SERVICE_NAME: odp-mcp
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8001/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    image: odp-web:dev
+    environment:
+      API_INTERNAL_URL: http://api:8000
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+      NEXT_TELEMETRY_DISABLED: "1"
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  odp-postgres:
+  odp-minio:

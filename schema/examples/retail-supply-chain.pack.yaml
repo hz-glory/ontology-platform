@@ -1,0 +1,854 @@
+apiVersion: odp/v1alpha1
+kind: OntologyPack
+metadata:
+  name: retail-supply-chain
+  version: 0.1.0
+  layer: L1
+  tenant: "*"
+  industry: retail
+  description: Reference ontology for retail and supply-chain operations.
+  license: Apache-2.0
+  owners:
+    - odp-content-team
+  labels:
+    domain: supply-chain
+    maturity: reference
+spec:
+  projections:
+    mcp:
+      enabled: true
+      server: odp
+    rest:
+      enabled: true
+      basePath: /api/v1
+    sdk:
+      enabled: true
+      languages: [typescript, python, java]
+
+  sharedPropertyTypes:
+    - apiName: Money
+      displayName: Money
+      description: Amount with ISO 4217 currency.
+      dataType:
+        type: struct
+        fields:
+          amount:
+            type: decimal
+            precision: 18
+            scale: 2
+          currency:
+            type: string
+    - apiName: Address
+      displayName: Address
+      description: Postal address.
+      dataType:
+        type: struct
+        fields:
+          line1: { type: string }
+          line2: { type: string }
+          city: { type: string }
+          region: { type: string }
+          postalCode: { type: string }
+          country: { type: string }
+
+  interfaces:
+    - apiName: Approvable
+      displayName: Approvable
+      description: An entity that can move through an approval decision.
+      properties:
+        - apiName: status
+          displayName: Status
+          dataType: { type: string }
+          required: true
+        - apiName: decidedAt
+          displayName: Decided at
+          dataType: { type: timestamp }
+
+  objectTypes:
+    - apiName: Order
+      displayName: Order
+      pluralDisplayName: Orders
+      description: A customer order containing one or more SKUs.
+      status: active
+      primaryKey: orderId
+      titleKey: orderNumber
+      properties:
+        - apiName: orderId
+          displayName: Order ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: orderNumber
+          displayName: Order number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [draft, submitted, fulfilled, cancelled]
+          required: true
+        - apiName: totalAmount
+          displayName: Total amount
+          dataType: { type: shared, sharedPropertyType: Money }
+          required: true
+          sensitive: true
+          classification: confidential
+        - apiName: supplierId
+          displayName: Supplier ID
+          dataType: { type: string }
+        - apiName: createdAt
+          displayName: Created at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: promisedDeliveryDate
+          displayName: Promised delivery date
+          dataType: { type: date }
+      backing:
+        kind: dataset
+        ref: iceberg://retail/orders
+        objectStorage: v2
+        refresh:
+          mode: batch
+          schedule: "0 2 * * *"
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: order
+        rest:
+          enabled: true
+          path: /orders
+        sdk:
+          enabled: true
+
+    - apiName: Supplier
+      displayName: Supplier
+      pluralDisplayName: Suppliers
+      description: A supplier that provides SKUs and fulfills shipments.
+      status: active
+      primaryKey: supplierId
+      titleKey: name
+      properties:
+        - apiName: supplierId
+          displayName: Supplier ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [active, suspended, onboarding]
+          required: true
+        - apiName: riskTier
+          displayName: Risk tier
+          dataType:
+            type: enum
+            values: [low, medium, high]
+          required: true
+        - apiName: leadTimeDays
+          displayName: Lead time (days)
+          dataType: { type: integer }
+        - apiName: address
+          displayName: Address
+          dataType: { type: shared, sharedPropertyType: Address }
+      backing:
+        kind: dataset
+        ref: iceberg://retail/suppliers
+        objectStorage: v2
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: supplier
+        rest:
+          enabled: true
+          path: /suppliers
+        sdk:
+          enabled: true
+
+    - apiName: SKU
+      displayName: SKU
+      pluralDisplayName: SKUs
+      description: A stock-keeping unit.
+      status: active
+      primaryKey: skuId
+      titleKey: name
+      properties:
+        - apiName: skuId
+          displayName: SKU ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: category
+          displayName: Category
+          dataType: { type: string }
+          required: true
+        - apiName: unitCost
+          displayName: Unit cost
+          dataType: { type: shared, sharedPropertyType: Money }
+          sensitive: true
+          classification: confidential
+        - apiName: active
+          displayName: Active
+          dataType: { type: boolean }
+          required: true
+      backing:
+        kind: dataset
+        ref: iceberg://retail/skus
+        objectStorage: v2
+      governance:
+        riskTier: low
+
+    - apiName: Shipment
+      displayName: Shipment
+      pluralDisplayName: Shipments
+      description: A physical shipment from a supplier to a destination.
+      status: active
+      primaryKey: shipmentId
+      titleKey: trackingNumber
+      properties:
+        - apiName: shipmentId
+          displayName: Shipment ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: trackingNumber
+          displayName: Tracking number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [planned, in_transit, delivered, delayed, cancelled]
+          required: true
+        - apiName: estimatedArrival
+          displayName: Estimated arrival
+          dataType: { type: date }
+        - apiName: actualArrival
+          displayName: Actual arrival
+          dataType: { type: timestamp }
+        - apiName: supplierId
+          displayName: Supplier ID
+          dataType: { type: string }
+        - apiName: orderId
+          displayName: Order ID
+          dataType: { type: string }
+          required: true
+      backing:
+        kind: dataset
+        ref: iceberg://retail/shipments
+        objectStorage: v2
+      governance:
+        riskTier: medium
+
+    - apiName: Refund
+      displayName: Refund
+      pluralDisplayName: Refunds
+      description: A refund request against an order.
+      status: active
+      primaryKey: refundId
+      titleKey: refundNumber
+      interfaces: [Approvable]
+      properties:
+        - apiName: refundId
+          displayName: Refund ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: refundNumber
+          displayName: Refund number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: amount
+          displayName: Amount
+          dataType: { type: shared, sharedPropertyType: Money }
+          required: true
+          sensitive: true
+          classification: confidential
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [pending, approved, rejected, reversed]
+          required: true
+        - apiName: reason
+          displayName: Reason
+          dataType: { type: string }
+          required: true
+        - apiName: requestedAt
+          displayName: Requested at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: decidedAt
+          displayName: Decided at
+          dataType: { type: timestamp }
+        - apiName: decisionNotes
+          displayName: Decision notes
+          dataType: { type: string }
+        - apiName: orderId
+          displayName: Order ID
+          dataType: { type: string }
+          required: true
+      backing:
+        kind: dataset
+        ref: iceberg://retail/refunds
+        objectStorage: v2
+      governance:
+        riskTier: high
+      projections:
+        mcp:
+          enabled: true
+          toolName: refund
+        rest:
+          enabled: true
+          path: /refunds
+        sdk:
+          enabled: true
+
+    - apiName: RefundDecision
+      displayName: Refund decision
+      pluralDisplayName: Refund decisions
+      description: Immutable record of a refund decision.
+      status: active
+      primaryKey: decisionId
+      titleKey: decisionNumber
+      properties:
+        - apiName: decisionId
+          displayName: Decision ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: decisionNumber
+          displayName: Decision number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: decision
+          displayName: Decision
+          dataType:
+            type: enum
+            values: [approved, rejected, reversed]
+          required: true
+        - apiName: decidedAt
+          displayName: Decided at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: notes
+          displayName: Notes
+          dataType: { type: string }
+        - apiName: refundId
+          displayName: Refund ID
+          dataType: { type: string }
+          required: true
+      backing:
+        kind: derived
+        ref: derived://refund-decisions
+        objectStorage: v2
+      governance:
+        riskTier: high
+
+  linkTypes:
+    - apiName: OrderSupplier
+      displayName: Supplier
+      description: The supplier responsible for an order.
+      status: active
+      from: Order
+      to: Supplier
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: supplierId
+        toProperty: supplierId
+
+    - apiName: OrderShipment
+      displayName: Shipments
+      description: Shipments belonging to an order.
+      status: active
+      from: Order
+      to: Shipment
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: orderId
+        toProperty: orderId
+
+    - apiName: OrderRefund
+      displayName: Refunds
+      description: Refunds requested against an order.
+      status: active
+      from: Order
+      to: Refund
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: orderId
+        toProperty: orderId
+
+    - apiName: RefundDecisionLink
+      displayName: Decision
+      description: The decision recorded for a refund.
+      status: active
+      from: Refund
+      to: RefundDecision
+      cardinality: one_to_one
+      foreignKey:
+        fromProperty: refundId
+        toProperty: refundId
+
+    - apiName: SkuSupplier
+      displayName: Suppliers
+      description: Suppliers that can provide a SKU.
+      status: active
+      from: SKU
+      to: Supplier
+      cardinality: many_to_many
+      join:
+        dataset: iceberg://retail/sku_supplier
+        fromProperty: skuId
+        toProperty: supplierId
+        fromColumn: sku_id
+        toColumn: supplier_id
+
+    - apiName: ShipmentSupplier
+      displayName: Supplier
+      description: The supplier fulfilling a shipment.
+      status: active
+      from: Shipment
+      to: Supplier
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: supplierId
+        toProperty: supplierId
+
+  actionTypes:
+    - apiName: ApproveRefund
+      displayName: Approve refund
+      description: Approve a pending refund and record the decision.
+      status: active
+      parameters:
+        - name: refund
+          displayName: Refund
+          dataType: { type: objectRef, objectType: Refund }
+          required: true
+          form:
+            helpText: Select the pending refund to approve.
+        - name: approvedAmount
+          displayName: Approved amount
+          dataType: { type: shared, sharedPropertyType: Money }
+          required: true
+        - name: reason
+          displayName: Reason
+          dataType: { type: string }
+          required: true
+          validation:
+            engine: cel
+            expression: "size(reason) >= 10"
+            message: Reason must be at least 10 characters.
+      rules:
+        - type: modifyObject
+          object: "$refund"
+          assignments:
+            status: approved
+            approvedAmount: "$approvedAmount"
+            decidedAt: "$now"
+            decisionNotes: "$reason"
+        - type: createObject
+          objectType: RefundDecision
+          id: "$uuid"
+          assignments:
+            decisionId: "$uuid"
+            decisionNumber: "$uuid"
+            decision: approved
+            decidedAt: "$now"
+            notes: "$reason"
+            refundId: "$refund.refundId"
+      submissionCriteria:
+        - engine: cel
+          expression: "refund.status == 'pending'"
+          message: Refund must be pending.
+          severity: error
+        - engine: cel
+          expression: "approvedAmount.amount <= refund.amount.amount"
+          message: Approved amount cannot exceed the requested amount.
+          severity: error
+        - engine: cel
+          expression: "approvedAmount.currency == refund.amount.currency"
+          message: Currency must match the refund.
+          severity: error
+        - engine: cel
+          expression: "user.groups.exists(g, g == 'finance-approvers')"
+          message: Only finance approvers can approve refunds.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: retail.refund.approved
+          payload:
+            refundId: "$refund.refundId"
+            approvedAmount: "$approvedAmount"
+          delivery: outbox
+          idempotencyKey: "$refund.refundId:$action.id"
+        - type: notification
+          template: refund-approved
+          payload:
+            refundId: "$refund.refundId"
+          delivery: outbox
+          idempotencyKey: "notification:$refund.refundId:$action.id"
+      permissions:
+        execute:
+          roles: [finance-approver]
+          groups: [finance]
+        read:
+          roles: [finance-reader]
+      governance:
+        riskTier: high
+        autonomy:
+          maxLevel: L3
+          requiresHumanApproval: true
+          approval:
+            roles: [finance-approver]
+            quorum: 1
+            timeout: PT24H
+        reversible: true
+        compensation:
+          action: ReverseRefund
+          window: PT24H
+          mode: manual
+        budget:
+          maxCostUsd: 0.5
+          maxDuration: PT30S
+        dryRun: false
+      execution:
+        mode: sync
+        timeout: PT30S
+      projections:
+        mcp:
+          enabled: true
+          toolName: approve_refund
+          description: Approve a pending refund.
+          scopes: ["refund:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /refunds/{refundId}/approve
+          scopes: ["refund:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Approve refund
+      audit:
+        enabled: true
+        eventType: retail.refund.approved
+        include:
+          parameters: true
+          before: true
+          after: true
+        retention: P365D
+
+    - apiName: RejectRefund
+      displayName: Reject refund
+      description: Reject a pending refund and record the decision.
+      status: active
+      parameters:
+        - name: refund
+          displayName: Refund
+          dataType: { type: objectRef, objectType: Refund }
+          required: true
+        - name: reason
+          displayName: Reason
+          dataType: { type: string }
+          required: true
+          validation:
+            engine: cel
+            expression: "size(reason) >= 10"
+            message: Reason must be at least 10 characters.
+      rules:
+        - type: modifyObject
+          object: "$refund"
+          assignments:
+            status: rejected
+            decidedAt: "$now"
+            decisionNotes: "$reason"
+        - type: createObject
+          objectType: RefundDecision
+          id: "$uuid"
+          assignments:
+            decisionId: "$uuid"
+            decisionNumber: "$uuid"
+            decision: rejected
+            decidedAt: "$now"
+            notes: "$reason"
+            refundId: "$refund.refundId"
+      submissionCriteria:
+        - engine: cel
+          expression: "refund.status == 'pending'"
+          message: Refund must be pending.
+          severity: error
+        - engine: cel
+          expression: "user.groups.exists(g, g == 'finance-approvers')"
+          message: Only finance approvers can reject refunds.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: retail.refund.rejected
+          payload:
+            refundId: "$refund.refundId"
+            reason: "$reason"
+          delivery: outbox
+          idempotencyKey: "$refund.refundId:$action.id"
+      permissions:
+        execute:
+          roles: [finance-approver]
+          groups: [finance]
+      governance:
+        riskTier: medium
+        autonomy:
+          maxLevel: L3
+          requiresHumanApproval: true
+          approval:
+            roles: [finance-approver]
+            quorum: 1
+            timeout: PT24H
+        reversible: false
+      audit:
+        enabled: true
+        eventType: retail.refund.rejected
+        include:
+          parameters: true
+          before: true
+          after: true
+
+    - apiName: ReverseRefund
+      displayName: Reverse refund
+      description: Reverse a previously approved refund. This is also the compensation action for ApproveRefund.
+      status: active
+      parameters:
+        - name: refund
+          displayName: Refund
+          dataType: { type: objectRef, objectType: Refund }
+          required: true
+        - name: reason
+          displayName: Reason
+          dataType: { type: string }
+          required: true
+          validation:
+            engine: cel
+            expression: "size(reason) >= 10"
+            message: Reason must be at least 10 characters.
+      rules:
+        - type: modifyObject
+          object: "$refund"
+          assignments:
+            status: reversed
+            decidedAt: "$now"
+            decisionNotes: "$reason"
+        - type: createObject
+          objectType: RefundDecision
+          id: "$uuid"
+          assignments:
+            decisionId: "$uuid"
+            decisionNumber: "$uuid"
+            decision: reversed
+            decidedAt: "$now"
+            notes: "$reason"
+            refundId: "$refund.refundId"
+      submissionCriteria:
+        - engine: cel
+          expression: "refund.status == 'approved'"
+          message: Only approved refunds can be reversed.
+          severity: error
+        - engine: cel
+          expression: "user.groups.exists(g, g == 'finance-controllers')"
+          message: Only finance controllers can reverse refunds.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: retail.refund.reversed
+          payload:
+            refundId: "$refund.refundId"
+            reason: "$reason"
+          delivery: outbox
+          idempotencyKey: "$refund.refundId:$action.id"
+      permissions:
+        execute:
+          roles: [finance-controller]
+          groups: [finance]
+      governance:
+        riskTier: critical
+        autonomy:
+          maxLevel: L2
+          requiresHumanApproval: true
+          approval:
+            roles: [finance-controller, cfo]
+            quorum: 2
+            timeout: PT48H
+        reversible: false
+      audit:
+        enabled: true
+        eventType: retail.refund.reversed
+        include:
+          parameters: true
+          before: true
+          after: true
+        retention: P365D
+
+    - apiName: AssignSupplier
+      displayName: Assign supplier
+      description: Assign or change the supplier for an order.
+      status: active
+      parameters:
+        - name: order
+          displayName: Order
+          dataType: { type: objectRef, objectType: Order }
+          required: true
+        - name: supplier
+          displayName: Supplier
+          dataType: { type: objectRef, objectType: Supplier }
+          required: true
+        - name: reason
+          displayName: Reason
+          dataType: { type: string }
+          required: true
+      rules:
+        - type: modifyObject
+          object: "$order"
+          assignments:
+            supplierId: "$supplier.supplierId"
+      submissionCriteria:
+        - engine: cel
+          expression: "order.status in ['draft', 'submitted']"
+          message: Supplier can only be changed before fulfillment.
+          severity: error
+        - engine: cel
+          expression: "supplier.status == 'active'"
+          message: Supplier must be active.
+          severity: error
+        - engine: cel
+          expression: "supplier.riskTier != 'high'"
+          message: High-risk suppliers require a separate approval.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: retail.order.supplier_assigned
+          payload:
+            orderId: "$order.orderId"
+            supplierId: "$supplier.supplierId"
+          delivery: outbox
+          idempotencyKey: "$order.orderId:$action.id"
+      permissions:
+        execute:
+          roles: [supply-chain-planner]
+          groups: [supply-chain]
+      governance:
+        riskTier: medium
+        autonomy:
+          maxLevel: L4
+          requiresHumanApproval: false
+        reversible: false
+      audit:
+        enabled: true
+        eventType: retail.order.supplier_assigned
+        include:
+          parameters: true
+          before: true
+          after: true
+
+    - apiName: UpdateShipmentStatus
+      displayName: Update shipment status
+      description: Move a shipment to the next valid status.
+      status: active
+      parameters:
+        - name: shipment
+          displayName: Shipment
+          dataType: { type: objectRef, objectType: Shipment }
+          required: true
+        - name: status
+          displayName: New status
+          dataType:
+            type: enum
+            values: [planned, in_transit, delivered, delayed, cancelled]
+          required: true
+        - name: note
+          displayName: Note
+          dataType: { type: string }
+      rules:
+        - type: modifyObject
+          object: "$shipment"
+          assignments:
+            status: "$status"
+            actualArrival: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "(shipment.status == 'planned' && status in ['in_transit', 'cancelled']) || (shipment.status == 'in_transit' && status in ['delivered', 'delayed', 'cancelled']) || (shipment.status == 'delayed' && status in ['in_transit', 'delivered', 'cancelled'])"
+          message: Invalid shipment status transition.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: retail.shipment.status_changed
+          payload:
+            shipmentId: "$shipment.shipmentId"
+            from: "$shipment.status"
+            to: "$status"
+          delivery: outbox
+          idempotencyKey: "$shipment.shipmentId:$action.id"
+      permissions:
+        execute:
+          roles: [logistics-operator]
+          groups: [logistics]
+      governance:
+        riskTier: low
+        autonomy:
+          maxLevel: L4
+          requiresHumanApproval: false
+        reversible: false
+      audit:
+        enabled: true
+        eventType: retail.shipment.status_changed
+        include:
+          parameters: true
+          before: true
+          after: true
+
+  queryTypes:
+    - apiName: GetRefundSummary
+      displayName: Get refund summary
+      description: Read-only summary of a refund and its latest decision.
+      inputs:
+        - name: refundId
+          displayName: Refund ID
+          dataType: { type: string }
+          required: true
+      output:
+        type: struct
+        fields:
+          refundId: { type: string }
+          status: { type: string }
+          amount: { type: shared, sharedPropertyType: Money }
+          decision: { type: string }
+          decidedAt: { type: timestamp }
+      implementation:
+        language: sql
+        ref: queries/get_refund_summary.sql
+      projections:
+        mcp:
+          enabled: true
+          toolName: get_refund_summary
+          description: Read a refund summary.
+          scopes: ["refund:read"]
+        rest:
+          enabled: true
+          method: GET
+          path: /refunds/{refundId}/summary
+          scopes: ["refund:read"]

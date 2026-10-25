@@ -1,0 +1,84 @@
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+PYTHON_SOURCES := packages apps/api apps/worker apps/mcp tests scripts
+
+.PHONY: help install web-install web-check infra dev api worker mcp web migrate migrate-down migration-check revision seed test lint fmt check schema smoke docker-up docker-down clean
+
+help:
+	@awk 'BEGIN {FS = ":.*##"; printf "ODP Core\n\n"} /^[a-zA-Z_-]+:.*?##/ {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+install: ## Install Python and web dependencies
+	uv sync --extra dev
+	npm --prefix apps/web install
+
+web-install: ## Install web dependencies only
+	npm --prefix apps/web install
+
+web-check: ## Lint, typecheck, and build the web app
+	npm --prefix apps/web run lint
+	npm --prefix apps/web run typecheck
+	npm --prefix apps/web run build
+
+infra: ## Start local PostgreSQL, MinIO, MailHog
+	docker compose up -d postgres minio mailhog
+
+dev: ## Start api + worker + mcp + web locally
+	./scripts/dev.sh
+
+api: ## Start API with reload
+	SERVICE_NAME=odp-api uv run uvicorn odp_api.main:app --reload --host 127.0.0.1 --port 8000
+
+worker: ## Start worker
+	SERVICE_NAME=odp-worker uv run python -m odp_worker
+
+mcp: ## Start MCP service shell
+	SERVICE_NAME=odp-mcp uv run uvicorn odp_mcp.main:app --reload --host 127.0.0.1 --port 8001
+
+web: ## Start Next.js
+	npm --prefix apps/web run dev
+
+migrate: ## Apply database migrations
+	uv run alembic -c packages/db/alembic.ini upgrade head
+
+migrate-down: ## Roll back all migrations
+	uv run alembic -c packages/db/alembic.ini downgrade base
+
+migration-check: ## Fail if models drift from migrations
+	uv run alembic -c packages/db/alembic.ini check
+
+revision: ## Create migration: make revision m="message"
+	@test -n "$(m)" || (echo 'usage: make revision m="message"' && exit 1)
+	uv run alembic -c packages/db/alembic.ini revision --autogenerate -m "$(m)"
+
+seed: ## Seed the M0 demo tenant and project
+	uv run python scripts/seed.py
+
+test: ## Run Python tests
+	uv run pytest
+
+lint: ## Run Python lint and type checks
+	uv run ruff check $(PYTHON_SOURCES)
+	uv run mypy packages/core/odp_core packages/db/odp_db apps/api/odp_api apps/worker/odp_worker apps/mcp/odp_mcp
+
+fmt: ## Format Python code
+	uv run ruff format $(PYTHON_SOURCES)
+	uv run ruff check --fix $(PYTHON_SOURCES)
+
+schema: ## Validate ontology schema examples
+	uv run python schema/validate.py
+
+check: lint test schema ## Run all Python checks
+
+smoke: ## Check local service health endpoints
+	./scripts/smoke.sh
+
+docker-up: ## Build and start the full Docker Compose stack
+	docker compose up --build
+
+docker-down: ## Stop the Docker Compose stack
+	docker compose down
+
+clean: ## Remove local build caches (keeps .venv and node_modules)
+	rm -rf .pytest_cache .mypy_cache .ruff_cache coverage htmlcov
+	find . -type d -name __pycache__ -prune -exec rm -rf {} +
