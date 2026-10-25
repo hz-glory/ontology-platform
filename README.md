@@ -4,8 +4,9 @@ Ontology Delivery Platform: a multi-tenant SaaS semantic layer that turns one
 ontology schema into object storage, generated forms, REST APIs, actions,
 approvals, audit events, and agent tools.
 
-The product contract is [`odp-prd.md`](./odp-prd.md). It is the source of truth
-for scope, APIs, data model, milestones, and acceptance criteria.
+The product contract is [`docs/odp-prd.md`](./docs/odp-prd.md). It is the source
+of truth for scope, APIs, data model, milestones, and acceptance criteria.
+All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
@@ -107,7 +108,7 @@ packages/
 schema/            Ontology JSON Schemas and reference packs
 scripts/           Dev, seed, and smoke helpers
 infra/docker/      Shared Python image
-docs/adr/          Architecture decisions
+docs/              PRD, design notes, ADRs, progress
 tests/             Unit/API tests
 ```
 
@@ -141,4 +142,4 @@ Deliberately not implemented yet:
 ## Next milestone
 
 M1: registration/login, refresh tokens, tenants, memberships, invitations, and
-onboarding. See `odp-prd.md` §11.1.
+onboarding. See `docs/odp-prd.md` §11.1.

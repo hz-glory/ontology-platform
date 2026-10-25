@@ -18,6 +18,7 @@
 
 - 完成并验证 M0 全部骨架。
 - 初始化 git 仓库，M0 已提交。
+- 将 PRD、方案、调研和 Palantir 设计文档迁移到 `docs/`，并更新仓库内引用。
 - 开始 M1，新增：
   - `packages/core/odp_core/enums.py`
   - 包含 `Role`、`UserStatus`、`AuthTokenType`、`ProjectStatus`、`ActorType`、`EmailTemplate`
@@ -304,7 +305,7 @@ npm run build
 - 现有 PRD/方案文档有 Markdown 行尾双空格，`git diff --check` 会报 trailing whitespace，这是原文档格式，不要误删。
 - 新生成文件不要留多余 EOF 空行；提交前用：
   ```bash
-  git diff --cached --check -- . ':!odp-prd.md' ':!odp-solution.md' ':!oss-landscape.md' ':!palantir-l0-basic-plan.md' ':!palantir-ui-reverse.md'
+  git diff --cached --check -- . ':!docs/odp-prd.md' ':!docs/odp-solution.md' ':!docs/oss-landscape.md' ':!docs/palantir-l0-basic-plan.md' ':!docs/palantir-ui-reverse.md'
   ```
 - M0 提交使用临时身份：
   ```bash
@@ -319,6 +320,7 @@ npm run build
 - [x] M0 仓库/CI/Compose/迁移/健康检查
 - [x] M0 本地 Python/Web/真实 PG 验证
 - [x] M0 提交
+- [x] 设计/PRD 文档迁移到 `docs/`
 - [x] 新增 M1 共享枚举（未接入）
 - [ ] M1 依赖与 settings
 - [ ] M1 模型与迁移

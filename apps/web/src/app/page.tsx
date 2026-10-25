@@ -80,7 +80,7 @@ export default async function Home() {
           </p>
           <p className="mt-4 text-2xl font-semibold">PRD v0.1</p>
           <p className="mt-2 text-sm leading-6 text-ink/60">
-            所有接口、schema 和里程碑以仓库根目录的 odp-prd.md 为准。
+            所有接口、schema 和里程碑以 docs/odp-prd.md 为准。
           </p>
         </div>
       </section>

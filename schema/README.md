@@ -2,7 +2,7 @@
 
 This directory contains the first executable draft of the ODP L0 ontology contract.
 
-Product scope, MVP boundaries, API/MCP contracts, and deployment plan are in [`../odp-prd.md`](../odp-prd.md).
+Product scope, MVP boundaries, API/MCP contracts, and deployment plan are in [`../docs/odp-prd.md`](../docs/odp-prd.md).
 
 ## Files
 
