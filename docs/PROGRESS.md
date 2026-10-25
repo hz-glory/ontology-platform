@@ -10,29 +10,24 @@
 |---|---|
 | 当前分支 | `main` |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑 | M1：认证、租户、成员、项目、Onboarding |
-| M1 状态 | 配置基础完成；下一步 `security.py` |
+| 当前里程碑 | E1：本体建模核心（认证/成员延后） |
+| E1 状态 | 计划已重排，尚未开始实现 |
 | 工作区 | 本文件提交后应保持 clean |
 
 ### 本轮已完成
 
-- 完成并验证 M0 全部骨架。
-- 初始化 git 仓库，M0 已提交。
-- 将 PRD、方案、调研和 Palantir 设计文档迁移到 `docs/`，并更新仓库内引用。
-- 开始 M1，新增：
-  - `packages/core/odp_core/enums.py`
-  - 包含 `Role`、`UserStatus`、`AuthTokenType`、`ProjectStatus`、`ActorType`、`EmailTemplate`
-  - 该文件目前没有被任何代码引用。
-- 完成 M1 配置基础：
-  - 新增 `argon2-cffi`、`PyJWT`、`email-validator` 依赖并更新 `uv.lock`。
-  - `Settings` 增加 JWT（secret/issuer/audience/TTL）、密码最小长度、登录限流、SMTP、交易邮件 TTL、邀请 TTL、项目上限。
-  - 生产环境拒绝默认或过短的 `JWT_SECRET`；`SMTP_FROM` 做邮箱格式校验。
-  - `.env.example` 同步新增配置。
+- M0 全部骨架完成并验证。
+- 设计/PRD 文档迁移到 `docs/`，并更新仓库内引用。
+- 根据用户决策重排执行顺序：认证、注册、登录、邮箱验证、邀请、成员/组、Onboarding 延后，优先本体建模核心。
+- 为后续认证保留基础（暂不接入）：
+  - `packages/core/odp_core/enums.py`：Role、UserStatus、AuthTokenType、ProjectStatus、ActorType、EmailTemplate。
+  - `Settings`：JWT、密码、登录限流、SMTP、邮件/邀请 TTL、项目上限。
+  - 依赖：`argon2-cffi`、`PyJWT`、`email-validator`。
 
-### 已暂停事项
+### 当前暂停点
 
-- 未开始 M1 的 `security.py`、模型、迁移、API、UI。
-- 未修改 PRD、schema、M0 基线。
+- E1 本体建模核心尚未开始实现。
+- 认证与成员功能暂停，但不是取消；E4 完成前不得对真实客户上线。
 - 临时 PostgreSQL 已停止；本地服务进程已清理。
 
 ## 2. M0 交付与验证记录
@@ -117,139 +112,219 @@ npm run build
 - 本机没有 Docker，未实际构建镜像。
 - CI 中已配置 `docker compose config` 和两个镜像构建。
 
-## 3. M1 目标与范围
+## 3. 执行路线调整（2026-10-25）
 
-PRD：`odp-prd.md` 的 5.1、5.2、5.3、7.3、11.1、11.2 Phase 2。
+产品功能范围仍以 `docs/odp-prd.md` 为准；本文件只调整**交付顺序**。
 
-M1 验收目标：
+用户决定：先完成**本体建模核心**。注册、登录、邮箱验证、邀请、成员/组、Onboarding 等认证与协作功能暂缓。认证不会取消，仍然是真实客户上线前的硬门槛。
 
-> 注册 → 创建租户/默认项目 → 登录 → 邀请成员 → 成员接受邀请 → 进入项目。
+### 3.1 新顺序
 
-本里程碑只做认证与租户/项目基础，不进入 M2 本体设计器。
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| E0 | M0 骨架、CI、Compose、迁移、健康检查 | 完成 |
+| E1 | 本体建模核心：pack、草稿、校验、diff、发布、版本、设计器 | **当前** |
+| E2 | 对象数据核心：对象/关系实例、手工录入、CSV、对象浏览器 | 待 E1 复盘后决定 |
+| E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等 | 待定 |
+| E4 | 认证、租户、成员、组、Onboarding（原 M1） | 延后 |
+| E5 | 审批箱、高风险自批限制 | 延后 |
+| E6 | REST OpenAPI、API Key、MCP runtime | 延后 |
+| E7 | FDE support、Helm、监控、备份、压测 | 延后 |
 
-### 计划实现
+当前只推进 E1。完成 E1 后暂停复盘，不自动进入 E2。
 
-1. 数据库表（迁移 `0002_auth_tenancy`）
-   - `users`
-   - `user_identities`（先建表，OIDC 可后接）
-   - `sessions`
-   - `auth_tokens`
-   - `invitations`
-   - `memberships`
-   - `groups`
-   - `group_members`
-   - `audit_events`（M1 成员/项目写操作需要）
-   - 扩展 `tenants`：`timezone`、`locale`
-   - 扩展 `projects`：`description`、`template_source`
+### 3.2 暂缓的认证范围
 
-2. 安全基础设施
-   - Argon2id 密码哈希
-   - JWT access token
-   - 随机 refresh token，DB 只存 SHA-256 hash
-   - refresh token 旋转
-   - 邮箱验证 token、重置密码 token、邀请 token
-   - 登录限流（进程内，测试环境关闭；P1 换 Redis）
-   - 生产环境默认 JWT secret 检查
+原 M1 计划保留，但不在当前轮次实现。详细功能见 PRD 5.1–5.3、7.3；到 E4 时再展开任务。
 
-3. API（`/api/v1`）
-   - `POST /auth/register`
-   - `POST /auth/login`
-   - `POST /auth/refresh`
-   - `POST /auth/logout`
-   - `POST /auth/verify-email`
-   - `POST /auth/resend-verification`
-   - `POST /auth/forgot-password`
-   - `POST /auth/reset-password`
-   - `POST /auth/accept-invite`
-   - `GET /me`、`PATCH /me`
-   - `GET /me/sessions`、`DELETE /me/sessions/{id}`
-   - `GET /tenants`、`GET /tenants/{id}`、`PATCH /tenants/{id}`
-   - 成员：列表、邀请、改角色、移除
-   - 组：列表、创建、更新、删除、组成员查询/替换
-   - 项目：列表、创建、详情、更新、归档
-   - Onboarding：状态读取、租户更新、默认项目更新
+- `users` / `user_identities` / `sessions` / `auth_tokens` / `invitations`
+- `memberships` / `groups` / `group_members`
+- 注册、登录、refresh 旋转、邮箱验证、重置密码、邀请接受
+- Onboarding、成员/组设置、交易邮件
+- RBAC、租户隔离、最后 owner 保护
 
-4. 邮件
-   - 通过 `job_queue` 入队 `email.send`
-   - worker 注册 email handler
-   - 模板：邮箱验证、重置密码、邀请
-   - 本地 MailHog；`EMAIL_BACKEND=console` 可作为无 SMTP 回退
-   - 所有 token 只通过链接传递，不返回给前端
+生产前置条件：
 
-5. RBAC 与租户隔离
-   - 角色：owner/admin/builder/operator/viewer/auditor
-   - 非成员访问租户/项目统一 404
-   - builder+ 创建/编辑项目
-   - owner/admin 管理成员和组、归档项目
-   - 至少保留一个 owner
-   - owner 不能移除自己
-   - 移除成员后撤销其 sessions
-   - 未验证用户只允许访问 onboarding 和自身基础信息
+- E4 完成前，系统只能用于本地开发、测试和内部演示。
+- E1–E3 的 API 使用显式 `AUTH_MODE=dev` 的开发 principal；`production` 环境必须拒绝该模式。
+- 所有业务表从第一天带 `tenant_id` / `project_id`，避免后续补租户隔离时改数据模型。
+- 认证完成后，业务路由只替换 principal/RBAC 依赖，不改 ontology 领域模型和版本服务。
 
-6. Web
-   - `/login`
-   - `/register`
-   - `/verify-email`
-   - `/forgot-password`
-   - `/reset-password`
-   - `/accept-invite`
-   - `/onboarding`
-   - `/w/[tenant]/home`
-   - `/w/[tenant]/projects`
-   - `/w/[tenant]/settings/members`
-   - Next 服务端 route handler/server action 代理 API，token 放 HttpOnly cookie
-   - 添加对应 loading/error/empty 状态
+## 4. E1 本体建模核心
 
-7. 测试
-   - 单元：密码、token、slug、JWT
-   - 集成：注册、登录、refresh 旋转、logout、验证、重置、邀请、角色、项目、组、租户隔离
-   - 前端：typecheck + build；E2E 可在 M1 完成后再补 Playwright
-   - 迁移：`alembic check`、upgrade/downgrade 往返
+PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
 
-## 4. 待确认决策
+**E1 验收目标**：
 
-这些是 M1 开始前需要拍板或至少按建议实现的点：
+> 加载 pack → 创建/编辑 draft → 校验 → diff → 发布 v1 → 查看版本 → 回滚生成新 draft → 发布 v2；API 和 Web 都能完成。
 
-1. **注册自动建租户/项目**
-   - PRD 5.1 写“注册后创建用户、租户、默认项目，角色 owner”，同时 onboarding 又要求填租户/项目。
-   - 建议：注册时自动创建租户 + 默认项目，onboarding 只做更新和引导；避免用户撞到空仪表盘。
+### 4.1 范围
 
-2. **未验证邮箱的访问边界**
-   - PRD 5.1 写“只能访问 onboarding”。
-   - 建议：`/auth/*`、`/me`、`/onboarding/*` 允许未验证；租户/项目/成员/组正式 API 要求 `email_verified_at`，否则 403 `EMAIL_NOT_VERIFIED`。
+1. **Ontology kernel**
+   - pack YAML/JSON 加载。
+   - JSON Schema 结构校验。
+   - 语义校验：唯一性、主键/标题键、引用、关系外键、动作参数、规则引用、权限、审批、MCP/REST 冲突、`projections.form` 规则。
+   - 统一 `ValidationIssue` / `ValidationResult`，含 path、code、message、severity、suggestion。
+   - 将 `schema/validate.py` 改为调用 kernel，避免脚本与运行时两套逻辑。
 
-3. **OIDC 范围**
-   - PRD 5.1 要求 Google/Microsoft/Keycloak。
-   - 建议：本轮先完成邮箱密码闭环；先提供 OIDC 配置和明确的 501/未配置响应，完整 OIDC code flow 下一小步补。若要求 M1 必须包含 OIDC，则需增加 Authlib、state/PKCE、callback 和测试。
+2. **持久化**
+   - `ontology_versions`：draft / published / archived，`schema_json` 为 source of truth。
+   - `object_types_index`、`link_types_index`、`action_types_index`：发布后刷新，供查询。
+   - `audit_events`：先建表并写入发布/回滚事件；actor 可空，避免依赖 users。
+   - 每项目最多一个 draft；版本号递增；draft `revision` 乐观锁。
 
-4. **审计表提前到 M1**
-   - PRD 把审计 API 放 M4，但 5.2 要求角色变更写审计。
-   - 建议：M1 建 `audit_events` 表并写事件，M4 再做查询/导出 API。
+3. **服务与 API**
+   - draft 获取/覆盖/丢弃。
+   - validate、diff、publish、versions、rollback、export、import、install-template。
+   - `If-Match` / `expectedRevision`；冲突返回 `409 VERSION_CONFLICT`。
+   - 发布事务：校验 → 版本号 → 写 published → 刷新索引 → 生成新 draft → 写审计。
+   - 只读索引 API：object-types、link-types、action-types。
 
-5. **refresh token 传递**
-   - 建议 API 返回 JSON token 以方便测试；Web 代理层将 refresh token 写入 HttpOnly/SameSite cookie，浏览器不直接访问 FastAPI。
+4. **开发期 principal**
+   - 统一 `current_principal` / `require_role` 接口，底层先返回开发 owner。
+   - `AUTH_MODE=dev` 只允许 development/test；production 必须拒绝启动。
+   - 后续 E4 用 JWT/RBAC 替换依赖，业务服务不改。
+
+5. **模板与种子**
+   - 内置 `retail-supply-chain` 模板，从 `schema/examples/retail-supply-chain.pack.yaml` 安装为 draft。
+   - seed 创建 Acme 项目，并生成/发布一个可立即使用的 ontology 版本。
+   - 确保 API/worker 镜像包含 `schema/` 或打包 schema 资源。
+
+6. **Web 设计器**
+   - 本体概览、对象/关系/动作列表与详情、版本历史。
+   - draft 页面：YAML 编辑、校验、diff、发布、丢弃、导入/导出。
+   - 第一版允许 YAML 编辑；表单化编辑器随后补。
+   - 无登录，使用开发上下文解析 `tenant` / `project`；E4 接入真实会话。
+
+### 4.2 明确不做
+
+- 不做注册、登录、JWT 签发、会话、邀请、成员、组、Onboarding。
+- 不做对象/关系实例存储、手工录入、CSV 导入。
+- 不做 Action Type 运行时执行、审批、outbox 投递。
+- 不做 API Key、MCP runtime、FDE support。
+- 不做 overlay、ProcessPack、ObjectSet、ValueType；这些是 P1 或后续阶段。
+- 不做依赖实例数量的破坏性变更检查；E2 有 objects 表后再接入。
+
+### 4.3 关键决策
+
+1. **JSON Schema 是唯一结构契约**
+   - `schema/odp-ontology-pack.schema.json` 继续作为 source of truth。
+   - Python 只写运行时需要的 typed view / helper，不复制一份 Python schema。
+   - `jsonschema`、`pyyaml` 从 dev 依赖提升为运行时依赖。
+
+2. **draft 存储完整 pack**
+   - draft 存完整 `schema_json`，不存增量 patch，避免编辑过程不可重放。
+   - diff 从两个完整 pack 计算，发布和回滚都可审计、可复现。
+
+3. **发布是事务 + 锁**
+   - 发布时锁 project 行，保证并发发布只有一个成功。
+   - 发布成功后自动复制新 draft；published 不可修改。
+   - 回滚 = 复制历史版本为新的 draft，再走正常发布。
+
+4. **审计先于用户体系**
+   - `audit_events.actor_id` 暂可空，`actor_type` 使用 `development` / `system`。
+   - E4 接入真实用户后补 `user` actor，不回填旧事件语义。
+
+5. **开发 principal 是临时安全边界**
+   - `AUTH_MODE=dev` 是显式开关，不是默认放开。
+   - 所有开发 API 必须在启动时打印警告；production 拒绝 dev 模式。
+   - 不允许把 dev 模式部署到公网。
+
+6. **实例相关校验延后**
+   - 删除属性/改类型/改主键等规则先做结构校验。
+   - 需要对象实例计数的检查在 E2 接入，E1 返回 `warning: INSTANCE_CHECK_DEFERRED`。
+
+7. **Web 先 YAML 后表单**
+   - 先做可闭环的 YAML 编辑器 + validate/diff/publish。
+   - 再做 Object/Property/Link/Action 的表单化编辑，避免第一版 UI 阻塞核心 API。
+
+8. **schema 资源必须进镜像**
+   - 增加 schema 路径配置；Dockerfile 复制 `schema/` 或在包内打包。
+   - 模板安装不得依赖开发机 cwd。
+
+### 4.4 E1 验收
+
+- 零售 pack 可加载、校验通过、安装为 draft、发布 v1。
+- 非法 pack 返回 `ONTOLOGY_INVALID`，含字段路径和错误码。
+- draft revision 冲突返回 `409 VERSION_CONFLICT`。
+- 发布后索引表与版本内容一致，并写入审计事件。
+- 并发发布同一项目只有一个成功。
+- 回滚生成的新 draft 与目标版本一致，可再次发布 v2。
+- YAML/JSON 导出再导入后语义一致。
+- Web 可完成 draft → validate → diff → publish → versions → rollback 闭环。
+- `make check`、迁移 upgrade/downgrade/check、seed、真实 PostgreSQL 集成测试通过。
 
 ## 5. 下次继续的确切步骤
 
-按以下顺序，不要一次性跳到 M2：
+一次只做一项；每项完成、验证、提交后再进入下一项。
 
-1. [x] 更新 `pyproject.toml`：`argon2-cffi`、`pyjwt`、`email-validator`。
-2. [x] 扩展 `odp_core/settings.py`：JWT、邮件、邀请、限流、项目上限。
-3. 新增 `odp_core/security.py`：Argon2、JWT、opaque token、hash、slugify。
-4. 扩展 `odp_db/models.py` 并新增 `0002_auth_tenancy.py`。
-5. 补 `odp_api/errors.py`、认证依赖、RBAC 依赖。
-6. 实现 auth / me / tenants / members / groups / projects / onboarding 路由。
-7. 实现 `odp_worker` email handler 和模板。
-8. 写集成测试并跑：
-   ```bash
-   make check
-   make migration-check
-   ```
-9. 再实现 Web 登录、注册、验证、Onboarding、项目/成员页面。
-10. 更新 `README.md`、本文件、必要时新增 ADR。
-11. 最后提交 M1。
+1. **[下一项] T1：Ontology kernel**
+   - 新建 `packages/core/odp_core/ontology/`：
+     - `loader.py`：YAML/JSON + JSON Schema 加载与结构校验。
+     - `validator.py`：语义校验。
+     - `results.py`：ValidationIssue / ValidationResult / error codes。
+   - 将 `jsonschema`、`pyyaml` 提升为运行时依赖。
+   - 重构 `schema/validate.py` 调用 kernel，保持现有输出兼容。
+   - 用零售 pack、非法 fixtures、边界数据写单元测试。
+   - 验收：`make check` 通过，`schema/validate.py` 输出与现在一致。
 
-> 当前只做第 3 步，完成并验证后暂停。不要在同一轮继续第 4 步。
+2. **T2：Diff engine**
+   - 按集合 + `apiName` 计算 added/removed/changed。
+   - 属性级变化展开；输出按 Object/Link/Action 分组。
+   - 测试新增/删除/改类型/改必填/改默认值。
+
+3. **T3：Ontology 持久化**
+   - 新增模型与迁移 `0002_ontology_versions`：
+     - `ontology_versions`
+     - `object_types_index`
+     - `link_types_index`
+     - `action_types_index`
+     - `audit_events`
+   - 约束：每项目一个 draft、`(project_id, version)` 唯一、draft revision。
+   - 验收：upgrade/downgrade/check 往返。
+
+4. **T4：Draft/Publish 服务 + 开发 principal**
+   - `AUTH_MODE=dev`；production 拒绝。
+   - draft get/put/discard、validate、diff、publish、versions、rollback、export/import。
+   - 事务、project 行锁、发布后索引刷新、审计。
+   - 测试 revision 冲突、并发发布、回滚。
+
+5. **T5：模板安装与 seed**
+   - `install-template` 从 schema/examples 加载零售 pack。
+   - seed 生成 draft 并可发布 v1。
+   - 确保 Docker 镜像包含 schema 资源。
+   - 模板冲突/重复安装行为明确。
+
+6. **T6：REST API**
+   - `/api/v1/projects/{project_id}/ontology/*`。
+   - object-types / link-types / action-types 只读索引。
+   - 统一 `ApiError` envelope、错误码、requestId。
+   - OpenAPI 自动生成；集成测试。
+
+7. **T7：Web 只读本体页面**
+   - `/w/[tenant]/p/[project]/ontology`
+   - `/ontology/objects`、`/ontology/links`、`/ontology/actions`、`/ontology/versions`
+   - 开发上下文解析 seed tenant/project。
+   - lint / typecheck / build。
+
+8. **T8：Web draft 编辑闭环**
+   - YAML 编辑器、validate、diff、publish、discard。
+   - revision 冲突提示与重新加载。
+   - 不使用真实登录；页面明确标记 dev 模式。
+
+9. **T9：Web 表单化设计器**
+   - Object Type 基本信息 / 属性 / 主键标题键。
+   - Link Type from/to/基数/外键。
+   - Action Type 参数/规则/权限/治理/副作用。
+   - Shared Property / Interface 基础编辑。
+   - 任务较大，必要时拆成 T9a–T9d。
+
+10. **T10：E1 验收与收口**
+    - API + Web 端到端验收。
+    - 迁移、seed、真实 PostgreSQL、Docker 配置、README。
+    - 更新本文件并暂停复盘，不自动进入 E2。
+
+> 当前只做 T1。T1 完成并提交后停止，等待下一轮指令。
 
 ## 6. 环境恢复提示
 
@@ -315,24 +390,38 @@ npm run build
   git -c user.name="ODP Core" -c user.email="odp@localhost" commit ...
   ```
   仓库没有配置持久 git 身份。
-- `next lint` 是 Next 15 的旧命令；M2 前可考虑迁移到 ESLint CLI，但不是 M1 阻塞项。
+- `next lint` 是 Next 15 的旧命令；E1 前可考虑迁移到 ESLint CLI，但不是本体核心的阻塞项。
 - FastAPI/Starlette 的 TestClient 弃用警告来自 `httpx`，当前测试全部通过；如未来要求零 warning，再迁移到 `httpx2`。
 - `uv.lock` 通过 `[tool.uv]` 约束 `argon2-cffi-bindings<26`：26.x 不再提供 macOS x86_64 wheel，本机 Intel 会现场编译且极慢；25.1.0 有可用 wheel。
 
 ## 8. 当前待办勾选
 
-- [x] M0 仓库/CI/Compose/迁移/健康检查
-- [x] M0 本地 Python/Web/真实 PG 验证
+### E0 已完成
+
+- [x] M0 仓库 / CI / Compose / 迁移 / 健康检查
+- [x] M0 本地 Python / Web / 真实 PostgreSQL 验证
 - [x] M0 提交
 - [x] 设计/PRD 文档迁移到 `docs/`
-- [x] 新增 M1 共享枚举（未接入）
-- [x] M1 依赖与 settings
-- [ ] M1 模型与迁移
-- [ ] M1 密码/JWT/refresh
-- [ ] M1 注册/登录/验证/重置
-- [ ] M1 租户/成员/组/项目 API
-- [ ] M1 RBAC 与租户隔离测试
-- [ ] M1 邮件 job + 模板
-- [ ] M1 Onboarding API
-- [ ] M1 Web 登录/注册/Onboarding/项目/成员
-- [ ] M1 全量测试与提交
+- [x] 认证配置基础（依赖 + Settings，暂不接入）
+
+### E1 本体建模核心（当前）
+
+- [ ] T1 Ontology kernel：loader + JSON Schema + 语义校验 + 测试
+- [ ] T2 Diff engine
+- [ ] T3 `0002_ontology_versions` 迁移 + 索引 + audit
+- [ ] T4 Draft/Publish 服务 + 开发 principal
+- [ ] T5 模板安装 + seed 零售 pack
+- [ ] T6 REST API + 错误 envelope
+- [ ] T7 Web 只读本体页面
+- [ ] T8 Web YAML draft 编辑闭环
+- [ ] T9 Web 表单化设计器
+- [ ] T10 E1 端到端验收与提交
+
+### 延后（不是取消）
+
+- [ ] E2 对象数据核心
+- [ ] E3 动作运行时核心
+- [ ] E4 认证、租户、成员、Onboarding
+- [ ] E5 审批
+- [ ] E6 REST OpenAPI / API Key / MCP runtime
+- [ ] E7 FDE / Helm / 监控 / 备份

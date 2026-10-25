@@ -2167,6 +2167,8 @@ FEATURE_MULTI_STEP_APPROVAL=false
 | M8 | Helm、监控、备份、压测、启动检查 | staging 部署 + 恢复演练 |
 
 > 每个里程碑 1–2 周；M0–M4 是核心闭环，M5–M8 是产品化。
+>
+> 交付顺序以 [`PROGRESS.md`](./PROGRESS.md) 为准。当前优先本体建模核心，认证/成员/Onboarding 延后，但仍是真实客户上线的前置条件；功能范围不变。
 
 ### 11.2 Coding agent 任务拆分
 

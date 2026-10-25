@@ -11,8 +11,9 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 ## Status
 
 **M0 complete** — repository, local runtime, first migration, health checks, and
-CI. Authentication, ontology editing, object data, and MCP runtime start in M1
-and later milestones.
+CI. The current track is the ontology core: versioned drafts, validation, diff,
+and publish. Authentication and onboarding are deferred until after the core
+modeling loop, but remain release gates.
 
 Current implementation status and the next-session handoff are tracked in
 [`docs/PROGRESS.md`](./docs/PROGRESS.md).
@@ -138,8 +139,11 @@ Deliberately not implemented yet:
 - Never commit real tokens, database passwords, or encryption keys.
 - API docs are disabled when `APP_ENV=production`.
 - The current Docker Compose file is for local development, not production.
+- Authentication is deferred on the current track. Do not expose the API or Web app
+  publicly until the auth/tenancy milestone is complete.
 
 ## Next milestone
 
-M1: registration/login, refresh tokens, tenants, memberships, invitations, and
-onboarding. See `docs/odp-prd.md` §11.1.
+Ontology core: versioned draft/publish, schema validation and diff, object/link/action
+indexes, and the first designer UI. Authentication is deferred and must be completed
+before any real customer deployment. See `docs/PROGRESS.md` for the current order.
