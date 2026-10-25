@@ -13,6 +13,9 @@ for scope, APIs, data model, milestones, and acceptance criteria.
 CI. Authentication, ontology editing, object data, and MCP runtime start in M1
 and later milestones.
 
+Current implementation status and the next-session handoff are tracked in
+[`docs/PROGRESS.md`](./docs/PROGRESS.md).
+
 | Area | M0 state |
 |---|---|
 | Python runtime | FastAPI API, worker loop, MCP service shell |
