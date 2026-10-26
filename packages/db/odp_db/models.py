@@ -1,4 +1,4 @@
-"""M0 tables: tenants, projects, and the PostgreSQL job queue."""
+"""Core tables: tenants, projects, jobs, ontology versions, and audit events."""
 
 from __future__ import annotations
 
@@ -7,10 +7,12 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
     Integer,
+    PrimaryKeyConstraint,
     String,
     UniqueConstraint,
     func,
@@ -19,6 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from odp_core.enums import OntologyVersionStatus
 from odp_core.ids import uuid7
 from odp_db.base import Base, TimestampMixin
 
@@ -56,6 +59,9 @@ class Project(TimestampMixin, Base):
     )
 
     tenant: Mapped[Tenant] = relationship(back_populates="projects")
+    ontology_versions: Mapped[list[OntologyVersion]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
 
 
 class JobQueue(Base):
@@ -85,3 +91,166 @@ class JobQueue(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class OntologyVersion(TimestampMixin, Base):
+    """One immutable published version, or the project's single editable draft."""
+
+    __tablename__ = "ontology_versions"
+    __table_args__ = (
+        CheckConstraint("version >= 1", name="ck_ontology_versions_version_positive"),
+        CheckConstraint("revision >= 1", name="ck_ontology_versions_revision_positive"),
+        CheckConstraint(
+            "status IN ('draft', 'published', 'archived')",
+            name="ck_ontology_versions_status",
+        ),
+        UniqueConstraint("project_id", "version", name="uq_ontology_versions_project_version"),
+        Index(
+            "uq_ontology_versions_project_draft",
+            "project_id",
+            unique=True,
+            postgresql_where=text("status = 'draft'"),
+        ),
+        Index("ix_ontology_versions_project_status", "project_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=OntologyVersionStatus.DRAFT.value,
+        server_default=OntologyVersionStatus.DRAFT.value,
+    )
+    schema_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    change_summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    project: Mapped[Project] = relationship(back_populates="ontology_versions")
+    tenant: Mapped[Tenant] = relationship()
+    object_types: Mapped[list[ObjectTypeIndex]] = relationship(
+        back_populates="version", cascade="all, delete-orphan"
+    )
+    link_types: Mapped[list[LinkTypeIndex]] = relationship(
+        back_populates="version", cascade="all, delete-orphan"
+    )
+    action_types: Mapped[list[ActionTypeIndex]] = relationship(
+        back_populates="version", cascade="all, delete-orphan"
+    )
+
+
+class ObjectTypeIndex(Base):
+    """Query index derived from a published ontology version."""
+
+    __tablename__ = "object_types_index"
+    __table_args__ = (PrimaryKeyConstraint("version_id", "api_name", name="pk_object_types_index"),)
+
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ontology_versions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    api_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    primary_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    title_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+
+    version: Mapped[OntologyVersion] = relationship(back_populates="object_types")
+
+
+class LinkTypeIndex(Base):
+    """Query index derived from a published ontology version."""
+
+    __tablename__ = "link_types_index"
+    __table_args__ = (PrimaryKeyConstraint("version_id", "api_name", name="pk_link_types_index"),)
+
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ontology_versions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    api_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    from_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    to_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    cardinality: Mapped[str] = mapped_column(String(32), nullable=False)
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+
+    version: Mapped[OntologyVersion] = relationship(back_populates="link_types")
+
+
+class ActionTypeIndex(Base):
+    """Query index derived from a published ontology version."""
+
+    __tablename__ = "action_types_index"
+    __table_args__ = (PrimaryKeyConstraint("version_id", "api_name", name="pk_action_types_index"),)
+
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ontology_versions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    api_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    target_object_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+
+    version: Mapped[OntologyVersion] = relationship(back_populates="action_types")
+
+
+class AuditEvent(Base):
+    """Append-only tenant audit event.
+
+    ``project_id`` intentionally has no foreign key: audit rows must survive a
+    project deletion. The migration adds a trigger that rejects UPDATE/DELETE.
+    """
+
+    __tablename__ = "audit_events"
+    __table_args__ = (
+        CheckConstraint(
+            "actor_type IN ('user', 'api_key', 'fde_support', 'system', 'development')",
+            name="ck_audit_events_actor_type",
+        ),
+        Index(
+            "ix_audit_events_tenant_project_created",
+            "tenant_id",
+            "project_id",
+            "created_at",
+        ),
+        Index("ix_audit_events_tenant_created", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    actor_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    event_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    resource_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    before: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    after: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    event_metadata: Mapped[dict[str, Any] | None] = mapped_column("metadata", JSONB, nullable=True)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    tenant: Mapped[Tenant] = relationship()

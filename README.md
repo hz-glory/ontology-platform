@@ -120,6 +120,7 @@ Implemented:
 - UUIDv7 identifiers.
 - Environment-backed settings and structured JSON logs.
 - Tenant/project/job queue tables.
+- Ontology version, published query index, and append-only audit tables.
 - Worker queue claim/fail/retry loop (no handlers yet).
 - Health and readiness endpoints.
 - Next.js shell with live API health.
@@ -128,9 +129,9 @@ Implemented:
 Deliberately not implemented yet:
 
 - Registration, login, sessions, invitations.
-- Ontology designer, draft/publish API, and version history (validation kernel now exists).
+- Ontology designer, draft/publish API, and version history UI (validation, diff, and persistence exist).
 - Object data, manual entry, CSV import.
-- Action runtime, approvals, audit, outbox.
+- Action runtime, approvals, audit write paths, outbox.
 - Real MCP protocol handling. `POST /mcp` returns `501 MCP_NOT_IMPLEMENTED`.
 
 ## Security notes

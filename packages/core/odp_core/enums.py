@@ -41,6 +41,13 @@ class ActorType(StrEnum):
     API_KEY = "api_key"
     FDE_SUPPORT = "fde_support"
     SYSTEM = "system"
+    DEVELOPMENT = "development"
+
+
+class OntologyVersionStatus(StrEnum):
+    DRAFT = "draft"
+    PUBLISHED = "published"
+    ARCHIVED = "archived"
 
 
 class EmailTemplate(StrEnum):

@@ -11,7 +11,7 @@
 | 当前分支 | `main` |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑 | E1：本体建模核心（认证/成员延后） |
-| E1 状态 | T2 完成；下一步 T3 持久化 |
+| E1 状态 | T3 完成；下一步 T4 Draft/Publish 服务 |
 | 工作区 | 本文件提交后应保持 clean |
 
 ### 本轮已完成
@@ -35,10 +35,21 @@
   - 输出按 ObjectType / LinkType / ActionType / SharedPropertyType / Interface / QueryType 分组，并提供 `summary` 和 JSON-ready `to_dict()`。
   - T2 只比较 `spec` 资源集合；pack metadata 和 `spec.projections` 暂不纳入 diff。
   - 新增 9 个 diff 测试，覆盖新增、删除、改类型、改必填、改默认值、重排和分组输出。
+- **T3 完成：Ontology 持久化**
+  - 新增迁移 `0002_ontology_versions` 与模型：
+    - `ontology_versions`：`tenant_id`、`project_id`、`version`、`revision`、`status`、`schema_json`、`change_summary`、`published_at`、`archived_at`。
+    - `object_types_index` / `link_types_index` / `action_types_index`：按版本重建的查询索引。
+    - `audit_events`：append-only 审计表，含 actor、resource、before/after、metadata、IP/UA。
+  - 约束：每项目最多一个 draft（partial unique index）、`(project_id, version)` 唯一、`version >= 1`、`revision >= 1`、状态枚举检查。
+  - `audit_events` 增加 PostgreSQL trigger，禁止 UPDATE / DELETE / TRUNCATE。
+  - `audit_events.project_id` 故意不建外键，保证项目删除后审计仍保留；索引表通过 `version_id` 级联删除。
+  - `ActorType` 增加 `development`；新增 `OntologyVersionStatus`。
+  - 模型测试新增 3 个（全量 39 个），覆盖表注册、关系、约束、partial index、索引表复合主键和 audit 形状。
+  - 真实 PostgreSQL 16.2 验证：`0001 → 0002` upgrade、`alembic check` 无 drift、draft/version 唯一约束、audit trigger、`0002 → 0001 → 0002` downgrade/upgrade 往返均通过。
 
 ### 当前暂停点
 
-- T2 已完成并验证；T3 ontology 持久化尚未开始。
+- T3 已完成并验证；T4 Draft/Publish 服务与开发 principal 尚未开始。
 - 认证与成员功能暂停，但不是取消；E4 完成前不得对真实客户上线。
 - 临时 PostgreSQL 已停止；本地服务进程已清理。
 
@@ -285,7 +296,7 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
    - 属性级变化展开；输出按 Object/Link/Action 分组。
    - 测试新增/删除/改类型/改必填/改默认值。
 
-3. **[下一项] T3：Ontology 持久化**
+3. [x] **T3：Ontology 持久化**
    - 新增模型与迁移 `0002_ontology_versions`：
      - `ontology_versions`
      - `object_types_index`
@@ -295,7 +306,7 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
    - 约束：每项目一个 draft、`(project_id, version)` 唯一、draft revision。
    - 验收：upgrade/downgrade/check 往返。
 
-4. **T4：Draft/Publish 服务 + 开发 principal**
+4. **[下一项] T4：Draft/Publish 服务 + 开发 principal**
    - `AUTH_MODE=dev`；production 拒绝。
    - draft get/put/discard、validate、diff、publish、versions、rollback、export/import。
    - 事务、project 行锁、发布后索引刷新、审计。
@@ -336,7 +347,7 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
     - 迁移、seed、真实 PostgreSQL、Docker 配置、README。
     - 更新本文件并暂停复盘，不自动进入 E2。
 
-> 当前只做 T3。T1/T2 已完成并提交；T3 完成并提交后停止，等待下一轮指令。
+> 当前只做 T4。T1/T2/T3 已完成并提交；T4 完成并提交后停止，等待下一轮指令。
 
 ## 6. 环境恢复提示
 
@@ -406,6 +417,7 @@ npm run build
 - FastAPI/Starlette 的 TestClient 弃用警告来自 `httpx`，当前测试全部通过；如未来要求零 warning，再迁移到 `httpx2`。
 - `uv.lock` 通过 `[tool.uv]` 约束 `argon2-cffi-bindings<26`：26.x 不再提供 macOS x86_64 wheel，本机 Intel 会现场编译且极慢；25.1.0 有可用 wheel。
 - 零售 pack 的 `AssignSupplier` 有两个 `objectRef` 参数，违反 MVP「最多一个 target objectRef」规则；T1 暂不把该规则设为 error，避免破坏现有示例。T2/T4 需要决定：修正 pack，或把该动作明确标为 P1。
+- `audit_events` 的 append-only trigger 会阻止租户硬删除时的级联删除；MVP 暂不支持租户硬删除，启用前需要先定义审计保留/法务保留策略。
 
 ## 8. 当前待办勾选
 
@@ -421,7 +433,7 @@ npm run build
 
 - [x] T1 Ontology kernel：loader + JSON Schema + 语义校验 + 测试
 - [x] T2 Diff engine
-- [ ] T3 `0002_ontology_versions` 迁移 + 索引 + audit
+- [x] T3 `0002_ontology_versions` 迁移 + 索引 + audit
 - [ ] T4 Draft/Publish 服务 + 开发 principal
 - [ ] T5 模板安装 + seed 零售 pack
 - [ ] T6 REST API + 错误 envelope
