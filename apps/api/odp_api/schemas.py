@@ -1,0 +1,160 @@
+"""Pydantic request and response models for the public API."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+
+class ApiModel(BaseModel):
+    """Base model using camelCase JSON keys and snake_case Python fields."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+class ValidationIssueResponse(ApiModel):
+    code: str
+    message: str
+    path: str = ""
+    severity: str
+    stage: str
+    suggestion: str | None = None
+
+
+class ValidationResponse(ApiModel):
+    ok: bool
+    errors: list[ValidationIssueResponse]
+    warnings: list[ValidationIssueResponse]
+
+
+class VersionSummary(ApiModel):
+    id: uuid.UUID
+    version: int
+    revision: int
+    status: str
+    change_summary: dict[str, Any] | None = None
+    published_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class VersionDetail(VersionSummary):
+    pack: dict[str, Any] = Field(alias="schema")
+
+
+class VersionListResponse(ApiModel):
+    versions: list[VersionSummary]
+
+
+class DiffSummary(ApiModel):
+    added: int
+    removed: int
+    changed: int
+    total: int
+
+
+class DiffGroup(ApiModel):
+    added: list[dict[str, Any]] = Field(default_factory=list)
+    removed: list[dict[str, Any]] = Field(default_factory=list)
+    changed: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class OntologyDiffResponse(ApiModel):
+    summary: DiffSummary
+    object_types: DiffGroup = Field(alias="objectTypes")
+    link_types: DiffGroup = Field(alias="linkTypes")
+    action_types: DiffGroup = Field(alias="actionTypes")
+    shared_property_types: DiffGroup = Field(alias="sharedPropertyTypes")
+    interfaces: DiffGroup
+    query_types: DiffGroup = Field(alias="queryTypes")
+
+
+class PublishResponse(ApiModel):
+    published: VersionDetail
+    draft: VersionDetail
+    validation: ValidationResponse
+    diff: OntologyDiffResponse
+
+
+class TemplateResourceRefResponse(ApiModel):
+    collection: str
+    api_name: str
+
+
+class TemplateCounts(ApiModel):
+    object_types: int
+    link_types: int
+    action_types: int
+    shared_property_types: int
+    interfaces: int
+    query_types: int
+
+
+class TemplateSummary(ApiModel):
+    name: str
+    version: str
+    industry: str | None = None
+    description: str | None = None
+    counts: TemplateCounts
+
+
+class TemplateListResponse(ApiModel):
+    templates: list[TemplateSummary]
+
+
+class InstallTemplateRequest(ApiModel):
+    template: str = Field(min_length=1, max_length=100)
+    on_conflict: Literal["error", "skip"] = "error"
+    replace_existing: bool = False
+
+
+class TemplateInstallResponse(ApiModel):
+    template: str
+    draft: VersionDetail
+    validation: ValidationResponse
+    conflicts: list[TemplateResourceRefResponse] = Field(default_factory=list)
+    skipped: list[TemplateResourceRefResponse] = Field(default_factory=list)
+    replaced: bool
+    changed: bool
+
+
+class ImportOntologyRequest(ApiModel):
+    content: str = Field(min_length=1)
+    format: Literal["yaml", "json"] | None = None
+
+
+class ObjectTypeIndexResponse(ApiModel):
+    api_name: str
+    primary_key: str
+    title_key: str
+    config: dict[str, Any]
+
+
+class ObjectTypeListResponse(ApiModel):
+    object_types: list[ObjectTypeIndexResponse]
+
+
+class LinkTypeIndexResponse(ApiModel):
+    api_name: str
+    from_type: str
+    to_type: str
+    cardinality: str
+    config: dict[str, Any]
+
+
+class LinkTypeListResponse(ApiModel):
+    link_types: list[LinkTypeIndexResponse]
+
+
+class ActionTypeIndexResponse(ApiModel):
+    api_name: str
+    target_object_type: str | None = None
+    config: dict[str, Any]
+
+
+class ActionTypeListResponse(ApiModel):
+    action_types: list[ActionTypeIndexResponse]

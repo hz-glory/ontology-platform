@@ -11,7 +11,7 @@
 | 当前分支 | `main` |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑 | E1：本体建模核心（认证/成员延后） |
-| E1 状态 | T5 完成；下一步 T6 REST API |
+| E1 状态 | T6 完成；下一步 T7 Web 只读本体页面 |
 | 工作区 | 本文件提交后应保持 clean |
 
 ### 本轮已完成
@@ -64,12 +64,20 @@
   - Docker runtime 复制 `schema/` 并设置 `ODP_SCHEMA_DIR=/app/schema`。
   - 新增 6 个模板/资产测试；make check 全量 53 个单元/API 测试通过，10 个 PostgreSQL 集成测试默认 skip。
   - 真实 PostgreSQL 16.2 集成验证 10/10 通过；seed 首次输出 `ontology=v1 (published)`，第二次输出 `already published`。
+- **T6 完成：REST API**
+  - 新增 `/api/v1/templates` 与项目本体端点：install-template、draft get/put/validate/diff/publish/discard、versions、rollback、export/import。
+  - 新增只读索引端点：object-types（含详情）、link-types、action-types（含详情），读取最新 published 版本索引。
+  - 统一错误 envelope：`{error:{code,message,details,requestId}}`；覆盖认证、授权、校验、项目/版本/模板冲突和未知路由。
+  - Draft 写操作使用 `If-Match` revision，响应返回 `ETag`；CORS 暴露 `ETag` 和 `Content-Disposition`。
+  - 新增 `apps/api/odp_api/errors.py`、`dependencies.py`、`schemas.py`、`routers/ontology.py`；OpenAPI 自动包含端点与 `ErrorEnvelope`。
+  - 新增 8 个无数据库 API 测试和 2 个 PostgreSQL API 集成测试；make check 全量 61 个单元/API 测试通过，12 个 PostgreSQL 集成测试默认 skip。
+  - 真实 PostgreSQL 16.2 集成验证 12/12 通过（含 T4/T5 + T6 API）。
 
 ### 当前暂停点
 
-- T5 已完成并验证；T6 REST API 尚未开始。
+- T6 已完成并验证；T7 Web 只读本体页面尚未开始。
 - T5 决策：保留 retail pack 的 `AssignSupplier` 双 `objectRef` 参数；模板安装产生 `ACTION_TARGET_AMBIGUOUS` warning，索引里的 `target_object_type` 暂为 null。多目标动作的显式 target 语义留待后续处理。
-- 认证与成员功能暂停，但不是取消；E4 完成前不得对真实客户上线。
+- API 当前仍使用 `AUTH_MODE=dev` 的开发 principal；`AUTH_MODE=none` 返回 401。E4 完成前不得对真实客户上线。
 - 临时 PostgreSQL 已停止；本地服务进程已清理。
 
 ## 2. M0 交付与验证记录
@@ -341,13 +349,14 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
    - Docker runtime 复制 `schema/` 并设置 `ODP_SCHEMA_DIR=/app/schema`。
    - 验收：`make check` 通过；真实 PostgreSQL 16.2 集成测试 10/10 通过；seed 两次执行幂等。
 
-6. **[下一项] T6：REST API**
-   - `/api/v1/projects/{project_id}/ontology/*`。
-   - object-types / link-types / action-types 只读索引。
-   - 统一 `ApiError` envelope、错误码、requestId。
-   - OpenAPI 自动生成；集成测试。
+6. [x] **T6：REST API**
+   - 新增 `/api/v1/templates` 与 `/api/v1/projects/{project_id}/ontology/*` 全量草稿/版本/导入导出/模板端点。
+   - object-types / link-types / action-types 只读索引，读取最新 published 版本。
+   - 统一 `ApiError` envelope、错误码、requestId；`If-Match`/`ETag` revision 控制。
+   - OpenAPI 自动生成并包含 `ErrorEnvelope`；无数据库 + PostgreSQL 集成测试。
+   - 验收：`make check` 通过；真实 PostgreSQL 16.2 集成测试 12/12 通过。
 
-7. **T7：Web 只读本体页面**
+7. **[下一项] T7：Web 只读本体页面**
    - `/w/[tenant]/p/[project]/ontology`
    - `/ontology/objects`、`/ontology/links`、`/ontology/actions`、`/ontology/versions`
    - 开发上下文解析 seed tenant/project。
@@ -459,7 +468,7 @@ npm run build
 - [x] T3 `0002_ontology_versions` 迁移 + 索引 + audit
 - [x] T4 Draft/Publish 服务 + 开发 principal
 - [x] T5 模板安装 + seed 零售 pack
-- [ ] T6 REST API + 错误 envelope
+- [x] T6 REST API + 错误 envelope
 - [ ] T7 Web 只读本体页面
 - [ ] T8 Web YAML draft 编辑闭环
 - [ ] T9 Web 表单化设计器

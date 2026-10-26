@@ -1,0 +1,200 @@
+"""Uniform API error envelope and exception handlers."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from odp_api.schemas import ApiModel
+from odp_core.auth import AuthenticationError, AuthorizationError
+from odp_core.ids import uuid7
+from odp_db.ontology_service import OntologyServiceError
+
+logger = logging.getLogger(__name__)
+
+
+class ApiError(Exception):
+    """An expected API error that is not owned by a domain service."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        status_code: int = 400,
+        details: list[dict[str, Any]] | None = None,
+        hint: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+        self.details = details or []
+        self.hint = hint
+
+
+class ErrorBody(ApiModel):
+    code: str
+    message: str
+    details: list[dict[str, Any]] = Field(default_factory=list)
+    request_id: str
+    hint: str | None = None
+
+
+class ErrorEnvelope(ApiModel):
+    error: ErrorBody
+
+
+ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
+    400: {"model": ErrorEnvelope, "description": "Invalid request or If-Match header"},
+    401: {"model": ErrorEnvelope, "description": "Authentication required"},
+    403: {"model": ErrorEnvelope, "description": "Insufficient role or scope"},
+    404: {"model": ErrorEnvelope, "description": "Resource not found"},
+    409: {"model": ErrorEnvelope, "description": "Revision or resource conflict"},
+    422: {"model": ErrorEnvelope, "description": "Ontology validation failed"},
+    500: {"model": ErrorEnvelope, "description": "Unexpected server error"},
+}
+
+
+def register_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(ApiError, api_error_handler)
+    app.add_exception_handler(AuthenticationError, authentication_error_handler)
+    app.add_exception_handler(AuthorizationError, authorization_error_handler)
+    app.add_exception_handler(OntologyServiceError, ontology_service_error_handler)
+    app.add_exception_handler(RequestValidationError, request_validation_error_handler)
+    app.add_exception_handler(StarletteHTTPException, http_error_handler)
+    app.add_exception_handler(Exception, unhandled_error_handler)
+
+
+async def api_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, ApiError)
+    return _error_response(
+        request,
+        status_code=exc.status_code,
+        code=exc.code,
+        message=exc.message,
+        details=exc.details,
+        hint=exc.hint,
+    )
+
+
+async def authentication_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, AuthenticationError)
+    return _error_response(
+        request,
+        status_code=exc.status_code,
+        code=exc.code,
+        message=exc.message,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+async def authorization_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, AuthorizationError)
+    return _error_response(
+        request,
+        status_code=exc.status_code,
+        code=exc.code,
+        message=exc.message,
+        details=[{"requiredRoles": list(exc.required_roles)}],
+    )
+
+
+async def ontology_service_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, OntologyServiceError)
+    return _error_response(
+        request,
+        status_code=exc.status_code,
+        code=exc.code,
+        message=exc.message,
+        details=exc.details,
+    )
+
+
+async def request_validation_error_handler(
+    request: Request,
+    exc: Exception,
+) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)
+    details = [
+        {
+            "path": ".".join(str(part) for part in error.get("loc", ())),
+            "message": str(error.get("msg", "invalid value")),
+            "type": str(error.get("type", "validation_error")),
+        }
+        for error in exc.errors()
+    ]
+    return _error_response(
+        request,
+        status_code=400,
+        code="INVALID_REQUEST",
+        message="Request validation failed",
+        details=details,
+    )
+
+
+async def http_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, StarletteHTTPException)
+    code = {
+        404: "NOT_FOUND",
+        405: "METHOD_NOT_ALLOWED",
+    }.get(exc.status_code, "HTTP_ERROR")
+    return _error_response(
+        request,
+        status_code=exc.status_code,
+        code=code,
+        message=str(exc.detail),
+    )
+
+
+async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    request_id = _request_id(request)
+    logger.exception("api.unhandled_error request_id=%s", request_id, exc_info=exc)
+    return _error_response(
+        request,
+        status_code=500,
+        code="INTERNAL_ERROR",
+        message="An unexpected error occurred",
+    )
+
+
+def _error_response(
+    request: Request,
+    *,
+    status_code: int,
+    code: str,
+    message: str,
+    details: list[dict[str, Any]] | None = None,
+    hint: str | None = None,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    body = ErrorEnvelope(
+        error=ErrorBody(
+            code=code,
+            message=message,
+            details=details or [],
+            request_id=_request_id(request),
+            hint=hint,
+        )
+    )
+    return JSONResponse(
+        status_code=status_code,
+        content=body.model_dump(by_alias=True, exclude_none=True),
+        headers=headers,
+    )
+
+
+def _request_id(request: Request) -> str:
+    request_id = getattr(request.state, "request_id", None)
+    if isinstance(request_id, str) and request_id:
+        return request_id
+    incoming = request.headers.get("X-Request-Id")
+    if incoming:
+        return incoming
+    return str(uuid7())

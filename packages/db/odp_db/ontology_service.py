@@ -114,6 +114,39 @@ class VersionNotFound(OntologyServiceError):
         )
 
 
+class OntologyNotPublished(OntologyServiceError):
+    code = "ONTOLOGY_NOT_PUBLISHED"
+    status_code = 404
+
+    def __init__(self, project_id: uuid.UUID) -> None:
+        super().__init__(
+            "project has no published ontology",
+            details=[{"projectId": str(project_id)}],
+        )
+
+
+class ObjectTypeNotFound(OntologyServiceError):
+    code = "OBJECT_TYPE_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, api_name: str) -> None:
+        super().__init__(
+            "object type not found",
+            details=[{"apiName": api_name}],
+        )
+
+
+class ActionTypeNotFound(OntologyServiceError):
+    code = "ACTION_TYPE_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, api_name: str) -> None:
+        super().__init__(
+            "action type not found",
+            details=[{"apiName": api_name}],
+        )
+
+
 class RevisionConflict(OntologyServiceError):
     code = "VERSION_CONFLICT"
     status_code = 409
@@ -310,6 +343,82 @@ class OntologyService:
         require_role(principal, MEMBER_ROLES)
         self._project(project_id, principal)
         return self._latest_published(project_id)
+
+    def list_object_types(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+    ) -> list[ObjectTypeIndex]:
+        published = self._require_published(project_id, principal)
+        return list(
+            self.session.scalars(
+                select(ObjectTypeIndex)
+                .where(ObjectTypeIndex.version_id == published.id)
+                .order_by(ObjectTypeIndex.api_name)
+            )
+        )
+
+    def get_object_type(
+        self,
+        project_id: uuid.UUID,
+        api_name: str,
+        principal: Principal,
+    ) -> ObjectTypeIndex:
+        published = self._require_published(project_id, principal)
+        row = self.session.scalar(
+            select(ObjectTypeIndex).where(
+                ObjectTypeIndex.version_id == published.id,
+                ObjectTypeIndex.api_name == api_name,
+            )
+        )
+        if row is None:
+            raise ObjectTypeNotFound(api_name)
+        return row
+
+    def list_link_types(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+    ) -> list[LinkTypeIndex]:
+        published = self._require_published(project_id, principal)
+        return list(
+            self.session.scalars(
+                select(LinkTypeIndex)
+                .where(LinkTypeIndex.version_id == published.id)
+                .order_by(LinkTypeIndex.api_name)
+            )
+        )
+
+    def list_action_types(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+    ) -> list[ActionTypeIndex]:
+        published = self._require_published(project_id, principal)
+        return list(
+            self.session.scalars(
+                select(ActionTypeIndex)
+                .where(ActionTypeIndex.version_id == published.id)
+                .order_by(ActionTypeIndex.api_name)
+            )
+        )
+
+    def get_action_type(
+        self,
+        project_id: uuid.UUID,
+        api_name: str,
+        principal: Principal,
+    ) -> ActionTypeIndex:
+        published = self._require_published(project_id, principal)
+        row = self.session.scalar(
+            select(ActionTypeIndex).where(
+                ActionTypeIndex.version_id == published.id,
+                ActionTypeIndex.api_name == api_name,
+            )
+        )
+        if row is None:
+            raise ActionTypeNotFound(api_name)
+        return row
 
     def validate_draft(
         self,
@@ -776,6 +885,18 @@ class OntologyService:
         if project.status != ProjectStatus.ACTIVE.value:
             raise ProjectArchived(project_id)
         return project
+
+    def _require_published(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+    ) -> OntologyVersion:
+        require_role(principal, MEMBER_ROLES)
+        self._project(project_id, principal)
+        published = self._latest_published(project_id)
+        if published is None:
+            raise OntologyNotPublished(project_id)
+        return published
 
     def _draft(self, project_id: uuid.UUID) -> OntologyVersion | None:
         return self.session.scalar(

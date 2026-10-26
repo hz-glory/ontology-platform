@@ -12,9 +12,9 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 **M0 complete** — repository, local runtime, migrations, health checks, and CI.
 The current track is the ontology core: validation, diff, versioned drafts,
-publish/rollback, template install, and seed data. REST APIs and the designer UI
-are next. Authentication and onboarding are deferred until after the core
-modeling loop, but remain release gates.
+publish/rollback, template install, seed data, and the REST API. The Web designer
+and version history UI are next. Authentication and onboarding are deferred
+until after the core modeling loop, but remain release gates.
 
 Current implementation status and the next-session handoff are tracked in
 [`docs/PROGRESS.md`](./docs/PROGRESS.md).
@@ -25,6 +25,7 @@ Current implementation status and the next-session handoff are tracked in
 | Web | Next.js 15 App Router shell and service status page |
 | Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` |
 | Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1 |
+| API | `/api/v1` ontology draft/version/template/index endpoints, ETag revisions, uniform errors, OpenAPI |
 | Local stack | Docker Compose + `make dev` |
 | Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
 | CI | Ruff, mypy, pytest, migrations, schema validation, web build, Docker build |
@@ -131,7 +132,7 @@ Implemented:
 Deliberately not implemented yet:
 
 - Registration, login, sessions, invitations.
-- Ontology REST API, designer, and version history UI (validation, diff, persistence, draft/publish service, template install, and seed exist).
+- Ontology designer and version history UI (validation, diff, persistence, draft/publish service, template install, seed, and REST API exist).
 - Object data, manual entry, CSV import.
 - Action runtime, approvals, audit write paths, outbox.
 - Real MCP protocol handling. `POST /mcp` returns `501 MCP_NOT_IMPLEMENTED`.
@@ -148,7 +149,7 @@ Deliberately not implemented yet:
 
 ## Next milestone
 
-Finish E1: expose the ontology service through the REST API, then build the
-read-only and YAML draft-editing Web experiences. Authentication is deferred and
-must be completed before any real customer deployment. See `docs/PROGRESS.md`
-for the current order.
+Finish E1: build the read-only ontology pages and the YAML draft-editing Web
+experience on top of the REST API. Authentication is deferred and must be
+completed before any real customer deployment. See `docs/PROGRESS.md` for the
+current order.
