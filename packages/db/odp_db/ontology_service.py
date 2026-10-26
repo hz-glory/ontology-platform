@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -27,11 +26,20 @@ from odp_core.enums import (
     ProjectStatus,
 )
 from odp_core.ontology import (
+    RESOURCE_COLLECTIONS,
     OntologyDiff,
+    TemplateNotFoundError,
+    TemplateResourceRef,
     ValidationResult,
     ValidationStage,
     diff_packs,
+    find_template_conflicts,
+    find_template_overlap,
     load_json_schema,
+    load_template_pack,
+    merge_template_pack,
+    pack_schema_path,
+    template_warnings,
     validate_pack_semantics,
     validate_schema,
 )
@@ -42,18 +50,6 @@ from odp_db.models import (
     ObjectTypeIndex,
     OntologyVersion,
     Project,
-)
-
-PACK_SCHEMA_FILENAME = "odp-ontology-pack.schema.json"
-PACK_SCHEMA_DIR_ENV = "ODP_SCHEMA_DIR"
-
-_SCHEMA_COLLECTIONS = (
-    "objectTypes",
-    "linkTypes",
-    "actionTypes",
-    "sharedPropertyTypes",
-    "interfaces",
-    "queryTypes",
 )
 
 
@@ -165,6 +161,29 @@ class OntologyInvalid(OntologyServiceError):
         self.validation = validation
 
 
+class TemplateNotFound(OntologyServiceError):
+    code = "TEMPLATE_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, template: str) -> None:
+        super().__init__(
+            "ontology template not found",
+            details=[{"template": template}],
+        )
+
+
+class TemplateConflict(OntologyServiceError):
+    code = "TEMPLATE_CONFLICT"
+    status_code = 409
+
+    def __init__(self, conflicts: tuple[TemplateResourceRef, ...]) -> None:
+        super().__init__(
+            "template contains resources that conflict with the project draft",
+            details=[conflict.to_dict() for conflict in conflicts],
+        )
+        self.conflicts = conflicts
+
+
 @dataclass(frozen=True, slots=True)
 class PublishResult:
     """Result of a successful publish transaction."""
@@ -175,30 +194,23 @@ class PublishResult:
     diff: OntologyDiff
 
 
+@dataclass(frozen=True, slots=True)
+class TemplateInstallResult:
+    """Result of installing a built-in template into a project draft."""
+
+    template: str
+    draft: OntologyVersion
+    validation: ValidationResult
+    conflicts: tuple[TemplateResourceRef, ...] = ()
+    skipped: tuple[TemplateResourceRef, ...] = ()
+    replaced: bool = False
+    changed: bool = True
+
+
 def default_schema_path() -> Path:
-    """Resolve the pack schema for the package and Docker layouts.
+    """Resolve the pack schema for the package and Docker layouts."""
 
-    ``ODP_SCHEMA_DIR`` may point at either the schema directory or the schema
-    file itself. A later template task will pin the path in the image.
-    """
-
-    override = os.environ.get(PACK_SCHEMA_DIR_ENV)
-    if override:
-        candidate = Path(override)
-        if candidate.is_file():
-            return candidate
-        directory_candidate = candidate / PACK_SCHEMA_FILENAME
-        if directory_candidate.is_file():
-            return directory_candidate
-
-    for parent in Path(__file__).resolve().parents:
-        candidate = parent / "schema" / PACK_SCHEMA_FILENAME
-        if candidate.is_file():
-            return candidate
-
-    raise FileNotFoundError(
-        f"cannot find {PACK_SCHEMA_FILENAME}; set {PACK_SCHEMA_DIR_ENV} to the schema directory"
-    )
+    return pack_schema_path()
 
 
 @lru_cache(maxsize=4)
@@ -475,6 +487,128 @@ class OntologyService:
             )
             self.session.flush()
             return draft
+
+    def install_template(
+        self,
+        project_id: uuid.UUID,
+        template_name: str,
+        principal: Principal,
+        *,
+        expected_revision: int | None = None,
+        on_conflict: Literal["error", "skip"] = "error",
+        replace_existing: bool = False,
+    ) -> TemplateInstallResult:
+        """Install a built-in template as the project draft.
+
+        With no existing draft the pack is copied verbatim. If a draft or
+        published version exists, same-name resources are merged only when they
+        do not conflict. ``on_conflict="skip"`` keeps the existing resources and
+        skips template conflicts; ``replace_existing=True`` replaces the draft
+        contents after the caller confirms the overwrite.
+        """
+
+        require_role(principal, BUILDER_ROLES)
+        if on_conflict not in ("error", "skip"):
+            raise ValueError("on_conflict must be 'error' or 'skip'")
+        try:
+            template_pack = load_template_pack(template_name)
+        except TemplateNotFoundError as exc:
+            raise TemplateNotFound(template_name) from exc
+
+        template_validation = self.validate_pack(template_pack)
+        if not template_validation.ok:
+            raise OntologyInvalid(template_validation)
+
+        with self._write():
+            project = self._active_project(project_id, principal, lock=True)
+            draft = self._draft(project.id)
+            published = self._latest_published(project.id)
+            if draft is not None:
+                self._check_revision(draft, expected_revision)
+                existing_pack = draft.schema_json
+            elif published is not None:
+                existing_pack = published.schema_json
+            else:
+                existing_pack = None
+
+            had_draft = draft is not None
+            conflicts: tuple[TemplateResourceRef, ...] = ()
+            skipped: tuple[TemplateResourceRef, ...] = ()
+            replaced = False
+
+            if replace_existing:
+                final_pack = copy.deepcopy(template_pack)
+                replaced = had_draft
+            elif existing_pack is None:
+                final_pack = copy.deepcopy(template_pack)
+            else:
+                conflicts = find_template_conflicts(existing_pack, template_pack)
+                skipped = find_template_overlap(existing_pack, template_pack)
+                if conflicts and on_conflict == "error":
+                    raise TemplateConflict(conflicts)
+                final_pack = merge_template_pack(existing_pack, template_pack)
+
+            validation = self.validate_pack(final_pack)
+            if not validation.ok:
+                raise OntologyInvalid(validation)
+            validation = validation.merge(template_warnings(final_pack))
+            changed = draft is None or final_pack != draft.schema_json
+
+            if changed:
+                metadata = {
+                    "action": "install_template",
+                    "template": template_name,
+                    "replaced": replaced,
+                    "skipped": [item.to_dict() for item in skipped],
+                    "validationWarnings": len(validation.warnings),
+                }
+                if draft is not None:
+                    before = self._version_summary(draft)
+                    draft.schema_json = copy.deepcopy(final_pack)
+                    draft.revision = self._next_revision(project.id)
+                    draft.change_summary = None
+                    self.session.flush()
+                    self._audit(
+                        project,
+                        principal,
+                        event_type="schema.draft_updated",
+                        resource_id=str(draft.id),
+                        before=before,
+                        after=self._version_summary(draft),
+                        metadata=metadata,
+                    )
+                else:
+                    draft = OntologyVersion(
+                        tenant_id=project.tenant_id,
+                        project_id=project.id,
+                        version=self._next_version(project.id),
+                        revision=self._next_revision(project.id),
+                        status=OntologyVersionStatus.DRAFT.value,
+                        schema_json=copy.deepcopy(final_pack),
+                    )
+                    self.session.add(draft)
+                    self.session.flush()
+                    self._audit(
+                        project,
+                        principal,
+                        event_type="schema.draft_created",
+                        resource_id=str(draft.id),
+                        before=None,
+                        after=self._version_summary(draft),
+                        metadata=metadata,
+                    )
+                self.session.flush()
+
+            assert draft is not None
+            return TemplateInstallResult(
+                template=template_name,
+                draft=draft,
+                validation=validation,
+                conflicts=conflicts,
+                skipped=skipped,
+                replaced=replaced,
+                changed=changed,
+            )
 
     # ------------------------------------------------------------------
     # Publish and rollback
@@ -777,7 +911,7 @@ class OntologyService:
         metadata = metadata if isinstance(metadata, dict) else {}
         spec = spec if isinstance(spec, dict) else {}
         counts: dict[str, int] = {}
-        for collection in _SCHEMA_COLLECTIONS:
+        for collection in RESOURCE_COLLECTIONS:
             items = spec.get(collection)
             counts[collection] = len(items) if isinstance(items, list) else 0
         return {

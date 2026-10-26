@@ -1,40 +1,25 @@
-"""Create the M0 demo tenant and project.
+"""Create the demo tenant/project and publish the retail ontology v1.
 
-Full demo users, ontology, objects, and actions arrive in later milestones.
+The seed is idempotent and is also exercised twice by CI.
 """
 
 from __future__ import annotations
 
-from sqlalchemy import select
-
-from odp_db.models import Project, Tenant
+from odp_db.seed import seed_demo
 from odp_db.session import SessionLocal
 
 
 def main() -> None:
     with SessionLocal() as session:
-        tenant = session.scalar(select(Tenant).where(Tenant.slug == "acme"))
-        if tenant is None:
-            tenant = Tenant(slug="acme", name="Acme Retail")
-            session.add(tenant)
-            session.flush()
+        result = seed_demo(session)
 
-        project = session.scalar(
-            select(Project).where(
-                Project.tenant_id == tenant.id,
-                Project.slug == "retail-supply-chain",
-            )
-        )
-        if project is None:
-            project = Project(
-                tenant_id=tenant.id,
-                slug="retail-supply-chain",
-                name="Retail Supply Chain",
-            )
-            session.add(project)
-
-        session.commit()
-        print(f"tenant={tenant.slug} project={project.slug} (M0 seed)")
+    status = "published" if result.created_ontology else "already published"
+    print(
+        f"tenant={result.tenant_slug} project={result.project_slug} "
+        f"ontology=v{result.ontology_version} ({status})"
+    )
+    for warning in result.template_warnings:
+        print(f"warning: {warning.code}: {warning.message}")
 
 
 if __name__ == "__main__":

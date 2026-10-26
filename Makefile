@@ -51,7 +51,7 @@ revision: ## Create migration: make revision m="message"
 	@test -n "$(m)" || (echo 'usage: make revision m="message"' && exit 1)
 	uv run alembic -c packages/db/alembic.ini revision --autogenerate -m "$(m)"
 
-seed: ## Seed the M0 demo tenant and project
+seed: ## Seed demo tenant/project and publish ontology v1
 	uv run python scripts/seed.py
 
 test: ## Run Python tests

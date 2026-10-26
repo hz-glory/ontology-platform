@@ -35,7 +35,9 @@ from odp_db.ontology_service import (
     OntologyService,
     ProjectNotFound,
     RevisionConflict,
+    TemplateConflict,
 )
+from odp_db.seed import seed_demo
 
 DATABASE_URL = os.environ.get("ODP_TEST_DATABASE_URL")
 PACK_PATH = (
@@ -72,12 +74,31 @@ def _load_pack() -> dict[str, Any]:
     return pack
 
 
-@pytest.fixture()
-def project_context() -> Iterator[ProjectContext]:
+def _cleanup_tenant(tenant_id: uuid.UUID) -> None:
+    engine = _engine_or_skip()
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE audit_events DISABLE TRIGGER USER"))
+        connection.execute(
+            text("DELETE FROM audit_events WHERE tenant_id = :tenant_id"),
+            {"tenant_id": tenant_id},
+        )
+        connection.execute(text("ALTER TABLE audit_events ENABLE TRIGGER USER"))
+        connection.execute(
+            text("DELETE FROM tenants WHERE id = :tenant_id"),
+            {"tenant_id": tenant_id},
+        )
+
+
+def _require_ontology_tables() -> None:
     engine = _engine_or_skip()
     with engine.connect() as connection:
         if not inspect(connection).has_table("ontology_versions"):
             pytest.skip("ontology migrations are not applied to ODP_TEST_DATABASE_URL")
+
+
+@pytest.fixture()
+def project_context() -> Iterator[ProjectContext]:
+    _require_ontology_tables()
 
     tenant_id = uuid.uuid4()
     project_id = uuid.uuid4()
@@ -113,17 +134,7 @@ def project_context() -> Iterator[ProjectContext]:
             principal=principal,
         )
     finally:
-        with engine.begin() as connection:
-            connection.execute(text("ALTER TABLE audit_events DISABLE TRIGGER USER"))
-            connection.execute(
-                text("DELETE FROM audit_events WHERE tenant_id = :tenant_id"),
-                {"tenant_id": tenant_id},
-            )
-            connection.execute(text("ALTER TABLE audit_events ENABLE TRIGGER USER"))
-            connection.execute(
-                text("DELETE FROM tenants WHERE id = :tenant_id"),
-                {"tenant_id": tenant_id},
-            )
+        _cleanup_tenant(tenant_id)
 
 
 def test_publish_refreshes_indexes_and_audit(project_context: ProjectContext) -> None:
@@ -514,3 +525,158 @@ def test_cross_tenant_project_is_hidden(project_context: ProjectContext) -> None
         service = OntologyService(session)
         with pytest.raises(ProjectNotFound):
             service.get_draft(project_context.project_id, other_principal)
+
+
+def test_install_template_idempotent_conflict_skip_and_replace(
+    project_context: ProjectContext,
+) -> None:
+    pack = _load_pack()
+    with _session() as session:
+        service = OntologyService(session)
+        installed = service.install_template(
+            project_context.project_id,
+            "retail-supply-chain",
+            project_context.principal,
+        )
+        assert installed.changed is True
+        assert installed.draft.version == 1
+        assert installed.draft.revision == 1
+        assert installed.draft.schema_json == pack
+        assert installed.conflicts == ()
+        assert installed.skipped == ()
+
+        warning_codes = {warning.code for warning in installed.validation.warnings}
+        assert "TEMPLATE_ROLE_UNBOUND" in warning_codes
+        assert "TEMPLATE_GROUP_UNBOUND" in warning_codes
+        assert "ACTION_TARGET_AMBIGUOUS" in warning_codes
+
+        repeated = service.install_template(
+            project_context.project_id,
+            "retail-supply-chain",
+            project_context.principal,
+            expected_revision=installed.draft.revision,
+        )
+        assert repeated.changed is False
+        assert repeated.draft.revision == installed.draft.revision
+        assert service.validate_draft(project_context.project_id, project_context.principal).ok
+
+        published = service.publish(
+            project_context.project_id,
+            repeated.draft.revision,
+            project_context.principal,
+        )
+        assert published.published.version == 1
+        assert published.draft.version == 2
+
+        modified = copy.deepcopy(pack)
+        modified["spec"]["objectTypes"][0]["displayName"] = "Project-specific order"
+        current = service.put_draft(
+            project_context.project_id,
+            modified,
+            published.draft.revision,
+            project_context.principal,
+        )
+        current_revision = current.revision
+
+        with pytest.raises(TemplateConflict) as exc_info:
+            service.install_template(
+                project_context.project_id,
+                "retail-supply-chain",
+                project_context.principal,
+                expected_revision=current_revision,
+            )
+        assert exc_info.value.details == [{"collection": "objectTypes", "apiName": "Order"}]
+
+        skipped = service.install_template(
+            project_context.project_id,
+            "retail-supply-chain",
+            project_context.principal,
+            expected_revision=current_revision,
+            on_conflict="skip",
+        )
+        assert skipped.changed is False
+        assert skipped.draft.revision == current_revision
+        assert any(
+            conflict.collection == "objectTypes" and conflict.api_name == "Order"
+            for conflict in skipped.conflicts
+        )
+        assert skipped.skipped
+
+        replaced = service.install_template(
+            project_context.project_id,
+            "retail-supply-chain",
+            project_context.principal,
+            expected_revision=current_revision,
+            replace_existing=True,
+        )
+        assert replaced.changed is True
+        assert replaced.replaced is True
+        assert replaced.draft.schema_json == pack
+        assert replaced.draft.revision == current_revision + 1
+
+
+def test_seed_installs_template_and_is_idempotent() -> None:
+    _require_ontology_tables()
+    suffix = uuid.uuid4().hex[:10]
+    tenant_slug = f"seed-{suffix}"
+    project_slug = "retail-supply-chain"
+    tenant_id: uuid.UUID | None = None
+
+    try:
+        with _session() as session:
+            first = seed_demo(
+                session,
+                tenant_slug=tenant_slug,
+                tenant_name="Seed Test Tenant",
+                project_slug=project_slug,
+                project_name="Seed Test Project",
+            )
+        assert first.created_ontology is True
+        assert first.ontology_version == 1
+        assert first.template_warnings
+        assert {warning.code for warning in first.template_warnings} >= {
+            "TEMPLATE_ROLE_UNBOUND",
+            "ACTION_TARGET_AMBIGUOUS",
+        }
+
+        with _session() as session:
+            second = seed_demo(
+                session,
+                tenant_slug=tenant_slug,
+                tenant_name="Seed Test Tenant",
+                project_slug=project_slug,
+                project_name="Seed Test Project",
+            )
+        assert second.created_ontology is False
+        assert second.ontology_version == 1
+        assert second.template_warnings == ()
+
+        with _session() as session:
+            tenant = session.scalar(select(Tenant).where(Tenant.slug == tenant_slug))
+            assert tenant is not None
+            tenant_id = tenant.id
+            versions = list(
+                session.scalars(
+                    select(OntologyVersion)
+                    .where(OntologyVersion.tenant_id == tenant.id)
+                    .order_by(OntologyVersion.version)
+                )
+            )
+            assert [(version.version, version.status) for version in versions] == [
+                (1, "published"),
+                (2, "draft"),
+            ]
+            assert (
+                session.scalar(
+                    select(func.count())
+                    .select_from(ObjectTypeIndex)
+                    .where(ObjectTypeIndex.version_id == versions[0].id)
+                )
+                == 6
+            )
+    finally:
+        if tenant_id is None:
+            with _session() as session:
+                tenant_id = session.scalar(select(Tenant.id).where(Tenant.slug == tenant_slug))
+        if tenant_id is not None:
+            _cleanup_tenant(tenant_id)

@@ -10,9 +10,10 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**M0 complete** — repository, local runtime, first migration, health checks, and
-CI. The current track is the ontology core: versioned drafts, validation, diff,
-and publish. Authentication and onboarding are deferred until after the core
+**M0 complete** — repository, local runtime, migrations, health checks, and CI.
+The current track is the ontology core: validation, diff, versioned drafts,
+publish/rollback, template install, and seed data. REST APIs and the designer UI
+are next. Authentication and onboarding are deferred until after the core
 modeling loop, but remain release gates.
 
 Current implementation status and the next-session handoff are tracked in
@@ -22,7 +23,8 @@ Current implementation status and the next-session handoff are tracked in
 |---|---|
 | Python runtime | FastAPI API, worker loop, MCP service shell |
 | Web | Next.js 15 App Router shell and service status page |
-| Database | PostgreSQL 16, Alembic baseline (`tenants`, `projects`, `job_queue`) |
+| Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` |
+| Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1 |
 | Local stack | Docker Compose + `make dev` |
 | Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
 | CI | Ruff, mypy, pytest, migrations, schema validation, web build, Docker build |
@@ -85,7 +87,7 @@ make migrate          # apply migrations
 make migrate-down     # roll back
 make migration-check  # fail on model/migration drift
 make revision m="add auth tables"
-make seed          # M0 demo tenant/project
+make seed          # demo tenant/project + published ontology v1
 ```
 
 Web checks:
@@ -129,7 +131,7 @@ Implemented:
 Deliberately not implemented yet:
 
 - Registration, login, sessions, invitations.
-- Ontology designer, draft/publish API, and version history UI (validation, diff, and persistence exist).
+- Ontology REST API, designer, and version history UI (validation, diff, persistence, draft/publish service, template install, and seed exist).
 - Object data, manual entry, CSV import.
 - Action runtime, approvals, audit write paths, outbox.
 - Real MCP protocol handling. `POST /mcp` returns `501 MCP_NOT_IMPLEMENTED`.
@@ -146,6 +148,7 @@ Deliberately not implemented yet:
 
 ## Next milestone
 
-Ontology core: versioned draft/publish, schema validation and diff, object/link/action
-indexes, and the first designer UI. Authentication is deferred and must be completed
-before any real customer deployment. See `docs/PROGRESS.md` for the current order.
+Finish E1: expose the ontology service through the REST API, then build the
+read-only and YAML draft-editing Web experiences. Authentication is deferred and
+must be completed before any real customer deployment. See `docs/PROGRESS.md`
+for the current order.

@@ -11,7 +11,7 @@
 | 当前分支 | `main` |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑 | E1：本体建模核心（认证/成员延后） |
-| E1 状态 | T4 完成；下一步 T5 模板安装与 seed |
+| E1 状态 | T5 完成；下一步 T6 REST API |
 | 工作区 | 本文件提交后应保持 clean |
 
 ### 本轮已完成
@@ -56,11 +56,19 @@
   - 新增 5 个 auth 测试、2 个 service 单元测试、1 个 settings 生产模式拒绝测试；单元/API 测试全量 47 个通过，8 个 PostgreSQL 集成测试默认 skip。
   - 真实 PostgreSQL 16.2 集成验证 8/8 通过：发布索引与审计、revision 冲突、并发发布唯一成功、回滚后发布、非法发布回滚、YAML/JSON 往返、discard 后重建、跨租户隐藏。
   - 集成测试文件为 `tests/test_ontology_service_pg.py`，默认跳过；设置 `ODP_TEST_DATABASE_URL` 后运行。
+- **T5 完成：模板安装与 seed**
+  - 新增 `odp_core.ontology.assets`：统一解析 `ODP_SCHEMA_DIR` 与源码仓库内的 `schema/`。
+  - 新增 `odp_core.ontology.templates`：内置 `retail-supply-chain` 注册表、模板元数据、资源冲突/重叠检测、无覆盖合并、占位角色/组绑定 warning。
+  - `OntologyService.install_template` 支持首次安装、重复安装 no-op、`on_conflict=error|skip`、`replace_existing` 覆盖确认；安装后 draft 可校验、可发布。
+  - `odp_db.seed` 与 `scripts/seed.py`：创建 Acme 项目、安装模板、发布 v1；重复执行幂等，CI 的两次 seed 均通过。
+  - Docker runtime 复制 `schema/` 并设置 `ODP_SCHEMA_DIR=/app/schema`。
+  - 新增 6 个模板/资产测试；make check 全量 53 个单元/API 测试通过，10 个 PostgreSQL 集成测试默认 skip。
+  - 真实 PostgreSQL 16.2 集成验证 10/10 通过；seed 首次输出 `ontology=v1 (published)`，第二次输出 `already published`。
 
 ### 当前暂停点
 
-- T4 已完成并验证；T5 模板安装与 seed 尚未开始。
-- 待 T5 决策：retail pack 的 `AssignSupplier` 有两个 `objectRef` 参数，不符合“最多一个目标 objectRef”规则；T4 发布校验暂未新增该规则，T5 安装模板前需修正 pack、标记 P1 或调整 schema。
+- T5 已完成并验证；T6 REST API 尚未开始。
+- T5 决策：保留 retail pack 的 `AssignSupplier` 双 `objectRef` 参数；模板安装产生 `ACTION_TARGET_AMBIGUOUS` warning，索引里的 `target_object_type` 暂为 null。多目标动作的显式 target 语义留待后续处理。
 - 认证与成员功能暂停，但不是取消；E4 完成前不得对真实客户上线。
 - 临时 PostgreSQL 已停止；本地服务进程已清理。
 
@@ -325,13 +333,15 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
    - 单元测试覆盖 principal、角色、生产模式拒绝、schema 路径与 action target 推导；PostgreSQL 集成测试覆盖 revision 冲突、并发发布、回滚、非法发布、导出导入、discard 和租户隔离。
    - 验收：`make check` 通过；真实 PostgreSQL 16.2 集成测试 8/8 通过。
 
-5. **[下一项] T5：模板安装与 seed**
-   - `install-template` 从 schema/examples 加载零售 pack。
-   - seed 生成 draft 并可发布 v1。
-   - 确保 Docker 镜像包含 schema 资源。
-   - 模板冲突/重复安装行为明确。
+5. [x] **T5：模板安装与 seed**
+   - 新增 `odp_core.ontology.assets` 与 `templates`，统一 schema 路径并注册 `retail-supply-chain` 内置模板。
+   - `OntologyService.install_template` 支持首次安装、重复安装 no-op、`on_conflict=error|skip`、`replace_existing` 覆盖确认。
+   - 模板安装返回占位角色/组绑定 warning 和 `ACTION_TARGET_AMBIGUOUS` warning；draft 可校验、可发布。
+   - `odp_db.seed` / `scripts/seed.py` 安装模板并发布 v1，重复执行幂等。
+   - Docker runtime 复制 `schema/` 并设置 `ODP_SCHEMA_DIR=/app/schema`。
+   - 验收：`make check` 通过；真实 PostgreSQL 16.2 集成测试 10/10 通过；seed 两次执行幂等。
 
-6. **T6：REST API**
+6. **[下一项] T6：REST API**
    - `/api/v1/projects/{project_id}/ontology/*`。
    - object-types / link-types / action-types 只读索引。
    - 统一 `ApiError` envelope、错误码、requestId。
@@ -429,7 +439,7 @@ npm run build
 - `next lint` 是 Next 15 的旧命令；E1 前可考虑迁移到 ESLint CLI，但不是本体核心的阻塞项。
 - FastAPI/Starlette 的 TestClient 弃用警告来自 `httpx`，当前测试全部通过；如未来要求零 warning，再迁移到 `httpx2`。
 - `uv.lock` 通过 `[tool.uv]` 约束 `argon2-cffi-bindings<26`：26.x 不再提供 macOS x86_64 wheel，本机 Intel 会现场编译且极慢；25.1.0 有可用 wheel。
-- 零售 pack 的 `AssignSupplier` 有两个 `objectRef` 参数，违反 MVP「最多一个 target objectRef」规则；T1 暂不把该规则设为 error，避免破坏现有示例。T2/T4 需要决定：修正 pack，或把该动作明确标为 P1。
+- 零售 pack 的 `AssignSupplier` 有两个 `objectRef` 参数。T5 决策：保留模板和现有 schema，模板安装返回 `ACTION_TARGET_AMBIGUOUS` warning，索引中的 `target_object_type` 暂为 null；显式 target 或多目标动作语义留待后续处理。
 - `audit_events` 的 append-only trigger 会阻止租户硬删除时的级联删除；MVP 暂不支持租户硬删除，启用前需要先定义审计保留/法务保留策略。
 
 ## 8. 当前待办勾选
@@ -447,8 +457,8 @@ npm run build
 - [x] T1 Ontology kernel：loader + JSON Schema + 语义校验 + 测试
 - [x] T2 Diff engine
 - [x] T3 `0002_ontology_versions` 迁移 + 索引 + audit
-- [ ] T4 Draft/Publish 服务 + 开发 principal
-- [ ] T5 模板安装 + seed 零售 pack
+- [x] T4 Draft/Publish 服务 + 开发 principal
+- [x] T5 模板安装 + seed 零售 pack
 - [ ] T6 REST API + 错误 envelope
 - [ ] T7 Web 只读本体页面
 - [ ] T8 Web YAML draft 编辑闭环

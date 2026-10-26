@@ -1,5 +1,6 @@
 """Ontology pack loading, validation, diff, and typed results."""
 
+from .assets import example_pack_path, pack_schema_path, schema_root
 from .diff import (
     ChangeType,
     FieldChange,
@@ -10,21 +11,50 @@ from .diff import (
 )
 from .loader import load_document, load_json_schema, validate_schema
 from .results import Severity, ValidationIssue, ValidationResult, ValidationStage
+from .templates import (
+    BUILTIN_TEMPLATE_FILES,
+    RESOURCE_COLLECTIONS,
+    TemplateInfo,
+    TemplateNotFoundError,
+    TemplateResourceRef,
+    find_template_conflicts,
+    find_template_overlap,
+    get_template_info,
+    list_templates,
+    load_template_pack,
+    merge_template_pack,
+    template_warnings,
+)
 from .validator import validate_overlay_semantics, validate_pack_semantics
 
 __all__ = [
+    "BUILTIN_TEMPLATE_FILES",
     "ChangeType",
     "FieldChange",
     "OntologyDiff",
+    "RESOURCE_COLLECTIONS",
     "ResourceCollection",
     "ResourceDiff",
     "Severity",
+    "TemplateInfo",
+    "TemplateNotFoundError",
+    "TemplateResourceRef",
     "ValidationIssue",
     "ValidationResult",
     "ValidationStage",
     "diff_packs",
+    "example_pack_path",
+    "find_template_conflicts",
+    "find_template_overlap",
+    "get_template_info",
+    "list_templates",
     "load_document",
     "load_json_schema",
+    "load_template_pack",
+    "merge_template_pack",
+    "pack_schema_path",
+    "schema_root",
+    "template_warnings",
     "validate_overlay_semantics",
     "validate_pack_semantics",
     "validate_schema",

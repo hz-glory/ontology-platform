@@ -23,7 +23,8 @@ FROM python:3.12-slim AS runtime
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PATH="/app/.venv/bin:$PATH"
+    PATH="/app/.venv/bin:$PATH" \
+    ODP_SCHEMA_DIR="/app/schema"
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
@@ -37,6 +38,7 @@ COPY --from=builder /app/packages ./packages
 COPY --from=builder /app/apps/api ./apps/api
 COPY --from=builder /app/apps/worker ./apps/worker
 COPY --from=builder /app/apps/mcp ./apps/mcp
+COPY schema ./schema
 COPY pyproject.toml uv.lock ./
 
 USER odp
