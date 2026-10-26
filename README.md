@@ -104,7 +104,7 @@ apps/
   mcp/             MCP service shell (runtime arrives in M6)
   web/             Next.js application
 packages/
-  core/            IDs, settings, logging, ontology kernel
+  core/            IDs, settings, logging, ontology validation/diff kernel
   db/              SQLAlchemy models, session, Alembic migrations
 schema/            Ontology JSON Schemas and reference packs
 scripts/           Dev, seed, and smoke helpers

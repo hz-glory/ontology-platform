@@ -11,7 +11,7 @@
 | 当前分支 | `main` |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑 | E1：本体建模核心（认证/成员延后） |
-| E1 状态 | T1 完成；下一步 T2 diff |
+| E1 状态 | T2 完成；下一步 T3 持久化 |
 | 工作区 | 本文件提交后应保持 clean |
 
 ### 本轮已完成
@@ -28,10 +28,17 @@
   - `schema/validate.py` 改为调用 kernel，不再维护第二套校验逻辑。
   - `jsonschema`、`pyyaml` 提升为运行时依赖；新增 `types-pyyaml` 开发依赖。
   - 新增 11 个 kernel 测试，覆盖结构校验、语义校验、overlay 和 loader。
+- **T2 完成：Diff engine**
+  - 新增 `packages/core/odp_core/ontology/diff.py`。
+  - 按 collection + `apiName` 计算 added / removed / changed。
+  - 属性、动作参数等按 `apiName`/`name` 做身份匹配，数组重排不产生 diff。
+  - 输出按 ObjectType / LinkType / ActionType / SharedPropertyType / Interface / QueryType 分组，并提供 `summary` 和 JSON-ready `to_dict()`。
+  - T2 只比较 `spec` 资源集合；pack metadata 和 `spec.projections` 暂不纳入 diff。
+  - 新增 9 个 diff 测试，覆盖新增、删除、改类型、改必填、改默认值、重排和分组输出。
 
 ### 当前暂停点
 
-- T1 已完成并验证；T2 diff engine 尚未开始。
+- T2 已完成并验证；T3 ontology 持久化尚未开始。
 - 认证与成员功能暂停，但不是取消；E4 完成前不得对真实客户上线。
 - 临时 PostgreSQL 已停止；本地服务进程已清理。
 
@@ -273,12 +280,12 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
    - 用零售 pack、非法 fixtures、边界数据写单元测试。
    - 验收：`make check` 通过，`schema/validate.py` 输出与现在一致。
 
-2. **[下一项] T2：Diff engine**
+2. [x] **T2：Diff engine**
    - 按集合 + `apiName` 计算 added/removed/changed。
    - 属性级变化展开；输出按 Object/Link/Action 分组。
    - 测试新增/删除/改类型/改必填/改默认值。
 
-3. **T3：Ontology 持久化**
+3. **[下一项] T3：Ontology 持久化**
    - 新增模型与迁移 `0002_ontology_versions`：
      - `ontology_versions`
      - `object_types_index`
@@ -329,7 +336,7 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
     - 迁移、seed、真实 PostgreSQL、Docker 配置、README。
     - 更新本文件并暂停复盘，不自动进入 E2。
 
-> 当前只做 T2。T1 已完成并提交；T2 完成并提交后停止，等待下一轮指令。
+> 当前只做 T3。T1/T2 已完成并提交；T3 完成并提交后停止，等待下一轮指令。
 
 ## 6. 环境恢复提示
 
@@ -413,7 +420,7 @@ npm run build
 ### E1 本体建模核心（当前）
 
 - [x] T1 Ontology kernel：loader + JSON Schema + 语义校验 + 测试
-- [ ] T2 Diff engine
+- [x] T2 Diff engine
 - [ ] T3 `0002_ontology_versions` 迁移 + 索引 + audit
 - [ ] T4 Draft/Publish 服务 + 开发 principal
 - [ ] T5 模板安装 + seed 零售 pack
