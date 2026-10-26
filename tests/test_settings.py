@@ -21,6 +21,7 @@ def test_cors_origins_accept_comma_separated_values() -> None:
 def test_m1_auth_and_email_defaults() -> None:
     settings = Settings(_env_file=None)
 
+    assert settings.auth_mode == "none"
     assert settings.jwt_access_ttl == 900
     assert settings.jwt_refresh_ttl == 2_592_000
     assert settings.password_min_length == 12
@@ -49,6 +50,16 @@ def test_production_accepts_strong_jwt_secret() -> None:
     )
 
     assert settings.is_production is True
+
+
+def test_production_rejects_development_auth_mode() -> None:
+    with pytest.raises(ValidationError, match="AUTH_MODE=dev"):
+        Settings(
+            app_env="production",
+            auth_mode="dev",
+            jwt_secret="x" * 32,
+            _env_file=None,
+        )
 
 
 def test_smtp_from_must_be_a_valid_email() -> None:

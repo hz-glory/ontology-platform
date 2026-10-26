@@ -1,0 +1,817 @@
+"""Ontology draft, validation, diff, publish, rollback, export, and audit services."""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from odp_core.auth import Principal, require_role
+from odp_core.enums import (
+    BUILDER_ROLES,
+    MANAGER_ROLES,
+    MEMBER_ROLES,
+    OntologyVersionStatus,
+    ProjectStatus,
+)
+from odp_core.ontology import (
+    OntologyDiff,
+    ValidationResult,
+    ValidationStage,
+    diff_packs,
+    load_json_schema,
+    validate_pack_semantics,
+    validate_schema,
+)
+from odp_db.models import (
+    ActionTypeIndex,
+    AuditEvent,
+    LinkTypeIndex,
+    ObjectTypeIndex,
+    OntologyVersion,
+    Project,
+)
+
+PACK_SCHEMA_FILENAME = "odp-ontology-pack.schema.json"
+PACK_SCHEMA_DIR_ENV = "ODP_SCHEMA_DIR"
+
+_SCHEMA_COLLECTIONS = (
+    "objectTypes",
+    "linkTypes",
+    "actionTypes",
+    "sharedPropertyTypes",
+    "interfaces",
+    "queryTypes",
+)
+
+
+class OntologyServiceError(Exception):
+    """Base error raised by the ontology version service."""
+
+    code = "ONTOLOGY_ERROR"
+    status_code = 400
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        details: list[dict[str, Any]] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.details = details or []
+
+
+class ProjectNotFound(OntologyServiceError):
+    code = "PROJECT_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, project_id: uuid.UUID) -> None:
+        super().__init__(
+            "project not found",
+            details=[{"projectId": str(project_id)}],
+        )
+
+
+class ProjectArchived(OntologyServiceError):
+    code = "PROJECT_ARCHIVED"
+    status_code = 409
+
+    def __init__(self, project_id: uuid.UUID) -> None:
+        super().__init__(
+            "archived projects cannot change ontology",
+            details=[{"projectId": str(project_id)}],
+        )
+
+
+class DraftNotFound(OntologyServiceError):
+    code = "DRAFT_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, project_id: uuid.UUID) -> None:
+        super().__init__(
+            "project has no ontology draft",
+            details=[{"projectId": str(project_id)}],
+        )
+
+
+class VersionNotFound(OntologyServiceError):
+    code = "ONTOLOGY_VERSION_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, project_id: uuid.UUID, version: int) -> None:
+        super().__init__(
+            "ontology version not found",
+            details=[{"projectId": str(project_id), "version": version}],
+        )
+
+
+class RevisionConflict(OntologyServiceError):
+    code = "VERSION_CONFLICT"
+    status_code = 409
+
+    def __init__(self, expected_revision: int | None, actual_revision: int) -> None:
+        super().__init__(
+            "draft revision conflict",
+            details=[
+                {
+                    "expectedRevision": expected_revision,
+                    "actualRevision": actual_revision,
+                }
+            ],
+        )
+
+
+class InvalidVersionState(OntologyServiceError):
+    code = "INVALID_VERSION_STATE"
+    status_code = 409
+
+    def __init__(self, version: int, status: str) -> None:
+        super().__init__(
+            "version is not in a rollbackable state",
+            details=[{"version": version, "status": status}],
+        )
+
+
+class InvalidPack(OntologyServiceError):
+    code = "INVALID_PACK"
+    status_code = 400
+
+    def __init__(self, message: str = "ontology pack must be a JSON object") -> None:
+        super().__init__(message)
+
+
+class OntologyInvalid(OntologyServiceError):
+    code = "ONTOLOGY_INVALID"
+    status_code = 422
+
+    def __init__(self, validation: ValidationResult) -> None:
+        super().__init__(
+            "ontology pack failed validation",
+            details=[issue.to_dict() for issue in validation.errors],
+        )
+        self.validation = validation
+
+
+@dataclass(frozen=True, slots=True)
+class PublishResult:
+    """Result of a successful publish transaction."""
+
+    published: OntologyVersion
+    draft: OntologyVersion
+    validation: ValidationResult
+    diff: OntologyDiff
+
+
+def default_schema_path() -> Path:
+    """Resolve the pack schema for the package and Docker layouts.
+
+    ``ODP_SCHEMA_DIR`` may point at either the schema directory or the schema
+    file itself. A later template task will pin the path in the image.
+    """
+
+    override = os.environ.get(PACK_SCHEMA_DIR_ENV)
+    if override:
+        candidate = Path(override)
+        if candidate.is_file():
+            return candidate
+        directory_candidate = candidate / PACK_SCHEMA_FILENAME
+        if directory_candidate.is_file():
+            return directory_candidate
+
+    for parent in Path(__file__).resolve().parents:
+        candidate = parent / "schema" / PACK_SCHEMA_FILENAME
+        if candidate.is_file():
+            return candidate
+
+    raise FileNotFoundError(
+        f"cannot find {PACK_SCHEMA_FILENAME}; set {PACK_SCHEMA_DIR_ENV} to the schema directory"
+    )
+
+
+@lru_cache(maxsize=4)
+def _load_schema(path: str) -> dict[str, Any]:
+    return load_json_schema(path)
+
+
+def derive_action_target(action: dict[str, Any]) -> str | None:
+    """Return the action's target object type when exactly one objectRef exists."""
+
+    parameters = action.get("parameters")
+    if not isinstance(parameters, list):
+        return None
+    targets = [
+        parameter
+        for parameter in parameters
+        if isinstance(parameter, dict)
+        and isinstance(parameter.get("dataType"), dict)
+        and parameter["dataType"].get("type") == "objectRef"
+    ]
+    if len(targets) != 1:
+        return None
+    parameter = targets[0]
+    if parameter.get("multiple") is True:
+        return None
+    data_type = parameter.get("dataType")
+    object_type = data_type.get("objectType") if isinstance(data_type, dict) else None
+    return object_type if isinstance(object_type, str) else None
+
+
+class OntologyService:
+    """Project-scoped ontology draft and version operations.
+
+    Each public write method owns its transaction and commits before returning.
+    Callers should use a request-scoped session (see ``odp_db.session``) and
+    should not mix unrelated pending writes into the same session.
+    """
+
+    def __init__(self, session: Session, *, schema_path: str | Path | None = None) -> None:
+        self.session = session
+        resolved_path = Path(schema_path) if schema_path is not None else default_schema_path()
+        self._schema = _load_schema(str(resolved_path))
+
+    # ------------------------------------------------------------------
+    # Validation, diff, and reads
+    # ------------------------------------------------------------------
+
+    def validate_pack(self, pack: Any) -> ValidationResult:
+        schema_result = validate_schema(
+            self._schema,
+            pack,
+            stage=ValidationStage.PACK_SCHEMA,
+        )
+        return schema_result.merge(validate_pack_semantics(pack))
+
+    def get_draft(self, project_id: uuid.UUID, principal: Principal) -> OntologyVersion:
+        require_role(principal, MEMBER_ROLES)
+        self._project(project_id, principal)
+        draft = self._draft(project_id)
+        if draft is None:
+            raise DraftNotFound(project_id)
+        return draft
+
+    def list_versions(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+    ) -> list[OntologyVersion]:
+        require_role(principal, MEMBER_ROLES)
+        self._project(project_id, principal)
+        return list(
+            self.session.scalars(
+                select(OntologyVersion)
+                .where(OntologyVersion.project_id == project_id)
+                .order_by(OntologyVersion.version.desc())
+            )
+        )
+
+    def get_version(
+        self,
+        project_id: uuid.UUID,
+        version: int,
+        principal: Principal,
+    ) -> OntologyVersion:
+        require_role(principal, MEMBER_ROLES)
+        self._project(project_id, principal)
+        row = self._version(project_id, version)
+        if row is None:
+            raise VersionNotFound(project_id, version)
+        return row
+
+    def get_published(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+    ) -> OntologyVersion | None:
+        require_role(principal, MEMBER_ROLES)
+        self._project(project_id, principal)
+        return self._latest_published(project_id)
+
+    def validate_draft(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+    ) -> ValidationResult:
+        require_role(principal, BUILDER_ROLES)
+        self._project(project_id, principal)
+        draft = self._draft(project_id)
+        if draft is None:
+            raise DraftNotFound(project_id)
+        return self.validate_pack(draft.schema_json)
+
+    def diff_draft(self, project_id: uuid.UUID, principal: Principal) -> OntologyDiff:
+        require_role(principal, MEMBER_ROLES)
+        self._project(project_id, principal)
+        draft = self._draft(project_id)
+        if draft is None:
+            raise DraftNotFound(project_id)
+        published = self._latest_published(project_id)
+        before = published.schema_json if published is not None else {}
+        return diff_packs(before, draft.schema_json)
+
+    def diff_versions(
+        self,
+        project_id: uuid.UUID,
+        before_version: int,
+        after_version: int,
+        principal: Principal,
+    ) -> OntologyDiff:
+        require_role(principal, MEMBER_ROLES)
+        self._project(project_id, principal)
+        before = self._version(project_id, before_version)
+        if before is None:
+            raise VersionNotFound(project_id, before_version)
+        after = self._version(project_id, after_version)
+        if after is None:
+            raise VersionNotFound(project_id, after_version)
+        return diff_packs(before.schema_json, after.schema_json)
+
+    def export_pack(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        version: int | None = None,
+        format: Literal["yaml", "json"] = "yaml",
+    ) -> str:
+        require_role(principal, MEMBER_ROLES)
+        self._project(project_id, principal)
+        if version is not None:
+            row = self._version(project_id, version)
+            if row is None:
+                raise VersionNotFound(project_id, version)
+        else:
+            row = self._draft(project_id) or self._latest_published(project_id)
+            if row is None:
+                raise DraftNotFound(project_id)
+        if format == "json":
+            return json.dumps(row.schema_json, indent=2, ensure_ascii=False) + "\n"
+        return yaml.safe_dump(
+            row.schema_json,
+            sort_keys=False,
+            allow_unicode=True,
+        )
+
+    # ------------------------------------------------------------------
+    # Draft writes
+    # ------------------------------------------------------------------
+
+    def put_draft(
+        self,
+        project_id: uuid.UUID,
+        pack: dict[str, Any],
+        expected_revision: int,
+        principal: Principal,
+    ) -> OntologyVersion:
+        require_role(principal, BUILDER_ROLES)
+        if not isinstance(pack, dict):
+            raise InvalidPack()
+        with self._write():
+            project = self._active_project(project_id, principal, lock=True)
+            draft = self._draft(project.id)
+            if draft is None:
+                raise DraftNotFound(project.id)
+            self._check_revision(draft, expected_revision)
+            before = self._version_summary(draft)
+            draft.schema_json = copy.deepcopy(pack)
+            draft.revision = self._next_revision(project.id)
+            draft.change_summary = None
+            self.session.flush()
+            self._audit(
+                project,
+                principal,
+                event_type="schema.draft_updated",
+                resource_id=str(draft.id),
+                before=before,
+                after=self._version_summary(draft),
+            )
+            self.session.flush()
+            return draft
+
+    def discard_draft(
+        self,
+        project_id: uuid.UUID,
+        expected_revision: int,
+        principal: Principal,
+    ) -> None:
+        require_role(principal, BUILDER_ROLES)
+        with self._write():
+            project = self._active_project(project_id, principal, lock=True)
+            draft = self._draft(project.id)
+            if draft is None:
+                raise DraftNotFound(project.id)
+            self._check_revision(draft, expected_revision)
+            self._audit(
+                project,
+                principal,
+                event_type="schema.draft_updated",
+                resource_id=str(draft.id),
+                before=self._version_summary(draft),
+                after=None,
+                metadata={"action": "discarded"},
+            )
+            self.session.delete(draft)
+            self.session.flush()
+
+    def import_pack(
+        self,
+        project_id: uuid.UUID,
+        pack: dict[str, Any],
+        expected_revision: int | None,
+        principal: Principal,
+    ) -> OntologyVersion:
+        require_role(principal, BUILDER_ROLES)
+        if not isinstance(pack, dict):
+            raise InvalidPack()
+        validation = self.validate_pack(pack)
+        if not validation.ok:
+            raise OntologyInvalid(validation)
+
+        with self._write():
+            project = self._active_project(project_id, principal, lock=True)
+            draft = self._draft(project.id)
+            if draft is not None:
+                self._check_revision(draft, expected_revision)
+                before = self._version_summary(draft)
+                draft.schema_json = copy.deepcopy(pack)
+                draft.revision = self._next_revision(project.id)
+                draft.change_summary = None
+                event_type = "schema.draft_updated"
+                after = self._version_summary(draft)
+            else:
+                draft = OntologyVersion(
+                    tenant_id=project.tenant_id,
+                    project_id=project.id,
+                    version=self._next_version(project.id),
+                    revision=self._next_revision(project.id),
+                    status=OntologyVersionStatus.DRAFT.value,
+                    schema_json=copy.deepcopy(pack),
+                )
+                self.session.add(draft)
+                self.session.flush()
+                before = None
+                after = self._version_summary(draft)
+                event_type = "schema.draft_created"
+            self._audit(
+                project,
+                principal,
+                event_type=event_type,
+                resource_id=str(draft.id),
+                before=before,
+                after=after,
+                metadata={"validationWarnings": len(validation.warnings)},
+            )
+            self.session.flush()
+            return draft
+
+    # ------------------------------------------------------------------
+    # Publish and rollback
+    # ------------------------------------------------------------------
+
+    def publish(
+        self,
+        project_id: uuid.UUID,
+        expected_revision: int,
+        principal: Principal,
+    ) -> PublishResult:
+        require_role(principal, MANAGER_ROLES)
+        with self._write():
+            project = self._active_project(project_id, principal, lock=True)
+            draft = self._draft(project.id)
+            if draft is None:
+                raise DraftNotFound(project.id)
+            self._check_revision(draft, expected_revision)
+
+            validation = self.validate_pack(draft.schema_json)
+            if not validation.ok:
+                raise OntologyInvalid(validation)
+
+            previous = self._latest_published(project.id)
+            diff = diff_packs(
+                previous.schema_json if previous is not None else {},
+                draft.schema_json,
+            )
+            change_summary = self._change_summary(
+                previous_version=previous.version if previous is not None else None,
+                version=draft.version,
+                diff=diff,
+            )
+
+            draft.status = OntologyVersionStatus.PUBLISHED.value
+            draft.published_at = datetime.now(UTC)
+            draft.change_summary = change_summary
+            self.session.flush()
+            self._refresh_indexes(draft)
+            self.session.flush()
+
+            new_draft = OntologyVersion(
+                tenant_id=project.tenant_id,
+                project_id=project.id,
+                version=self._next_version(project.id),
+                revision=self._next_revision(project.id),
+                status=OntologyVersionStatus.DRAFT.value,
+                schema_json=copy.deepcopy(draft.schema_json),
+            )
+            self.session.add(new_draft)
+            self.session.flush()
+
+            self._audit(
+                project,
+                principal,
+                event_type="schema.published",
+                resource_id=str(draft.id),
+                before=self._version_summary(previous) if previous is not None else None,
+                after=self._version_summary(draft),
+                metadata={
+                    "fromVersion": previous.version if previous is not None else None,
+                    "toVersion": draft.version,
+                    "diffSummary": diff.summary,
+                },
+            )
+            self.session.flush()
+            return PublishResult(
+                published=draft,
+                draft=new_draft,
+                validation=validation,
+                diff=diff,
+            )
+
+    def rollback(
+        self,
+        project_id: uuid.UUID,
+        version: int,
+        expected_revision: int | None,
+        principal: Principal,
+    ) -> OntologyVersion:
+        require_role(principal, MANAGER_ROLES)
+        with self._write():
+            project = self._active_project(project_id, principal, lock=True)
+            target = self._version(project.id, version)
+            if target is None:
+                raise VersionNotFound(project.id, version)
+            if target.status == OntologyVersionStatus.DRAFT.value:
+                raise InvalidVersionState(target.version, target.status)
+
+            draft = self._draft(project.id)
+            if draft is not None:
+                self._check_revision(draft, expected_revision)
+                before = self._version_summary(draft)
+                draft.schema_json = copy.deepcopy(target.schema_json)
+                draft.revision = self._next_revision(project.id)
+                draft.change_summary = {
+                    "rollbackFromVersion": target.version,
+                }
+                after = self._version_summary(draft)
+            else:
+                draft = OntologyVersion(
+                    tenant_id=project.tenant_id,
+                    project_id=project.id,
+                    version=self._next_version(project.id),
+                    revision=self._next_revision(project.id),
+                    status=OntologyVersionStatus.DRAFT.value,
+                    schema_json=copy.deepcopy(target.schema_json),
+                    change_summary={"rollbackFromVersion": target.version},
+                )
+                self.session.add(draft)
+                self.session.flush()
+                before = None
+                after = self._version_summary(draft)
+
+            self._audit(
+                project,
+                principal,
+                event_type="schema.rollback_started",
+                resource_id=str(draft.id),
+                before=before,
+                after=after,
+                metadata={"rollbackFromVersion": target.version},
+            )
+            self.session.flush()
+            return draft
+
+    # ------------------------------------------------------------------
+    # Internals
+    # ------------------------------------------------------------------
+
+    @contextmanager
+    def _write(self) -> Iterator[None]:
+        try:
+            yield
+            self.session.commit()
+        except Exception:
+            self.session.rollback()
+            raise
+
+    def _project(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        lock: bool = False,
+    ) -> Project:
+        statement = select(Project).where(Project.id == project_id)
+        if principal.tenant_id is not None:
+            statement = statement.where(Project.tenant_id == principal.tenant_id)
+        if lock:
+            statement = statement.with_for_update()
+        project = self.session.scalar(statement)
+        if project is None:
+            raise ProjectNotFound(project_id)
+        return project
+
+    def _active_project(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        lock: bool,
+    ) -> Project:
+        project = self._project(project_id, principal, lock=lock)
+        if project.status != ProjectStatus.ACTIVE.value:
+            raise ProjectArchived(project_id)
+        return project
+
+    def _draft(self, project_id: uuid.UUID) -> OntologyVersion | None:
+        return self.session.scalar(
+            select(OntologyVersion).where(
+                OntologyVersion.project_id == project_id,
+                OntologyVersion.status == OntologyVersionStatus.DRAFT.value,
+            )
+        )
+
+    def _version(self, project_id: uuid.UUID, version: int) -> OntologyVersion | None:
+        return self.session.scalar(
+            select(OntologyVersion).where(
+                OntologyVersion.project_id == project_id,
+                OntologyVersion.version == version,
+            )
+        )
+
+    def _latest_published(self, project_id: uuid.UUID) -> OntologyVersion | None:
+        return self.session.scalar(
+            select(OntologyVersion)
+            .where(
+                OntologyVersion.project_id == project_id,
+                OntologyVersion.status == OntologyVersionStatus.PUBLISHED.value,
+            )
+            .order_by(OntologyVersion.version.desc())
+            .limit(1)
+        )
+
+    def _next_version(self, project_id: uuid.UUID) -> int:
+        current = self.session.scalar(
+            select(func.max(OntologyVersion.version)).where(
+                OntologyVersion.project_id == project_id
+            )
+        )
+        return int(current or 0) + 1
+
+    def _next_revision(self, project_id: uuid.UUID) -> int:
+        current = self.session.scalar(
+            select(func.max(OntologyVersion.revision)).where(
+                OntologyVersion.project_id == project_id
+            )
+        )
+        return int(current or 0) + 1
+
+    def _check_revision(self, draft: OntologyVersion, expected_revision: int | None) -> None:
+        if expected_revision is None or expected_revision != draft.revision:
+            raise RevisionConflict(expected_revision, draft.revision)
+
+    def _refresh_indexes(self, version: OntologyVersion) -> None:
+        spec = version.schema_json.get("spec")
+        if not isinstance(spec, dict):
+            spec = {}
+
+        self.session.execute(
+            delete(ObjectTypeIndex).where(ObjectTypeIndex.version_id == version.id)
+        )
+        self.session.execute(delete(LinkTypeIndex).where(LinkTypeIndex.version_id == version.id))
+        self.session.execute(
+            delete(ActionTypeIndex).where(ActionTypeIndex.version_id == version.id)
+        )
+
+        for item in spec.get("objectTypes") or []:
+            if not isinstance(item, dict) or not isinstance(item.get("apiName"), str):
+                continue
+            self.session.add(
+                ObjectTypeIndex(
+                    version_id=version.id,
+                    api_name=item["apiName"],
+                    primary_key=str(item.get("primaryKey", "")),
+                    title_key=str(item.get("titleKey", "")),
+                    config_json=copy.deepcopy(item),
+                )
+            )
+
+        for item in spec.get("linkTypes") or []:
+            if not isinstance(item, dict) or not isinstance(item.get("apiName"), str):
+                continue
+            self.session.add(
+                LinkTypeIndex(
+                    version_id=version.id,
+                    api_name=item["apiName"],
+                    from_type=str(item.get("from", "")),
+                    to_type=str(item.get("to", "")),
+                    cardinality=str(item.get("cardinality", "")),
+                    config_json=copy.deepcopy(item),
+                )
+            )
+
+        for item in spec.get("actionTypes") or []:
+            if not isinstance(item, dict) or not isinstance(item.get("apiName"), str):
+                continue
+            self.session.add(
+                ActionTypeIndex(
+                    version_id=version.id,
+                    api_name=item["apiName"],
+                    target_object_type=derive_action_target(item),
+                    config_json=copy.deepcopy(item),
+                )
+            )
+
+    def _audit(
+        self,
+        project: Project,
+        principal: Principal,
+        *,
+        event_type: str,
+        resource_id: str,
+        before: dict[str, Any] | None,
+        after: dict[str, Any] | None,
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        self.session.add(
+            AuditEvent(
+                tenant_id=project.tenant_id,
+                project_id=project.id,
+                actor_type=principal.actor_type.value,
+                actor_id=principal.actor_id,
+                event_type=event_type,
+                resource_type="ontology_version",
+                resource_id=resource_id,
+                before=before,
+                after=after,
+                event_metadata=metadata,
+            )
+        )
+
+    @staticmethod
+    def _pack_summary(pack: Any) -> dict[str, Any]:
+        if not isinstance(pack, dict):
+            return {"name": None, "packVersion": None, "counts": {}}
+        metadata = pack.get("metadata")
+        spec = pack.get("spec")
+        metadata = metadata if isinstance(metadata, dict) else {}
+        spec = spec if isinstance(spec, dict) else {}
+        counts: dict[str, int] = {}
+        for collection in _SCHEMA_COLLECTIONS:
+            items = spec.get(collection)
+            counts[collection] = len(items) if isinstance(items, list) else 0
+        return {
+            "name": metadata.get("name"),
+            "packVersion": metadata.get("version"),
+            "counts": counts,
+        }
+
+    def _version_summary(self, version: OntologyVersion) -> dict[str, Any]:
+        return {
+            "id": str(version.id),
+            "version": version.version,
+            "revision": version.revision,
+            "status": version.status,
+            "pack": self._pack_summary(version.schema_json),
+        }
+
+    @staticmethod
+    def _change_summary(
+        *,
+        previous_version: int | None,
+        version: int,
+        diff: OntologyDiff,
+    ) -> dict[str, Any]:
+        return {
+            "fromVersion": previous_version,
+            "toVersion": version,
+            "summary": diff.summary,
+            "changes": [
+                {
+                    "kind": resource.kind,
+                    "apiName": resource.api_name,
+                    "changeType": resource.change_type.value,
+                }
+                for resource in diff.resources
+            ],
+        }

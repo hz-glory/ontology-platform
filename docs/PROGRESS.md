@@ -11,7 +11,7 @@
 | 当前分支 | `main` |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑 | E1：本体建模核心（认证/成员延后） |
-| E1 状态 | T3 完成；下一步 T4 Draft/Publish 服务 |
+| E1 状态 | T4 完成；下一步 T5 模板安装与 seed |
 | 工作区 | 本文件提交后应保持 clean |
 
 ### 本轮已完成
@@ -46,10 +46,21 @@
   - `ActorType` 增加 `development`；新增 `OntologyVersionStatus`。
   - 模型测试新增 3 个（全量 39 个），覆盖表注册、关系、约束、partial index、索引表复合主键和 audit 形状。
   - 真实 PostgreSQL 16.2 验证：`0001 → 0002` upgrade、`alembic check` 无 drift、draft/version 唯一约束、audit trigger、`0002 → 0001 → 0002` downgrade/upgrade 往返均通过。
+- **T4 完成：Draft/Publish 服务 + 开发 principal**
+  - 新增 `odp_core.auth`：`Principal`、`current_principal`、`get_development_principal`、`require_role`，以及 401/403 错误类型。
+  - `Settings.auth_mode` 默认 `none`；只有显式 `AUTH_MODE=dev` 才返回 development owner；production 启动拒绝 `dev`，API 启动打印警告。
+  - 本地 `make dev` / `make api`、`.env.example`、Docker Compose 显式设置 `AUTH_MODE=dev`。
+  - 新增 `odp_db.ontology_service.OntologyService`：draft get/put/discard、validate、diff、versions、publish、rollback、export/import。
+  - 所有写操作按 project 行锁串行化；发布事务依次校验、写 published、刷新三类索引、创建新 draft、写 `schema.published` 审计；回滚复制历史版本为新 draft 并写 `schema.rollback_started`。
+  - 自动创建的新 draft 延续 published revision；发布/回滚/丢弃均要求 expected revision，过期请求返回 `409 VERSION_CONFLICT`。
+  - 新增 5 个 auth 测试、2 个 service 单元测试、1 个 settings 生产模式拒绝测试；单元/API 测试全量 47 个通过，8 个 PostgreSQL 集成测试默认 skip。
+  - 真实 PostgreSQL 16.2 集成验证 8/8 通过：发布索引与审计、revision 冲突、并发发布唯一成功、回滚后发布、非法发布回滚、YAML/JSON 往返、discard 后重建、跨租户隐藏。
+  - 集成测试文件为 `tests/test_ontology_service_pg.py`，默认跳过；设置 `ODP_TEST_DATABASE_URL` 后运行。
 
 ### 当前暂停点
 
-- T3 已完成并验证；T4 Draft/Publish 服务与开发 principal 尚未开始。
+- T4 已完成并验证；T5 模板安装与 seed 尚未开始。
+- 待 T5 决策：retail pack 的 `AssignSupplier` 有两个 `objectRef` 参数，不符合“最多一个目标 objectRef”规则；T4 发布校验暂未新增该规则，T5 安装模板前需修正 pack、标记 P1 或调整 schema。
 - 认证与成员功能暂停，但不是取消；E4 完成前不得对真实客户上线。
 - 临时 PostgreSQL 已停止；本地服务进程已清理。
 
@@ -306,13 +317,15 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
    - 约束：每项目一个 draft、`(project_id, version)` 唯一、draft revision。
    - 验收：upgrade/downgrade/check 往返。
 
-4. **[下一项] T4：Draft/Publish 服务 + 开发 principal**
-   - `AUTH_MODE=dev`；production 拒绝。
-   - draft get/put/discard、validate、diff、publish、versions、rollback、export/import。
-   - 事务、project 行锁、发布后索引刷新、审计。
-   - 测试 revision 冲突、并发发布、回滚。
+4. [x] **T4：Draft/Publish 服务 + 开发 principal**
+   - `AUTH_MODE=dev` 显式开启；默认 `none`；production 拒绝 dev 并打印启动警告。
+   - 新增 `odp_core.auth` 与 `odp_db.ontology_service`，覆盖 draft get/put/discard、validate、diff、publish、versions、rollback、export/import。
+   - 发布/回滚/丢弃使用 project 行锁和 expected revision；冲突返回 `VERSION_CONFLICT`。
+   - 发布事务刷新 `object_types_index` / `link_types_index` / `action_types_index`，自动创建下一 draft，写审计。
+   - 单元测试覆盖 principal、角色、生产模式拒绝、schema 路径与 action target 推导；PostgreSQL 集成测试覆盖 revision 冲突、并发发布、回滚、非法发布、导出导入、discard 和租户隔离。
+   - 验收：`make check` 通过；真实 PostgreSQL 16.2 集成测试 8/8 通过。
 
-5. **T5：模板安装与 seed**
+5. **[下一项] T5：模板安装与 seed**
    - `install-template` 从 schema/examples 加载零售 pack。
    - seed 生成 draft 并可发布 v1。
    - 确保 Docker 镜像包含 schema 资源。

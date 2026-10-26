@@ -140,8 +140,9 @@ Deliberately not implemented yet:
 - Never commit real tokens, database passwords, or encryption keys.
 - API docs are disabled when `APP_ENV=production`.
 - The current Docker Compose file is for local development, not production.
-- Authentication is deferred on the current track. Do not expose the API or Web app
-  publicly until the auth/tenancy milestone is complete.
+- `AUTH_MODE=dev` is an explicit local-only switch. Development scripts set it;
+  production startup rejects it. Authentication is still deferred, so do not
+  expose the API or Web app publicly until the auth/tenancy milestone is complete.
 
 ## Next milestone
 

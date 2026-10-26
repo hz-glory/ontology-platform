@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.service_name, settings.log_level)
+    if settings.auth_mode == "dev":
+        logger.warning("auth.development_mode_enabled: all requests resolve to a development owner")
 
     app = FastAPI(
         title="ODP Core API",

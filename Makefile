@@ -27,7 +27,7 @@ dev: ## Start api + worker + mcp + web locally
 	./scripts/dev.sh
 
 api: ## Start API with reload
-	SERVICE_NAME=odp-api uv run uvicorn odp_api.main:app --reload --host 127.0.0.1 --port 8000
+	SERVICE_NAME=odp-api AUTH_MODE=dev uv run uvicorn odp_api.main:app --reload --host 127.0.0.1 --port 8000
 
 worker: ## Start worker
 	SERVICE_NAME=odp-worker uv run python -m odp_worker

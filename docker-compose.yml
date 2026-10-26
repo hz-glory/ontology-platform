@@ -8,6 +8,7 @@ x-python-image: &python-image
 
 x-python-env: &python-env
   APP_ENV: development
+  AUTH_MODE: dev
   LOG_LEVEL: INFO
   DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-odp}:${POSTGRES_PASSWORD:-odp}@postgres:5432/${POSTGRES_DB:-odp}
   PUBLIC_WEB_URL: http://localhost:3000
