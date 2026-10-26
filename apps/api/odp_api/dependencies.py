@@ -63,6 +63,7 @@ def parse_if_match(value: str | None) -> int | None:
     return revision
 
 
+SessionDep = Annotated[Session, Depends(get_session)]
 PrincipalDep = Annotated[Principal, Depends(get_principal)]
 OntologyServiceDep = Annotated[OntologyService, Depends(get_ontology_service)]
 RequiredRevision = Annotated[int, Depends(require_if_match)]

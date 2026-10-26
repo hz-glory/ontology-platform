@@ -40,6 +40,7 @@ _engine: Engine | None = create_engine(DATABASE_URL, pool_pre_ping=True) if DATA
 class ApiContext:
     client: TestClient
     tenant_id: uuid.UUID
+    tenant_slug: str
     project_id: uuid.UUID
     principal: Principal
 
@@ -89,10 +90,11 @@ def api_context() -> Iterator[ApiContext]:
         class_=Session,
     )
     tenant_id = uuid.uuid4()
+    tenant_slug = f"api-{uuid.uuid4().hex[:10]}"
     with session_factory() as session:
         tenant = Tenant(
             id=tenant_id,
-            slug=f"api-{uuid.uuid4().hex[:10]}",
+            slug=tenant_slug,
             name="API Test Tenant",
         )
         session.add(tenant)
@@ -112,6 +114,7 @@ def api_context() -> Iterator[ApiContext]:
         actor_type=ActorType.DEVELOPMENT,
         roles=frozenset({Role.OWNER}),
         tenant_id=tenant_id,
+        is_development=True,
     )
 
     def override_session() -> Iterator[Session]:
@@ -128,6 +131,7 @@ def api_context() -> Iterator[ApiContext]:
         yield ApiContext(
             client=client,
             tenant_id=tenant_id,
+            tenant_slug=tenant_slug,
             project_id=project_id,
             principal=principal,
         )
@@ -156,6 +160,24 @@ def _publish_installed_template(context: ApiContext) -> dict[str, Any]:
     )
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def test_api_dev_context_resolves_tenant_and_project(api_context: ApiContext) -> None:
+    response = api_context.client.get(
+        f"/api/v1/dev/context/{api_context.tenant_slug}/retail-supply-chain"
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["mode"] == "dev"
+    assert payload["tenant"]["id"] == str(api_context.tenant_id)
+    assert payload["project"]["id"] == str(api_context.project_id)
+
+    missing = api_context.client.get(
+        f"/api/v1/dev/context/{api_context.tenant_slug}/does-not-exist"
+    )
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "DEV_CONTEXT_NOT_FOUND"
 
 
 def test_api_install_validate_publish_versions_and_indexes(api_context: ApiContext) -> None:

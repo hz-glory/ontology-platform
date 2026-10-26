@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from odp_api.errors import register_exception_handlers
 from odp_api.middleware.request_id import RequestIdMiddleware
-from odp_api.routers import health, ontology
+from odp_api.routers import dev, health, ontology
 from odp_core.logging import configure_logging
 from odp_core.settings import get_settings
 
@@ -44,6 +44,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(ontology.router)
+    app.include_router(dev.router)
 
     @app.get("/", include_in_schema=False)
     def root() -> dict[str, str]:

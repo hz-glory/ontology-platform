@@ -11,7 +11,7 @@
 | 当前分支 | `main` |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑 | E1：本体建模核心（认证/成员延后） |
-| E1 状态 | T6 完成；下一步 T7 Web 只读本体页面 |
+| E1 状态 | T7 完成；下一步 T8 Web draft 编辑闭环 |
 | 工作区 | 本文件提交后应保持 clean |
 
 ### 本轮已完成
@@ -72,13 +72,21 @@
   - 新增 `apps/api/odp_api/errors.py`、`dependencies.py`、`schemas.py`、`routers/ontology.py`；OpenAPI 自动包含端点与 `ErrorEnvelope`。
   - 新增 8 个无数据库 API 测试和 2 个 PostgreSQL API 集成测试；make check 全量 61 个单元/API 测试通过，12 个 PostgreSQL 集成测试默认 skip。
   - 真实 PostgreSQL 16.2 集成验证 12/12 通过（含 T4/T5 + T6 API）。
+- **T7 完成：Web 只读本体页面**
+  - 新增 `/w/[tenant]/p/[project]/ontology` 概览、`objects`、`links`、`actions`、`versions` 页面，使用统一 ontology header、tab 导航和只读状态标记。
+  - 对象页可展开查看属性、主键/标题键、必填/唯一/敏感约束；关系页展示 from/to、基数、外键或 join；动作页展示参数、提交条件、规则、副作用、权限和治理；版本页展示 published/draft/revision。
+  - 新增 `GET /api/v1/dev/context/{tenant_slug}/{project_slug}` 开发上下文解析端点；仅开发 principal 可用，其他 principal 返回 `DEV_CONTEXT_UNAVAILABLE`。
+  - 新增 `apps/web/src/lib/ontology.ts`、`format.ts`、`api.ts` 类型化 client，以及 `components/ontology/*` 组件；页面明确标记 `DEV MODE` 与只读。
+  - 首页更新为 E1 状态，并直接链接 seed demo：`/w/acme/p/retail-supply-chain/ontology`。
+  - 验收：`make check` 62 passed / 13 skipped；真实 PostgreSQL 16.2 集成测试 13/13 通过；`make web-check`（lint/typecheck/build）通过；seed 后 API + Web 运行时 6 个页面均返回 200。
 
 ### 当前暂停点
 
-- T6 已完成并验证；T7 Web 只读本体页面尚未开始。
+- T7 已完成并验证；T8 Web draft 编辑闭环尚未开始。
 - T5 决策：保留 retail pack 的 `AssignSupplier` 双 `objectRef` 参数；模板安装产生 `ACTION_TARGET_AMBIGUOUS` warning，索引里的 `target_object_type` 暂为 null。多目标动作的显式 target 语义留待后续处理。
+- T7 决策：真实登录前，Web 通过 dev-only context endpoint 将 `tenant/project` slug 解析为 UUID；E4 接入会话后替换该依赖。
 - API 当前仍使用 `AUTH_MODE=dev` 的开发 principal；`AUTH_MODE=none` 返回 401。E4 完成前不得对真实客户上线。
-- 临时 PostgreSQL 已停止；本地服务进程已清理。
+- 临时 PostgreSQL、API 和 Web 服务均已停止。
 
 ## 2. M0 交付与验证记录
 
@@ -356,13 +364,13 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
    - OpenAPI 自动生成并包含 `ErrorEnvelope`；无数据库 + PostgreSQL 集成测试。
    - 验收：`make check` 通过；真实 PostgreSQL 16.2 集成测试 12/12 通过。
 
-7. **[下一项] T7：Web 只读本体页面**
-   - `/w/[tenant]/p/[project]/ontology`
-   - `/ontology/objects`、`/ontology/links`、`/ontology/actions`、`/ontology/versions`
-   - 开发上下文解析 seed tenant/project。
-   - lint / typecheck / build。
+7. [x] **T7：Web 只读本体页面**
+   - 新增 `/w/[tenant]/p/[project]/ontology` 及 objects / links / actions / versions 页面。
+   - 新增 dev-only context endpoint，解析 seed tenant/project slug 到 UUID。
+   - 首页链接 seed demo；页面标记 DEV MODE 与只读。
+   - 验收：`make web-check` 通过；API + Web 运行时 6 个页面 200。
 
-8. **T8：Web draft 编辑闭环**
+8. **[下一项] T8：Web draft 编辑闭环**
    - YAML 编辑器、validate、diff、publish、discard。
    - revision 冲突提示与重新加载。
    - 不使用真实登录；页面明确标记 dev 模式。
@@ -379,7 +387,7 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
     - 迁移、seed、真实 PostgreSQL、Docker 配置、README。
     - 更新本文件并暂停复盘，不自动进入 E2。
 
-> 当前只做 T4。T1/T2/T3 已完成并提交；T4 完成并提交后停止，等待下一轮指令。
+> 当前暂停在 T7 完成；T8 尚未开始。完成并提交 T8 后停止，等待下一轮指令。
 
 ## 6. 环境恢复提示
 
@@ -469,7 +477,7 @@ npm run build
 - [x] T4 Draft/Publish 服务 + 开发 principal
 - [x] T5 模板安装 + seed 零售 pack
 - [x] T6 REST API + 错误 envelope
-- [ ] T7 Web 只读本体页面
+- [x] T7 Web 只读本体页面
 - [ ] T8 Web YAML draft 编辑闭环
 - [ ] T9 Web 表单化设计器
 - [ ] T10 E1 端到端验收与提交

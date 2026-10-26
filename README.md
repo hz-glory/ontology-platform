@@ -10,22 +10,23 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**M0 complete** — repository, local runtime, migrations, health checks, and CI.
-The current track is the ontology core: validation, diff, versioned drafts,
-publish/rollback, template install, seed data, and the REST API. The Web designer
-and version history UI are next. Authentication and onboarding are deferred
-until after the core modeling loop, but remain release gates.
+**M0 complete; E1 in progress** — repository, local runtime, migrations, health
+checks, and CI are in place. The ontology core now includes validation, diff,
+versioned drafts, publish/rollback, template install, seed data, the REST API,
+and read-only Web pages for objects, links, actions, and versions. The YAML draft
+editor is next. Authentication and onboarding are deferred until after the core
+modeling loop, but remain release gates.
 
 Current implementation status and the next-session handoff are tracked in
 [`docs/PROGRESS.md`](./docs/PROGRESS.md).
 
-| Area | M0 state |
+| Area | Current state |
 |---|---|
 | Python runtime | FastAPI API, worker loop, MCP service shell |
-| Web | Next.js 15 App Router shell and service status page |
+| Web | Next.js 15 App Router shell, service status page, read-only ontology pages |
 | Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` |
-| Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1 |
-| API | `/api/v1` ontology draft/version/template/index endpoints, ETag revisions, uniform errors, OpenAPI |
+| Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, read-only browser |
+| API | `/api/v1` ontology draft/version/template/index endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
 | Local stack | Docker Compose + `make dev` |
 | Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
 | CI | Ruff, mypy, pytest, migrations, schema validation, web build, Docker build |
@@ -57,6 +58,7 @@ Services:
 | Service | URL |
 |---|---|
 | Web | http://localhost:3000 |
+| Demo ontology | http://localhost:3000/w/acme/p/retail-supply-chain/ontology |
 | API | http://localhost:8000 |
 | API docs | http://localhost:8000/docs |
 | MCP shell | http://localhost:8001 |
@@ -116,7 +118,7 @@ docs/              PRD, design notes, ADRs, progress
 tests/             Unit/API tests
 ```
 
-## M0 boundaries
+## Current boundaries
 
 Implemented:
 
@@ -126,13 +128,14 @@ Implemented:
 - Ontology version, published query index, and append-only audit tables.
 - Worker queue claim/fail/retry loop (no handlers yet).
 - Health and readiness endpoints.
-- Next.js shell with live API health.
+- Next.js shell with live API health and read-only ontology pages.
+- Dev-only tenant/project context lookup for the no-login Web pages.
 - CI and local/docker run paths.
 
 Deliberately not implemented yet:
 
 - Registration, login, sessions, invitations.
-- Ontology designer and version history UI (validation, diff, persistence, draft/publish service, template install, seed, and REST API exist).
+- Ontology YAML/form draft editor (read-only object, link, action, and version pages exist).
 - Object data, manual entry, CSV import.
 - Action runtime, approvals, audit write paths, outbox.
 - Real MCP protocol handling. `POST /mcp` returns `501 MCP_NOT_IMPLEMENTED`.
@@ -149,7 +152,7 @@ Deliberately not implemented yet:
 
 ## Next milestone
 
-Finish E1: build the read-only ontology pages and the YAML draft-editing Web
-experience on top of the REST API. Authentication is deferred and must be
-completed before any real customer deployment. See `docs/PROGRESS.md` for the
-current order.
+Finish E1 with the YAML draft-editing loop (validate, diff, publish, discard) and
+the form-based designer, then run the E1 acceptance pass. Authentication is
+deferred and must be completed before any real customer deployment. See
+`docs/PROGRESS.md` for the current order.

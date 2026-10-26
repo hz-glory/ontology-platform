@@ -127,6 +127,24 @@ class ImportOntologyRequest(ApiModel):
     format: Literal["yaml", "json"] | None = None
 
 
+class DevTenantResponse(ApiModel):
+    id: uuid.UUID
+    slug: str
+    name: str
+
+
+class DevProjectResponse(ApiModel):
+    id: uuid.UUID
+    slug: str
+    name: str
+
+
+class DevContextResponse(ApiModel):
+    mode: Literal["dev"] = "dev"
+    tenant: DevTenantResponse
+    project: DevProjectResponse
+
+
 class ObjectTypeIndexResponse(ApiModel):
     api_name: str
     primary_key: str

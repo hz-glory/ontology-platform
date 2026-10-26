@@ -1,0 +1,92 @@
+import type { DataType } from "@/lib/api";
+
+const CARDINALITY_LABELS: Record<string, string> = {
+  one_to_one: "一对一",
+  one_to_many: "一对多",
+  many_to_one: "多对一",
+  many_to_many: "多对多",
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  published: "已发布",
+  draft: "草稿",
+  archived: "已归档",
+  active: "启用",
+  inactive: "停用",
+};
+
+export function formatDateTime(value?: string | null): string {
+  if (!value) {
+    return "—";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return `${new Intl.DateTimeFormat("zh-CN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  }).format(date)} UTC`;
+}
+
+export function formatCardinality(value?: string): string {
+  if (!value) {
+    return "未声明";
+  }
+  return CARDINALITY_LABELS[value] ?? value;
+}
+
+export function formatStatus(value?: string): string {
+  if (!value) {
+    return "未声明";
+  }
+  return STATUS_LABELS[value] ?? value;
+}
+
+export function formatDataType(dataType?: DataType): string {
+  if (!dataType) {
+    return "未声明";
+  }
+  if (dataType.type === "objectRef" && dataType.objectType) {
+    return `对象引用 · ${dataType.objectType}`;
+  }
+  if (dataType.type === "shared" && dataType.sharedPropertyType) {
+    return `共享属性 · ${dataType.sharedPropertyType}`;
+  }
+  if (dataType.type === "enum" && dataType.values?.length) {
+    return `枚举 · ${dataType.values.join(" / ")}`;
+  }
+  return dataType.type;
+}
+
+export function formatChangeSummary(summary?: Record<string, unknown> | null): string {
+  if (!summary) {
+    return "—";
+  }
+  if (typeof summary.rollbackFromVersion === "number") {
+    return `回滚自 v${summary.rollbackFromVersion}`;
+  }
+
+  const labels: Array<[string, string]> = [
+    ["objectTypes", "对象"],
+    ["linkTypes", "关系"],
+    ["actionTypes", "动作"],
+    ["sharedPropertyTypes", "共享属性"],
+    ["interfaces", "接口"],
+    ["queryTypes", "查询"],
+  ];
+  const parts: string[] = [];
+  for (const [key, label] of labels) {
+    const value = summary[key];
+    if (typeof value === "number" && value > 0) {
+      parts.push(`${label} +${value}`);
+    }
+  }
+  if (parts.length > 0) {
+    return parts.join(" · ");
+  }
+
+  const serialized = JSON.stringify(summary);
+  return serialized.length > 160 ? `${serialized.slice(0, 157)}...` : serialized;
+}

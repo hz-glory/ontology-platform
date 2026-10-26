@@ -1,15 +1,18 @@
+import Link from "next/link";
+
 import { fetchApiHealth } from "@/lib/api";
+import { SEED_ONTOLOGY_PATH } from "@/lib/ontology";
 
 export const dynamic = "force-dynamic";
 
 const docsUrl = `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/docs`;
 
 const milestones = [
-  { name: "M0", detail: "骨架、CI、迁移、健康检查", state: "current" },
-  { name: "M1", detail: "认证、租户、项目", state: "next" },
-  { name: "M2", detail: "本体设计器与发布", state: "next" },
-  { name: "M3", detail: "CSV 导入与对象浏览器", state: "next" },
-  { name: "M4", detail: "动作运行时与手工录入", state: "next" },
+  { name: "E0", detail: "运行时骨架、CI、迁移、健康检查", state: "done" },
+  { name: "E1", detail: "本体建模核心：API + 只读 Web", state: "current" },
+  { name: "E2", detail: "对象数据、手工录入、CSV 导入", state: "next" },
+  { name: "E3", detail: "动作运行时、审批、审计", state: "next" },
+  { name: "E4", detail: "认证、租户、成员、onboarding", state: "next" },
 ];
 
 function StatusDot({ ok }: { ok: boolean }) {
@@ -38,7 +41,7 @@ export default async function Home() {
           </h1>
           <p className="mt-3 max-w-2xl text-base leading-7 text-ink/60">
             用一份 schema 驱动业务对象、手工录入、动作、审批、审计和 agent 工具。
-            当前处于 M0：先把可运行、可迁移、可观测的骨架打通。
+            当前处于 E1：本体校验、发布 API 与只读设计页面已经可用。
           </p>
         </div>
         <div className="rounded-2xl border border-ink/10 bg-white px-5 py-4 shadow-sm">
@@ -52,6 +55,12 @@ export default async function Home() {
           {health.error ? (
             <p className="mt-2 max-w-[16rem] text-xs text-amber-700">{health.error}</p>
           ) : null}
+          <Link
+            href={SEED_ONTOLOGY_PATH}
+            className="mt-4 inline-flex rounded-lg bg-ink px-3 py-2 text-xs font-semibold text-white"
+          >
+            打开 demo 本体 →
+          </Link>
         </div>
       </header>
 
@@ -90,7 +99,7 @@ export default async function Home() {
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold">Milestones</h2>
             <span className="rounded-full bg-accent/10 px-3 py-1 text-xs font-medium text-accent">
-              M0 in progress
+              E1 in progress
             </span>
           </div>
           <ol className="mt-5 space-y-3">
@@ -103,7 +112,9 @@ export default async function Home() {
                   className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-sm font-semibold ${
                     milestone.state === "current"
                       ? "bg-accent text-white"
-                      : "bg-ink/5 text-ink/50"
+                      : milestone.state === "done"
+                        ? "bg-emerald-600 text-white"
+                        : "bg-ink/5 text-ink/50"
                   }`}
                 >
                   {milestone.name}
@@ -116,23 +127,32 @@ export default async function Home() {
 
         <div className="rounded-2xl border border-ink/10 bg-ink p-6 text-white shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/50">
-            Next
+            Now
           </p>
-          <h2 className="mt-4 text-2xl font-semibold">M1 认证与租户</h2>
+          <h2 className="mt-4 text-2xl font-semibold">E1 本体只读页面</h2>
           <p className="mt-3 text-sm leading-6 text-white/60">
-            注册、登录、refresh token、租户、成员、邀请和 onboarding。
+            对象、关系、动作和版本历史现在可以在浏览器里查看。下一轮接入 YAML
+            draft 编辑、校验、diff 与发布。
           </p>
-          <a
-            className="mt-6 inline-flex rounded-lg bg-white px-4 py-2 text-sm font-semibold text-ink"
-            href={docsUrl}
-          >
-            Open API docs
-          </a>
+          <div className="mt-6 flex flex-wrap gap-2">
+            <Link
+              className="inline-flex rounded-lg bg-white px-4 py-2 text-sm font-semibold text-ink"
+              href={SEED_ONTOLOGY_PATH}
+            >
+              Open ontology
+            </Link>
+            <a
+              className="inline-flex rounded-lg border border-white/20 px-4 py-2 text-sm font-semibold text-white"
+              href={docsUrl}
+            >
+              API docs
+            </a>
+          </div>
         </div>
       </section>
 
       <footer className="mt-auto flex flex-col gap-2 border-t border-ink/10 pt-6 text-xs text-ink/50 md:flex-row md:justify-between">
-        <span>ODP Core v0.1 · M0</span>
+        <span>ODP Core v0.1 · E1</span>
         <span>Health: /healthz · Ready: /readyz · Queue: job_queue</span>
       </footer>
     </main>

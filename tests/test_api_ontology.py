@@ -110,6 +110,15 @@ def test_unknown_route_uses_envelope(client: TestClient) -> None:
     assert response.json()["error"]["code"] == "NOT_FOUND"
 
 
+def test_dev_context_requires_development_principal(client: TestClient) -> None:
+    app.dependency_overrides[get_principal] = lambda: _principal(Role.OWNER)
+
+    response = client.get("/api/v1/dev/context/acme/retail-supply-chain")
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "DEV_CONTEXT_UNAVAILABLE"
+
+
 def test_openapi_lists_ontology_routes_and_error_envelope(client: TestClient) -> None:
     response = client.get("/openapi.json")
 
