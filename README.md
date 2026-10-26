@@ -104,7 +104,7 @@ apps/
   mcp/             MCP service shell (runtime arrives in M6)
   web/             Next.js application
 packages/
-  core/            IDs, settings, logging
+  core/            IDs, settings, logging, ontology kernel
   db/              SQLAlchemy models, session, Alembic migrations
 schema/            Ontology JSON Schemas and reference packs
 scripts/           Dev, seed, and smoke helpers
@@ -128,7 +128,7 @@ Implemented:
 Deliberately not implemented yet:
 
 - Registration, login, sessions, invitations.
-- Ontology designer, validation, publish.
+- Ontology designer, draft/publish API, and version history (validation kernel now exists).
 - Object data, manual entry, CSV import.
 - Action runtime, approvals, audit, outbox.
 - Real MCP protocol handling. `POST /mcp` returns `501 MCP_NOT_IMPLEMENTED`.

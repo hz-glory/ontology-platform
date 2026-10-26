@@ -16,16 +16,16 @@ Product scope, MVP boundaries, API/MCP contracts, and deployment plan are in [`.
 ## Validate
 
 ```bash
-python3 -m venv /tmp/odp-venv
-/tmp/odp-venv/bin/pip install jsonschema pyyaml
-
-/tmp/odp-venv/bin/python validate.py
+cd ..
+uv sync --extra dev
+uv run python schema/validate.py
 # OK
 #   objects=6 links=6 actions=5 queries=1 shared=2 interfaces=1
 #   pack=retail-supply-chain.pack.yaml overlay=acme-retail.overlay.yaml
 ```
 
-`validate.py` runs JSON Schema validation plus semantic checks:
+`validate.py` is a thin CLI over `odp_core.ontology`. It runs JSON Schema validation
+plus semantic checks:
 
 - unique `apiName` within each collection
 - primary/title key exists
@@ -33,11 +33,12 @@ python3 -m venv /tmp/odp-venv
 - action parameter object references exist
 - rule object/link references exist
 - MCP tool names are unique
+- REST paths are unique
 - every action has a non-empty `permissions.execute`
 - high/critical actions have `audit.enabled`
 - overlay targets and paths resolve
 
-Current status: both examples pass (2026-10-25).
+Current status: both examples pass (2026-10-26).
 
 ## Core decisions
 

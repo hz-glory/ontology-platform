@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`
-> 最后更新：2026-10-25
+> 最后更新：2026-10-26
 
 ## 1. 当前状态
 
@@ -11,7 +11,7 @@
 | 当前分支 | `main` |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑 | E1：本体建模核心（认证/成员延后） |
-| E1 状态 | 计划已重排，尚未开始实现 |
+| E1 状态 | T1 完成；下一步 T2 diff |
 | 工作区 | 本文件提交后应保持 clean |
 
 ### 本轮已完成
@@ -23,10 +23,15 @@
   - `packages/core/odp_core/enums.py`：Role、UserStatus、AuthTokenType、ProjectStatus、ActorType、EmailTemplate。
   - `Settings`：JWT、密码、登录限流、SMTP、邮件/邀请 TTL、项目上限。
   - 依赖：`argon2-cffi`、`PyJWT`、`email-validator`。
+- **T1 完成：Ontology kernel**
+  - 新增 `packages/core/odp_core/ontology/`：`loader.py`、`validator.py`、`results.py`。
+  - `schema/validate.py` 改为调用 kernel，不再维护第二套校验逻辑。
+  - `jsonschema`、`pyyaml` 提升为运行时依赖；新增 `types-pyyaml` 开发依赖。
+  - 新增 11 个 kernel 测试，覆盖结构校验、语义校验、overlay 和 loader。
 
 ### 当前暂停点
 
-- E1 本体建模核心尚未开始实现。
+- T1 已完成并验证；T2 diff engine 尚未开始。
 - 认证与成员功能暂停，但不是取消；E4 完成前不得对真实客户上线。
 - 临时 PostgreSQL 已停止；本地服务进程已清理。
 
@@ -258,7 +263,7 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
 
 一次只做一项；每项完成、验证、提交后再进入下一项。
 
-1. **[下一项] T1：Ontology kernel**
+1. [x] **T1：Ontology kernel**
    - 新建 `packages/core/odp_core/ontology/`：
      - `loader.py`：YAML/JSON + JSON Schema 加载与结构校验。
      - `validator.py`：语义校验。
@@ -268,7 +273,7 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
    - 用零售 pack、非法 fixtures、边界数据写单元测试。
    - 验收：`make check` 通过，`schema/validate.py` 输出与现在一致。
 
-2. **T2：Diff engine**
+2. **[下一项] T2：Diff engine**
    - 按集合 + `apiName` 计算 added/removed/changed。
    - 属性级变化展开；输出按 Object/Link/Action 分组。
    - 测试新增/删除/改类型/改必填/改默认值。
@@ -324,7 +329,7 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
     - 迁移、seed、真实 PostgreSQL、Docker 配置、README。
     - 更新本文件并暂停复盘，不自动进入 E2。
 
-> 当前只做 T1。T1 完成并提交后停止，等待下一轮指令。
+> 当前只做 T2。T1 已完成并提交；T2 完成并提交后停止，等待下一轮指令。
 
 ## 6. 环境恢复提示
 
@@ -379,7 +384,7 @@ npm run build
 ## 7. 已知注意点
 
 - 本机 `brew` 在 Intel macOS 上安装 `postgresql@16 node@22` 很慢且最终被中止；不要依赖 brew 完成验证。
-- `schema/validate.py` 在 `uv run` 下可运行；PRD 中的 `python schema/validate.py` 需要先安装 dev 依赖。
+- `schema/validate.py` 现在是 `odp_core.ontology` 的 CLI；必须用 `uv run python schema/validate.py`（或安装 `odp-core` 后运行）。
 - 现有 PRD/方案文档有 Markdown 行尾双空格，`git diff --check` 会报 trailing whitespace，这是原文档格式，不要误删。
 - 新生成文件不要留多余 EOF 空行；提交前用：
   ```bash
@@ -393,6 +398,7 @@ npm run build
 - `next lint` 是 Next 15 的旧命令；E1 前可考虑迁移到 ESLint CLI，但不是本体核心的阻塞项。
 - FastAPI/Starlette 的 TestClient 弃用警告来自 `httpx`，当前测试全部通过；如未来要求零 warning，再迁移到 `httpx2`。
 - `uv.lock` 通过 `[tool.uv]` 约束 `argon2-cffi-bindings<26`：26.x 不再提供 macOS x86_64 wheel，本机 Intel 会现场编译且极慢；25.1.0 有可用 wheel。
+- 零售 pack 的 `AssignSupplier` 有两个 `objectRef` 参数，违反 MVP「最多一个 target objectRef」规则；T1 暂不把该规则设为 error，避免破坏现有示例。T2/T4 需要决定：修正 pack，或把该动作明确标为 P1。
 
 ## 8. 当前待办勾选
 
@@ -406,7 +412,7 @@ npm run build
 
 ### E1 本体建模核心（当前）
 
-- [ ] T1 Ontology kernel：loader + JSON Schema + 语义校验 + 测试
+- [x] T1 Ontology kernel：loader + JSON Schema + 语义校验 + 测试
 - [ ] T2 Diff engine
 - [ ] T3 `0002_ontology_versions` 迁移 + 索引 + audit
 - [ ] T4 Draft/Publish 服务 + 开发 principal

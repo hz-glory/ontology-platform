@@ -1,0 +1,570 @@
+"""Semantic validation for ontology packs and overlays.
+
+JSON Schema is the structural contract. These checks cover relationships,
+references, naming, projections, and policy rules that JSON Schema cannot
+express on its own.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from typing import Any
+
+from .results import Severity, ValidationIssue, ValidationResult, ValidationStage
+
+
+def _dict_items(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, dict)]
+
+
+def _names(items: list[dict[str, Any]], key: str) -> list[str]:
+    names: list[str] = []
+    for item in items:
+        name = item.get(key)
+        if isinstance(name, str):
+            names.append(name)
+    return names
+
+
+def _api_names(items: list[dict[str, Any]]) -> list[str]:
+    return _names(items, "apiName")
+
+
+def _duplicates(values: list[str]) -> list[str]:
+    return [name for name, count in Counter(values).items() if count > 1]
+
+
+def _issue(
+    stage: ValidationStage,
+    code: str,
+    message: str,
+    *,
+    path: str = "",
+    suggestion: str | None = None,
+) -> ValidationIssue:
+    return ValidationIssue(
+        code=code,
+        message=message,
+        path=path,
+        severity=Severity.ERROR,
+        stage=stage,
+        suggestion=suggestion,
+    )
+
+
+def _dig_path(root: Any, path: str | None) -> Any:
+    if not path:
+        return root
+    current = root
+    for key in path.split("."):
+        if not isinstance(current, dict) or key not in current:
+            return None
+        current = current[key]
+    return current
+
+
+def validate_pack_semantics(pack: Any) -> ValidationResult:
+    """Run semantic checks over an ontology pack."""
+
+    issues: list[ValidationIssue] = []
+    stage = ValidationStage.PACK_SEMANTIC
+    if not isinstance(pack, dict):
+        return ValidationResult(
+            issues=(_issue(stage, "PACK_NOT_OBJECT", "pack must be an object"),)
+        )
+
+    spec = pack.get("spec")
+    if not isinstance(spec, dict):
+        return ValidationResult()  # JSON Schema reports the missing/invalid spec.
+
+    objects = _dict_items(spec.get("objectTypes"))
+    links = _dict_items(spec.get("linkTypes"))
+    actions = _dict_items(spec.get("actionTypes"))
+    queries = _dict_items(spec.get("queryTypes"))
+    shared = _dict_items(spec.get("sharedPropertyTypes"))
+    interfaces = _dict_items(spec.get("interfaces"))
+
+    object_names = _api_names(objects)
+    link_names = _api_names(links)
+    shared_names = _api_names(shared)
+    interface_names = _api_names(interfaces)
+
+    for label, names in [
+        ("objectTypes", object_names),
+        ("linkTypes", _api_names(links)),
+        ("actionTypes", _api_names(actions)),
+        ("sharedPropertyTypes", shared_names),
+        ("interfaces", interface_names),
+    ]:
+        for name in _duplicates(names):
+            issues.append(
+                _issue(
+                    stage,
+                    "DUPLICATE_API_NAME",
+                    f"{label}: duplicate apiName {name}",
+                    path=label,
+                )
+            )
+
+    object_map = {obj["apiName"]: obj for obj in objects if isinstance(obj.get("apiName"), str)}
+
+    def props_of(object_name: str | None) -> set[str]:
+        obj = object_map.get(object_name) if isinstance(object_name, str) else None
+        if obj is None:
+            return set()
+        return {
+            prop["apiName"]
+            for prop in _dict_items(obj.get("properties"))
+            if isinstance(prop.get("apiName"), str)
+        }
+
+    def check_data_type(where: str, data_type: Any) -> None:
+        if not isinstance(data_type, dict):
+            return
+        kind = data_type.get("type")
+        if kind in ("objectRef", "objectSet"):
+            ref = data_type.get("objectType")
+            if ref not in object_names:
+                issues.append(
+                    _issue(
+                        stage,
+                        "UNKNOWN_OBJECT_REF",
+                        f"{where}: objectType {ref!r} not found",
+                        path=where,
+                    )
+                )
+        if kind == "shared":
+            ref = data_type.get("sharedPropertyType")
+            if ref not in shared_names:
+                issues.append(
+                    _issue(
+                        stage,
+                        "UNKNOWN_SHARED_PROPERTY",
+                        f"{where}: sharedPropertyType {ref!r} not found",
+                        path=where,
+                    )
+                )
+        if kind == "array":
+            check_data_type(f"{where}[]", data_type.get("itemType"))
+        if kind == "struct":
+            fields = data_type.get("fields")
+            if isinstance(fields, dict):
+                for field, field_type in fields.items():
+                    check_data_type(f"{where}.{field}", field_type)
+
+    for obj in objects:
+        object_name = obj.get("apiName")
+        if not isinstance(object_name, str):
+            continue
+        properties = _dict_items(obj.get("properties"))
+        props = props_of(object_name)
+
+        for duplicate_property in _duplicates(_api_names(properties)):
+            issues.append(
+                _issue(
+                    stage,
+                    "DUPLICATE_PROPERTY",
+                    f"{object_name}: duplicate property {duplicate_property}",
+                    path=f"ObjectType.{object_name}.properties",
+                )
+            )
+
+        primary_key = obj.get("primaryKey")
+        if primary_key not in props:
+            issues.append(
+                _issue(
+                    stage,
+                    "PRIMARY_KEY_NOT_FOUND",
+                    f"{object_name}: primaryKey {primary_key!r} not found",
+                    path=f"ObjectType.{object_name}.primaryKey",
+                    suggestion="Declare a property with the same apiName as primaryKey.",
+                )
+            )
+        title_key = obj.get("titleKey")
+        if title_key not in props:
+            issues.append(
+                _issue(
+                    stage,
+                    "TITLE_KEY_NOT_FOUND",
+                    f"{object_name}: titleKey {title_key!r} not found",
+                    path=f"ObjectType.{object_name}.titleKey",
+                    suggestion="Declare a property with the same apiName as titleKey.",
+                )
+            )
+
+        for iface in obj.get("interfaces") or []:
+            if iface not in interface_names:
+                issues.append(
+                    _issue(
+                        stage,
+                        "UNKNOWN_INTERFACE",
+                        f"{object_name}: interface {iface!r} not found",
+                        path=f"ObjectType.{object_name}.interfaces",
+                    )
+                )
+
+        for property_def in properties:
+            property_name = property_def.get("apiName")
+            if not isinstance(property_name, str):
+                continue
+            where = f"{object_name}.{property_name}"
+            check_data_type(where, property_def.get("dataType"))
+            projections = property_def.get("projections")
+            form = projections.get("form") if isinstance(projections, dict) else None
+            if (
+                form is False
+                and property_def.get("required") is True
+                and "default" not in property_def
+            ):
+                issues.append(
+                    _issue(
+                        stage,
+                        "HIDDEN_REQUIRED_WITHOUT_DEFAULT",
+                        f"{where}: required property hidden from forms needs a default",
+                        path=f"ObjectType.{object_name}.properties.{property_name}.projections.form",
+                        suggestion="Add a default value or make the property visible in forms.",
+                    )
+                )
+            if property_name == primary_key and form is False and "default" not in property_def:
+                issues.append(
+                    _issue(
+                        stage,
+                        "HIDDEN_PRIMARY_KEY_WITHOUT_DEFAULT",
+                        f"{where}: hidden primary key needs a default",
+                        path=f"ObjectType.{object_name}.properties.{property_name}.projections.form",
+                        suggestion="Add a default value or show the primary key in forms.",
+                    )
+                )
+
+    for link in links:
+        link_name = link.get("apiName")
+        if not isinstance(link_name, str):
+            continue
+        from_type = link.get("from")
+        to_type = link.get("to")
+        if from_type not in object_names:
+            issues.append(
+                _issue(
+                    stage,
+                    "LINK_ENDPOINT_NOT_FOUND",
+                    f"{link_name}: from {from_type!r} not found",
+                    path=f"LinkType.{link_name}.from",
+                )
+            )
+        if to_type not in object_names:
+            issues.append(
+                _issue(
+                    stage,
+                    "LINK_ENDPOINT_NOT_FOUND",
+                    f"{link_name}: to {to_type!r} not found",
+                    path=f"LinkType.{link_name}.to",
+                )
+            )
+
+        if link.get("cardinality") == "many_to_many":
+            join = link.get("join")
+            if not isinstance(join, dict) or not join:
+                issues.append(
+                    _issue(
+                        stage,
+                        "LINK_JOIN_REQUIRED",
+                        f"{link_name}: many_to_many requires join",
+                        path=f"LinkType.{link_name}.join",
+                    )
+                )
+            else:
+                for side in ("from", "to"):
+                    join_property = join.get(f"{side}Property")
+                    if join_property not in props_of(link.get(side)):
+                        issues.append(
+                            _issue(
+                                stage,
+                                "LINK_JOIN_PROPERTY_NOT_FOUND",
+                                f"{link_name}: join.{side}Property {join_property!r} not found on {link.get(side)}",
+                                path=f"LinkType.{link_name}.join.{side}Property",
+                            )
+                        )
+        else:
+            foreign_key = link.get("foreignKey")
+            if not isinstance(foreign_key, dict) or not foreign_key:
+                issues.append(
+                    _issue(
+                        stage,
+                        "LINK_FOREIGN_KEY_REQUIRED",
+                        f"{link_name}: non-many_to_many requires foreignKey",
+                        path=f"LinkType.{link_name}.foreignKey",
+                    )
+                )
+            else:
+                for side in ("from", "to"):
+                    foreign_key_property = foreign_key.get(f"{side}Property")
+                    if foreign_key_property not in props_of(link.get(side)):
+                        issues.append(
+                            _issue(
+                                stage,
+                                "LINK_FOREIGN_KEY_NOT_FOUND",
+                                f"{link_name}: foreignKey.{side}Property {foreign_key_property!r} not found on {link.get(side)}",
+                                path=f"LinkType.{link_name}.foreignKey.{side}Property",
+                            )
+                        )
+
+    mcp_tools: list[str] = []
+    rest_paths: list[str] = []
+    for action in actions:
+        action_name = action.get("apiName")
+        if not isinstance(action_name, str):
+            continue
+        parameters = _dict_items(action.get("parameters"))
+        for duplicate_param in _duplicates(_names(parameters, "name")):
+            issues.append(
+                _issue(
+                    stage,
+                    "DUPLICATE_PARAMETER",
+                    f"{action_name}: duplicate parameter {duplicate_param}",
+                    path=f"ActionType.{action_name}.parameters",
+                )
+            )
+        for parameter in parameters:
+            parameter_name = parameter.get("name")
+            if isinstance(parameter_name, str):
+                check_data_type(f"{action_name}.{parameter_name}", parameter.get("dataType"))
+
+        for rule in _dict_items(action.get("rules")):
+            rule_type = rule.get("type")
+            if rule_type in ("createObject", "modifyObject", "deleteObject"):
+                ref = rule.get("objectType")
+                if ref and ref not in object_names:
+                    issues.append(
+                        _issue(
+                            stage,
+                            "ACTION_RULE_OBJECT_NOT_FOUND",
+                            f"{action_name}: rule objectType {ref!r} not found",
+                            path=f"ActionType.{action_name}.rules",
+                        )
+                    )
+            if rule_type in ("createLink", "deleteLink"):
+                ref = rule.get("linkType")
+                if ref not in link_names:
+                    issues.append(
+                        _issue(
+                            stage,
+                            "ACTION_RULE_LINK_NOT_FOUND",
+                            f"{action_name}: rule linkType {ref!r} not found",
+                            path=f"ActionType.{action_name}.rules",
+                        )
+                    )
+
+        permissions = action.get("permissions")
+        execute = permissions.get("execute") if isinstance(permissions, dict) else None
+        if not isinstance(execute, dict) or not any(
+            execute.get(key) for key in ("roles", "groups", "users")
+        ):
+            issues.append(
+                _issue(
+                    stage,
+                    "ACTION_PERMISSION_EMPTY",
+                    f"{action_name}: permissions.execute must not be empty",
+                    path=f"ActionType.{action_name}.permissions.execute",
+                    suggestion="Grant at least one role, group, or user.",
+                )
+            )
+
+        governance = action.get("governance")
+        risk_tier = governance.get("riskTier") if isinstance(governance, dict) else None
+        if risk_tier in ("high", "critical"):
+            audit = action.get("audit")
+            if not isinstance(audit, dict) or not audit.get("enabled"):
+                issues.append(
+                    _issue(
+                        stage,
+                        "HIGH_RISK_AUDIT_REQUIRED",
+                        f"{action_name}: high/critical risk requires audit.enabled",
+                        path=f"ActionType.{action_name}.audit.enabled",
+                    )
+                )
+
+        projections = action.get("projections")
+        if isinstance(projections, dict):
+            mcp = projections.get("mcp")
+            if isinstance(mcp, dict) and isinstance(mcp.get("toolName"), str):
+                mcp_tools.append(mcp["toolName"])
+            rest = projections.get("rest")
+            if isinstance(rest, dict) and isinstance(rest.get("path"), str):
+                rest_paths.append(rest["path"])
+
+    for query in queries:
+        projections = query.get("projections")
+        if not isinstance(projections, dict):
+            continue
+        mcp = projections.get("mcp")
+        if isinstance(mcp, dict) and isinstance(mcp.get("toolName"), str):
+            mcp_tools.append(mcp["toolName"])
+        rest = projections.get("rest")
+        if isinstance(rest, dict) and isinstance(rest.get("path"), str):
+            rest_paths.append(rest["path"])
+
+    for tool in _duplicates(mcp_tools):
+        issues.append(
+            _issue(
+                stage,
+                "DUPLICATE_MCP_TOOL_NAME",
+                f"MCP toolName: duplicate {tool!r}",
+                path="spec.projections.mcp",
+            )
+        )
+    for path in _duplicates(rest_paths):
+        issues.append(
+            _issue(
+                stage,
+                "DUPLICATE_REST_PATH",
+                f"REST path: duplicate {path!r}",
+                path="spec.projections.rest",
+            )
+        )
+
+    for iface in interfaces:
+        iface_name = iface.get("apiName")
+        for interface_property in _dict_items(iface.get("properties")):
+            interface_property_name = interface_property.get("apiName")
+            if isinstance(iface_name, str) and isinstance(interface_property_name, str):
+                check_data_type(
+                    f"interface {iface_name}.{interface_property_name}",
+                    interface_property.get("dataType"),
+                )
+
+    for shared_prop in shared:
+        shared_name = shared_prop.get("apiName")
+        if isinstance(shared_name, str):
+            check_data_type(f"shared {shared_name}", shared_prop.get("dataType"))
+
+    return ValidationResult(issues=tuple(issues))
+
+
+def validate_overlay_semantics(pack: Any, overlay: Any) -> ValidationResult:
+    """Run semantic checks over an overlay against its base pack."""
+
+    issues: list[ValidationIssue] = []
+    stage = ValidationStage.OVERLAY_SEMANTIC
+    if not isinstance(overlay, dict):
+        return ValidationResult(
+            issues=(_issue(stage, "OVERLAY_NOT_OBJECT", "overlay must be an object"),)
+        )
+    if not isinstance(pack, dict):
+        return ValidationResult()
+
+    spec = pack.get("spec")
+    if not isinstance(spec, dict):
+        spec = {}
+
+    kind_map = {
+        "ObjectType": {
+            item["apiName"]: item
+            for item in _dict_items(spec.get("objectTypes"))
+            if isinstance(item.get("apiName"), str)
+        },
+        "LinkType": {
+            item["apiName"]: item
+            for item in _dict_items(spec.get("linkTypes"))
+            if isinstance(item.get("apiName"), str)
+        },
+        "ActionType": {
+            item["apiName"]: item
+            for item in _dict_items(spec.get("actionTypes"))
+            if isinstance(item.get("apiName"), str)
+        },
+        "Interface": {
+            item["apiName"]: item
+            for item in _dict_items(spec.get("interfaces"))
+            if isinstance(item.get("apiName"), str)
+        },
+        "SharedPropertyType": {
+            item["apiName"]: item
+            for item in _dict_items(spec.get("sharedPropertyTypes"))
+            if isinstance(item.get("apiName"), str)
+        },
+        "QueryType": {
+            item["apiName"]: item
+            for item in _dict_items(spec.get("queryTypes"))
+            if isinstance(item.get("apiName"), str)
+        },
+    }
+
+    metadata = pack.get("metadata")
+    pack_name = metadata.get("name") if isinstance(metadata, dict) else None
+    overlay_metadata = overlay.get("metadata")
+    extends = overlay_metadata.get("extends") if isinstance(overlay_metadata, dict) else []
+    for ref in _dict_items(extends):
+        if ref.get("pack") != pack_name:
+            issues.append(
+                _issue(
+                    stage,
+                    "OVERLAY_PACK_MISMATCH",
+                    f"overlay: extends {ref.get('pack')!r}, but pack is {pack_name!r}",
+                    path="metadata.extends",
+                )
+            )
+
+    overlay_spec = overlay.get("spec")
+    patches = _dict_items(overlay_spec.get("patches")) if isinstance(overlay_spec, dict) else []
+    for idx, patch in enumerate(patches):
+        target = patch.get("target")
+        if not isinstance(target, dict):
+            target = {}
+        kind = target.get("kind")
+        api_name = target.get("apiName")
+        collection = kind_map.get(kind) if isinstance(kind, str) else None
+        if collection is None:
+            issues.append(
+                _issue(
+                    stage,
+                    "OVERLAY_UNKNOWN_TARGET_KIND",
+                    f"patch[{idx}]: unknown target kind {kind!r}",
+                    path=f"spec.patches[{idx}].target.kind",
+                )
+            )
+            continue
+        exists = isinstance(api_name, str) and api_name in collection
+        op = patch.get("op")
+        if op in ("replace", "remove") and not exists:
+            issues.append(
+                _issue(
+                    stage,
+                    "OVERLAY_TARGET_NOT_FOUND",
+                    f"patch[{idx}]: {op} target {kind} {api_name!r} not found",
+                    path=f"spec.patches[{idx}].target",
+                )
+            )
+        if op == "add":
+            if target.get("path") is None and exists:
+                issues.append(
+                    _issue(
+                        stage,
+                        "OVERLAY_TARGET_EXISTS",
+                        f"patch[{idx}]: add new {kind} {api_name!r} already exists",
+                        path=f"spec.patches[{idx}].target",
+                    )
+                )
+            if target.get("path") is not None and not exists:
+                issues.append(
+                    _issue(
+                        stage,
+                        "OVERLAY_TARGET_NOT_FOUND",
+                        f"patch[{idx}]: add path target {kind} {api_name!r} not found",
+                        path=f"spec.patches[{idx}].target",
+                    )
+                )
+        if exists and target.get("path"):
+            parent_path = ".".join(str(target["path"]).split(".")[:-1])
+            if _dig_path(collection[api_name], parent_path) is None:
+                issues.append(
+                    _issue(
+                        stage,
+                        "OVERLAY_PATH_NOT_FOUND",
+                        f"patch[{idx}]: path parent {parent_path!r} not found on {api_name}",
+                        path=f"spec.patches[{idx}].target.path",
+                    )
+                )
+
+    return ValidationResult(issues=tuple(issues))
