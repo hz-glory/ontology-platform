@@ -11,7 +11,7 @@
 | 当前分支 | `main` |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑 | E1：本体建模核心（认证/成员延后） |
-| E1 状态 | T9b 完成；下一步 T9c 动作类型表单 |
+| E1 状态 | T9c 完成；下一步 T9d 共享属性/接口表单 |
 | 工作区 | 本文件提交后应保持 clean |
 
 ### 本轮已完成
@@ -105,15 +105,27 @@
   - 使用临时 tenant/project + headless Chrome 验证：读取 6 个关系与 SkuSupplier join；编辑 OrderSupplier 后保存 revision 2→3；新建 `T9Link`，在 many_to_many/foreignKey 间切换后保存 revision 4；发布 v2、创建 draft v3/revision 6；新增并保存 `T9DeleteLink` 后删除并保存 revision 8，`T9Link` 保留。
   - 外部写入一个悬空 foreignKey 的 `BadLink` 后，设计器正确显示“引用检查 / foreignKey.fromProperty notAProperty 不在 Order 上”。
   - 验收：`make web-check`（lint/typecheck/build）通过；designer 运行时 200；临时 E2E tenant 已清理，无 API 5xx。
+- **T9c 完成：动作类型表单设计器**
+  - 设计器加入第三个资源页签“动作类型”，复用对象/关系页签的完整 pack 提交、保存、发布、重载、重置和 `VERSION_CONFLICT` 恢复链路。
+  - 动作基本信息覆盖 API name、display name、description、status；显示首个 objectRef/objectSet 参数作为目标对象，并在多个对象引用参数时提示 `ACTION_TARGET_AMBIGUOUS`。
+  - 参数表单覆盖 name/displayName/description、基础/对象引用/共享属性/枚举数据类型、required/multiple/sensitive/classification、defaultFrom、form helpText/placeholder/hidden、validation engine/expression/message；支持新增/删除参数。
+  - 规则表单覆盖 `createObject`、`modifyObject`、`deleteObject`、`createLink`、`deleteLink`、`function`；assignments 与 function inputs 使用 key/value 编辑器，支持字面量、`$` 表达式和合法 JSON；删除最后一条规则会被阻止。
+  - 提交条件覆盖 CEL/OPA、expression/policy/query、message、severity；副作用覆盖 event/webhook/notification、delivery、idempotencyKey、payload 与 retry；均支持新增/删除。
+  - 权限覆盖 execute/read/write 的 roles/groups/users；治理覆盖 riskTier、maxLevel、requiresHumanApproval、approval、reversible、dryRun、compensation 和 budget。
+  - 支持新建动作与删除未保存动作；已保存动作不可在表单中删除，避免破坏 compensation、projection 等外部引用。已保存动作的参数 name/API name 只读。
+  - 客户端动作检查覆盖对象/关系/共享属性引用、规则 `$parameter`、assignments、提交条件、副作用必填项；最终仍由 publish 的 schema/语义校验兜底。execution、audit、projections、复杂 options/default 保留原值。
+  - 使用临时 tenant/project + headless Chrome 验证：读取 5 个动作与全部表单区域；编辑显示名、参数 form helpText、execute roles、riskTier、side effect delivery 后保存 revision 2；外部推进到 revision 3 后保存返回冲突并重新加载；发布 v1 并创建 draft v2；新建并保存 `T9CNewAction`，再新建并删除未保存动作；外部写入 `MissingObject` 参数引用后，设计器显示对应的引用问题。
+  - 验收：`make web-check`（lint/typecheck/build）通过；designer 运行时 200；临时 E2E tenant 已清理，无 API 5xx。
 
 ### 当前暂停点
 
-- T9b 已完成并验证；T9c 动作类型表单尚未开始。
+- T9c 已完成并验证；T9d 共享属性/接口表单尚未开始。
 - T5 决策：保留 retail pack 的 `AssignSupplier` 双 `objectRef` 参数；模板安装产生 `ACTION_TARGET_AMBIGUOUS` warning，索引里的 `target_object_type` 暂为 null。多目标动作的显式 target 语义留待后续处理。
 - T7 决策：真实登录前，Web 通过 dev-only context endpoint 将 `tenant/project` slug 解析为 UUID；E4 接入会话后替换该依赖。
 - T8 决策：校验/Diff/发布都会先保存当前 YAML；冲突只提示重新加载，不自动合并。丢弃保留 T4 API 语义（删除 draft），Web 随后从最新 published 版本导入重建 draft。
 - T9a 决策：表单整体提交完整 pack，不引入第二套 schema 校验；已保存资源 API name 只读，新建对象/属性在首次保存前可改名。复杂字段保留 JSON 原值并在 UI 明示由 YAML 编辑器维护。
 - T9b 决策：关系引用检查只做 UI 即时提示，最终仍由 publish 的 schema/语义校验兜底；删除关系允许作用于已保存 draft，因为关系不被其他资源反向引用。`many_to_many` 与 foreignKey 的切换由表单维护互斥结构。
+- T9c 决策：动作表单覆盖 T9c 约定的参数/规则/权限/治理/副作用，并补上提交条件；execution、audit、projections 与复杂 options/default 保留原值。动作引用检查同样只做 UI 提示。已保存动作不允许在表单中删除，避免 compensation/projection 引用悬空；新建动作在首次保存前可删除。`AssignSupplier` 仍保留双 objectRef 参数，UI 只提示目标歧义，不擅自改变运行时语义。
 - API 当前仍使用 `AUTH_MODE=dev` 的开发 principal；`AUTH_MODE=none` 返回 401。E4 完成前不得对真实客户上线。
 - 临时 PostgreSQL、API、Web 和 headless Chrome 服务均已停止。
 
@@ -413,9 +425,10 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
    - [x] **T9b：关系类型表单**
      - Link Type from/to/基数/外键；many_to_many join。
      - 新建/删除关系，客户端校验 object/property 引用。
-   - **[下一项] T9c：动作类型表单**
-     - Action Type 参数/规则/权限/治理/副作用。
-   - T9d：共享属性/接口表单 + T9 收口
+   - [x] **T9c：动作类型表单**
+     - Action Type 参数/规则/提交条件/副作用/权限/治理。
+     - 新建动作；客户端引用与动作结构检查。
+   - **[下一项] T9d：共享属性/接口表单 + T9 收口**
      - Shared Property / Interface 基础编辑。
      - 设计器导航、E2E、README/PROGRESS 收口。
 
@@ -424,7 +437,7 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
     - 迁移、seed、真实 PostgreSQL、Docker 配置、README。
     - 更新本文件并暂停复盘，不自动进入 E2。
 
-> 当前暂停在 T9b 完成；T9c 动作类型表单尚未开始。完成并提交 T9b 后停止，等待下一轮指令。
+> 当前暂停在 T9c 完成；T9d 共享属性/接口表单尚未开始。完成并提交 T9c 后停止，等待下一轮指令。
 
 ## 6. 环境恢复提示
 
@@ -518,7 +531,7 @@ npm run build
 - [x] T8 Web YAML draft 编辑闭环
 - [x] T9a Web 对象类型表单设计器
 - [x] T9b Web 关系类型表单设计器
-- [ ] T9c Web 动作类型表单设计器
+- [x] T9c Web 动作类型表单设计器
 - [ ] T9d Web 共享属性/接口表单 + T9 收口
 - [ ] T10 E1 端到端验收与提交
 

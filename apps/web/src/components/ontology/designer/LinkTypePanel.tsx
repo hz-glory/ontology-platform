@@ -206,7 +206,7 @@ export function LinkTypePanel({
             侧栏会实时标记失效的 object/property 引用。
           </p>
           <p className="mt-3 border-t border-ink/10 pt-3">
-            T9c 动作类型 · T9d 共享属性/接口。复杂 projections 与 join 额外扩展保留原值。
+            T9c 动作类型已完成；T9d 共享属性/接口。复杂 projections 与 join 额外扩展保留原值。
           </p>
         </section>
       </aside>

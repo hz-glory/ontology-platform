@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { ActionTypePanel } from "@/components/ontology/designer/ActionTypePanel";
 import { LinkTypePanel } from "@/components/ontology/designer/LinkTypePanel";
 import { ObjectTypeForm } from "@/components/ontology/designer/ObjectTypeForm";
 import { ValidationPanel } from "@/components/ontology/editor/ValidationPanel";
@@ -10,6 +11,7 @@ import { Badge, InlineCode } from "@/components/ontology/ui";
 import { formatDateTime } from "@/lib/format";
 import {
   clonePack,
+  getActionTypes,
   getLinkTypes,
   getObjectTypes,
   getSharedPropertyTypes,
@@ -59,13 +61,16 @@ export function OntologyDesigner({
   const [selectedApiName, setSelectedApiName] = useState(
     getObjectTypes(initialPack)[0]?.apiName ?? "",
   );
-  const [resourceTab, setResourceTab] = useState<"objects" | "links">("objects");
+  const [resourceTab, setResourceTab] = useState<"objects" | "links" | "actions">(
+    "objects",
+  );
   const [result, setResult] = useState<PackActionResult | null>(null);
   const [pendingIntent, setPendingIntent] = useState<DesignerIntent | null>(null);
   const [draftMissing, setDraftMissing] = useState(false);
 
   const objectTypes = getObjectTypes(pack);
   const linkTypes = getLinkTypes(pack);
+  const actionTypes = getActionTypes(pack);
   const savedObjectTypes = getObjectTypes(savedPack);
   const sharedPropertyTypes = getSharedPropertyTypes(pack);
   const activeApiName = objectTypes.some((item) => item.apiName === selectedApiName)
@@ -505,8 +510,29 @@ export function OntologyDesigner({
             {linkTypes.length}
           </span>
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setResourceTab("actions");
+            setResult(null);
+          }}
+          disabled={pending}
+          aria-pressed={resourceTab === "actions"}
+          className={`rounded-xl px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+            resourceTab === "actions" ? "bg-ink text-white shadow-sm" : "text-ink/60 hover:bg-ink/5"
+          }`}
+        >
+          动作类型
+          <span
+            className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[0.65rem] ${
+              resourceTab === "actions" ? "bg-white/15 text-white" : "bg-ink/5 text-ink/45"
+            }`}
+          >
+            {actionTypes.length}
+          </span>
+        </button>
         <span className="ml-1 hidden text-xs text-ink/35 md:inline">
-          动作类型 T9c · 共享属性/接口 T9d
+          共享属性/接口 T9d
         </span>
       </div>
 
@@ -580,7 +606,7 @@ export function OntologyDesigner({
               与嵌套 array/struct 字段保留原值，可在 YAML 编辑器继续维护。
             </p>
             <p className="mt-3 border-t border-ink/10 pt-3">
-              T9b 关系类型已完成；T9c 动作类型 · T9d 共享属性/接口。表单保存仍使用 If-Match revision。
+              T9b 关系类型与 T9c 动作类型已完成；T9d 共享属性/接口。表单保存仍使用 If-Match revision。
             </p>
           </section>
         </aside>
@@ -610,8 +636,16 @@ export function OntologyDesigner({
           )}
         </div>
         </div>
-      ) : (
+      ) : resourceTab === "links" ? (
         <LinkTypePanel
+          pack={pack}
+          savedPack={savedPack}
+          disabled={pending}
+          onPackChange={setPack}
+          onClearResult={() => setResult(null)}
+        />
+      ) : (
+        <ActionTypePanel
           pack={pack}
           savedPack={savedPack}
           disabled={pending}

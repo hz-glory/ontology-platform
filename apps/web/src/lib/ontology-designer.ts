@@ -87,10 +87,132 @@ export type LinkTypeDefinition = {
   [key: string]: unknown;
 };
 
+export type PrincipalSetDefinition = {
+  roles?: string[];
+  groups?: string[];
+  users?: string[];
+  [key: string]: unknown;
+};
+
+export type ActionParameterDefinition = {
+  name: string;
+  displayName: string;
+  description?: string;
+  dataType: DataTypeDefinition;
+  required?: boolean;
+  multiple?: boolean;
+  sensitive?: boolean;
+  classification?: string;
+  defaultFrom?: string;
+  validation?: {
+    engine?: string;
+    expression?: string;
+    message?: string;
+    [key: string]: unknown;
+  };
+  form?: {
+    hidden?: boolean;
+    helpText?: string;
+    placeholder?: string;
+    [key: string]: unknown;
+  };
+  options?: unknown;
+  default?: unknown;
+  [key: string]: unknown;
+};
+
+export type ActionRuleDefinition = {
+  type: string;
+  [key: string]: unknown;
+};
+
+export type SubmissionCriterionDefinition = {
+  engine: "cel" | "opa";
+  expression?: string;
+  policy?: string;
+  query?: string;
+  message: string;
+  severity: "error" | "warning";
+  [key: string]: unknown;
+};
+
+export type SideEffectDefinition = {
+  type: "event" | "webhook" | "notification";
+  topic?: string;
+  url?: string;
+  template?: string;
+  payload?: Record<string, unknown>;
+  delivery: "outbox" | "at_least_once" | "exactly_once";
+  idempotencyKey: string;
+  retry?: {
+    maxAttempts?: number;
+    backoff?: string;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
+export type ApprovalDefinition = {
+  roles?: string[];
+  groups?: string[];
+  users?: string[];
+  quorum?: number;
+  timeout?: string;
+  [key: string]: unknown;
+};
+
+export type AutonomyDefinition = {
+  maxLevel?: string;
+  requiresHumanApproval?: boolean;
+  approval?: ApprovalDefinition;
+  [key: string]: unknown;
+};
+
+export type GovernanceDefinition = {
+  riskTier?: string;
+  autonomy?: AutonomyDefinition;
+  reversible?: boolean;
+  compensation?: {
+    action: string;
+    window?: string;
+    mode?: string;
+    [key: string]: unknown;
+  };
+  budget?: {
+    maxCostUsd?: number;
+    maxDuration?: string;
+    [key: string]: unknown;
+  };
+  dryRun?: boolean;
+  [key: string]: unknown;
+};
+
+export type ActionTypeDefinition = {
+  apiName: string;
+  displayName: string;
+  description?: string;
+  status: string;
+  parameters: ActionParameterDefinition[];
+  rules: ActionRuleDefinition[];
+  submissionCriteria?: SubmissionCriterionDefinition[];
+  sideEffects?: SideEffectDefinition[];
+  permissions: {
+    execute: PrincipalSetDefinition;
+    read?: PrincipalSetDefinition;
+    write?: PrincipalSetDefinition;
+    [key: string]: unknown;
+  };
+  governance?: GovernanceDefinition;
+  execution?: unknown;
+  projections?: unknown;
+  audit?: unknown;
+  [key: string]: unknown;
+};
+
 export type OntologySpec = {
   objectTypes?: ObjectTypeDefinition[];
   linkTypes?: LinkTypeDefinition[];
-  actionTypes?: unknown[];
+  actionTypes?: ActionTypeDefinition[];
   sharedPropertyTypes?: SharedPropertyTypeDefinition[];
   interfaces?: unknown[];
   [key: string]: unknown;
@@ -160,6 +282,29 @@ export const CARDINALITY_LABELS: Record<LinkCardinality, string> = {
   many_to_many: "N : N",
 };
 
+export const ACTION_RULE_TYPES = [
+  "createObject",
+  "modifyObject",
+  "deleteObject",
+  "createLink",
+  "deleteLink",
+  "function",
+] as const;
+
+export const RISK_TIERS = ["low", "medium", "high", "critical"] as const;
+
+export const AUTONOMY_LEVELS = ["L0", "L1", "L2", "L3", "L4", "L5"] as const;
+
+export const SIDE_EFFECT_TYPES = ["event", "webhook", "notification"] as const;
+
+export const DELIVERY_MODES = ["outbox", "at_least_once", "exactly_once"] as const;
+
+export const CRITERION_ENGINES = ["cel", "opa"] as const;
+
+export const CRITERION_SEVERITIES = ["error", "warning"] as const;
+
+export const PRINCIPAL_FIELDS = ["roles", "groups", "users"] as const;
+
 export const DATA_TYPE_OPTIONS = [
   "string",
   "integer",
@@ -194,6 +339,146 @@ export function getObjectTypes(pack: OntologyPack): ObjectTypeDefinition[] {
 export function getLinkTypes(pack: OntologyPack): LinkTypeDefinition[] {
   const linkTypes = pack.spec?.linkTypes;
   return Array.isArray(linkTypes) ? linkTypes : [];
+}
+
+export function getActionTypes(pack: OntologyPack): ActionTypeDefinition[] {
+  const actionTypes = pack.spec?.actionTypes;
+  return Array.isArray(actionTypes) ? actionTypes : [];
+}
+
+export function actionReferenceIssues(
+  pack: OntologyPack,
+  action: ActionTypeDefinition,
+): string[] {
+  const issues: string[] = [];
+  const actionNames = new Set(getActionTypes(pack).map((item) => item.apiName));
+  const objectNames = new Set(getObjectTypes(pack).map((item) => item.apiName));
+  const linkNames = new Set(getLinkTypes(pack).map((item) => item.apiName));
+  const sharedNames = new Set(
+    getSharedPropertyTypes(pack).map((item) => item.apiName),
+  );
+  const parameterNames = new Set(action.parameters.map((item) => item.name));
+
+  if (!action.displayName.trim()) {
+    issues.push("display name 不能为空");
+  }
+  if (!action.permissions?.execute) {
+    issues.push("permissions.execute 缺失");
+  }
+  if (action.governance?.compensation) {
+    const compensationAction = action.governance.compensation.action;
+    if (!compensationAction) {
+      issues.push("compensation.action 不能为空");
+    } else if (!actionNames.has(compensationAction)) {
+      issues.push(`compensation.action ${compensationAction} 不存在`);
+    }
+  }
+
+  for (const parameter of action.parameters) {
+    if (!parameter.name) {
+      issues.push("存在没有 name 的参数");
+    }
+    if (!parameter.displayName?.trim()) {
+      issues.push(`参数 ${parameter.name || "—"} 缺少 display name`);
+    }
+    if (
+      (parameter.dataType?.type === "objectRef" ||
+        parameter.dataType?.type === "objectSet") &&
+      !objectNames.has(parameter.dataType.objectType ?? "")
+    ) {
+      issues.push(
+        `参数 ${parameter.name} 引用不存在的对象类型 ${parameter.dataType.objectType || "—"}`,
+      );
+    }
+    if (
+      parameter.dataType?.type === "shared" &&
+      !sharedNames.has(parameter.dataType.sharedPropertyType ?? "")
+    ) {
+      issues.push(
+        `参数 ${parameter.name} 引用不存在的共享属性 ${parameter.dataType.sharedPropertyType || "—"}`,
+      );
+    }
+    if (parameter.dataType?.type === "enum" && (parameter.dataType.values?.length ?? 0) === 0) {
+      issues.push(`enum 参数 ${parameter.name} 没有枚举值`);
+    }
+  }
+
+  for (const rule of action.rules) {
+    if (rule.type === "createObject") {
+      if (!objectNames.has(String(rule.objectType ?? ""))) {
+        issues.push(`createObject 规则引用不存在的对象 ${String(rule.objectType ?? "—")}`);
+      }
+      if (!hasEntries(rule.assignments)) {
+        issues.push("createObject 规则至少需要一个 assignment");
+      }
+    }
+    if (rule.type === "modifyObject" || rule.type === "deleteObject") {
+      const referenced = parameterReference(rule.object);
+      if (!referenced) {
+        issues.push(`${rule.type} 规则的 object 必须形如 $parameter`);
+      } else if (!parameterNames.has(referenced)) {
+        issues.push(`${rule.type} 规则引用不存在的参数 $${referenced}`);
+      }
+      if (rule.type === "modifyObject" && !hasEntries(rule.assignments)) {
+        issues.push("modifyObject 规则至少需要一个 assignment");
+      }
+    }
+    if (rule.type === "createLink" || rule.type === "deleteLink") {
+      if (!linkNames.has(String(rule.linkType ?? ""))) {
+        issues.push(`${rule.type} 规则引用不存在的关系 ${String(rule.linkType ?? "—")}`);
+      }
+      if (!String(rule.from ?? "").trim() || !String(rule.to ?? "").trim()) {
+        issues.push(`${rule.type} 规则需要 from/to 表达式`);
+      }
+    }
+    if (rule.type === "function" && !String(rule.function ?? "").trim()) {
+      issues.push("function 规则缺少 function 名称");
+    }
+  }
+
+  for (const criterion of action.submissionCriteria ?? []) {
+    if (!criterion.message?.trim()) {
+      issues.push("submission criterion 缺少 message");
+    }
+    if (criterion.engine === "cel" && !criterion.expression?.trim()) {
+      issues.push("CEL submission criterion 缺少 expression");
+    }
+    if (criterion.engine === "opa" && (!criterion.policy?.trim() || !criterion.query?.trim())) {
+      issues.push("OPA submission criterion 缺少 policy/query");
+    }
+  }
+
+  for (const effect of action.sideEffects ?? []) {
+    if (!effect.delivery) {
+      issues.push("side effect 缺少 delivery");
+    }
+    if (!effect.idempotencyKey?.trim()) {
+      issues.push("side effect 缺少 idempotencyKey");
+    }
+    if (effect.type === "event" && !effect.topic?.trim()) {
+      issues.push("event side effect 缺少 topic");
+    }
+    if (effect.type === "webhook" && !effect.url?.trim()) {
+      issues.push("webhook side effect 缺少 url");
+    }
+    if (effect.type === "notification" && !effect.template?.trim()) {
+      issues.push("notification side effect 缺少 template");
+    }
+  }
+
+  return issues;
+}
+
+function hasEntries(value: unknown): boolean {
+  return typeof value === "object" && value !== null && Object.keys(value).length > 0;
+}
+
+function parameterReference(value: unknown): string | null {
+  if (typeof value !== "string" || !value.startsWith("$")) {
+    return null;
+  }
+  const match = value.slice(1).match(/^[A-Za-z_][A-Za-z0-9_]*/);
+  return match?.[0] ?? null;
 }
 
 export function getObjectType(
