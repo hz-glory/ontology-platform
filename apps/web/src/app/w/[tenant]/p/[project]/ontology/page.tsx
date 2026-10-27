@@ -70,7 +70,7 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
       <PageHeader
         eyebrow="Ontology overview"
         title="本体概览"
-        description="查看当前项目的已发布本体结构。对象、关系、动作索引来自最新 published 版本；版本列表同时包含工作草稿，需要修改时进入草稿编辑。"
+        description="查看当前项目的已发布本体结构。对象、关系、动作索引来自最新 published 版本；共享属性、接口与结构修改在表单设计器中编辑 draft。"
         actions={
           <>
             <Badge tone="accent">published indexes</Badge>
@@ -197,15 +197,15 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
           </p>
           <h3 className="mt-3 text-xl font-semibold">索引只读，草稿可写</h3>
           <p className="mt-3 text-sm leading-6 text-white/60">
-            对象、关系、动作和版本仍读取已发布数据；Draft 编辑器支持 YAML 保存、校验、
-            Diff、发布和重置。表单化设计器留到下一轮。
+            对象、关系、动作和版本读取已发布数据；表单设计器覆盖对象、关系、动作、共享属性和接口，
+            支持保存、发布、重载和 revision 冲突恢复。YAML 编辑器继续维护复杂字段。
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
             <span className="rounded-full border border-white/15 px-3 py-1 text-xs text-white/70">
-              draft editor live
+              form designer live
             </span>
             <span className="rounded-full border border-white/15 px-3 py-1 text-xs text-white/70">
-              form designer next
+              T9 complete
             </span>
           </div>
         </Panel>

@@ -4,14 +4,17 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { ActionTypePanel } from "@/components/ontology/designer/ActionTypePanel";
+import { InterfacePanel } from "@/components/ontology/designer/InterfacePanel";
 import { LinkTypePanel } from "@/components/ontology/designer/LinkTypePanel";
 import { ObjectTypeForm } from "@/components/ontology/designer/ObjectTypeForm";
+import { SharedPropertyPanel } from "@/components/ontology/designer/SharedPropertyPanel";
 import { ValidationPanel } from "@/components/ontology/editor/ValidationPanel";
 import { Badge, InlineCode } from "@/components/ontology/ui";
 import { formatDateTime } from "@/lib/format";
 import {
   clonePack,
   getActionTypes,
+  getInterfaces,
   getLinkTypes,
   getObjectTypes,
   getSharedPropertyTypes,
@@ -61,9 +64,9 @@ export function OntologyDesigner({
   const [selectedApiName, setSelectedApiName] = useState(
     getObjectTypes(initialPack)[0]?.apiName ?? "",
   );
-  const [resourceTab, setResourceTab] = useState<"objects" | "links" | "actions">(
-    "objects",
-  );
+  const [resourceTab, setResourceTab] = useState<
+    "objects" | "links" | "actions" | "shared" | "interfaces"
+  >("objects");
   const [result, setResult] = useState<PackActionResult | null>(null);
   const [pendingIntent, setPendingIntent] = useState<DesignerIntent | null>(null);
   const [draftMissing, setDraftMissing] = useState(false);
@@ -71,6 +74,7 @@ export function OntologyDesigner({
   const objectTypes = getObjectTypes(pack);
   const linkTypes = getLinkTypes(pack);
   const actionTypes = getActionTypes(pack);
+  const interfaces = getInterfaces(pack);
   const savedObjectTypes = getObjectTypes(savedPack);
   const sharedPropertyTypes = getSharedPropertyTypes(pack);
   const activeApiName = objectTypes.some((item) => item.apiName === selectedApiName)
@@ -531,8 +535,52 @@ export function OntologyDesigner({
             {actionTypes.length}
           </span>
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setResourceTab("shared");
+            setResult(null);
+          }}
+          disabled={pending}
+          aria-pressed={resourceTab === "shared"}
+          className={`rounded-xl px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+            resourceTab === "shared" ? "bg-ink text-white shadow-sm" : "text-ink/60 hover:bg-ink/5"
+          }`}
+        >
+          共享属性
+          <span
+            className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[0.65rem] ${
+              resourceTab === "shared" ? "bg-white/15 text-white" : "bg-ink/5 text-ink/45"
+            }`}
+          >
+            {sharedPropertyTypes.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setResourceTab("interfaces");
+            setResult(null);
+          }}
+          disabled={pending}
+          aria-pressed={resourceTab === "interfaces"}
+          className={`rounded-xl px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+            resourceTab === "interfaces"
+              ? "bg-ink text-white shadow-sm"
+              : "text-ink/60 hover:bg-ink/5"
+          }`}
+        >
+          接口
+          <span
+            className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[0.65rem] ${
+              resourceTab === "interfaces" ? "bg-white/15 text-white" : "bg-ink/5 text-ink/45"
+            }`}
+          >
+            {interfaces.length}
+          </span>
+        </button>
         <span className="ml-1 hidden text-xs text-ink/35 md:inline">
-          共享属性/接口 T9d
+          T9 表单设计器已完成
         </span>
       </div>
 
@@ -606,7 +654,7 @@ export function OntologyDesigner({
               与嵌套 array/struct 字段保留原值，可在 YAML 编辑器继续维护。
             </p>
             <p className="mt-3 border-t border-ink/10 pt-3">
-              T9b 关系类型与 T9c 动作类型已完成；T9d 共享属性/接口。表单保存仍使用 If-Match revision。
+              T9b 关系、T9c 动作、T9d 共享属性/接口已完成。对象类型可以勾选接口；表单保存仍使用 If-Match revision。
             </p>
           </section>
         </aside>
@@ -616,6 +664,7 @@ export function OntologyDesigner({
             <ObjectTypeForm
               objectType={selected}
               objectTypes={objectTypes}
+              interfaceTypes={interfaces}
               sharedPropertyTypes={sharedPropertyTypes}
               isNewObjectType={isNewObjectType}
               savedPropertyNames={savedPropertyNames}
@@ -644,8 +693,24 @@ export function OntologyDesigner({
           onPackChange={setPack}
           onClearResult={() => setResult(null)}
         />
-      ) : (
+      ) : resourceTab === "actions" ? (
         <ActionTypePanel
+          pack={pack}
+          savedPack={savedPack}
+          disabled={pending}
+          onPackChange={setPack}
+          onClearResult={() => setResult(null)}
+        />
+      ) : resourceTab === "shared" ? (
+        <SharedPropertyPanel
+          pack={pack}
+          savedPack={savedPack}
+          disabled={pending}
+          onPackChange={setPack}
+          onClearResult={() => setResult(null)}
+        />
+      ) : (
+        <InterfacePanel
           pack={pack}
           savedPack={savedPack}
           disabled={pending}

@@ -11,7 +11,7 @@
 | 当前分支 | `main` |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑 | E1：本体建模核心（认证/成员延后） |
-| E1 状态 | T9c 完成；下一步 T9d 共享属性/接口表单 |
+| E1 状态 | T9d 完成；下一步 T10 E1 验收与收口 |
 | 工作区 | 本文件提交后应保持 clean |
 
 ### 本轮已完成
@@ -116,16 +116,25 @@
   - 客户端动作检查覆盖对象/关系/共享属性引用、规则 `$parameter`、assignments、提交条件、副作用必填项；最终仍由 publish 的 schema/语义校验兜底。execution、audit、projections、复杂 options/default 保留原值。
   - 使用临时 tenant/project + headless Chrome 验证：读取 5 个动作与全部表单区域；编辑显示名、参数 form helpText、execute roles、riskTier、side effect delivery 后保存 revision 2；外部推进到 revision 3 后保存返回冲突并重新加载；发布 v1 并创建 draft v2；新建并保存 `T9CNewAction`，再新建并删除未保存动作；外部写入 `MissingObject` 参数引用后，设计器显示对应的引用问题。
   - 验收：`make web-check`（lint/typecheck/build）通过；designer 运行时 200；临时 E2E tenant 已清理，无 API 5xx。
+- **T9d 完成：共享属性/接口表单 + T9 收口**
+  - 设计器加入最后两个资源页签“共享属性 / 接口”，完成 T9a–T9d 表单设计器导航；对象类型表单新增 Interfaces 勾选区，可直接把对象关联到接口。
+  - 共享属性表单覆盖 API name、displayName、description、dataType 基础类型及 objectRef/shared/enum 条件字段；支持新建、未保存改名/删除，并同步更新对象属性、动作参数、接口属性和其他共享属性中的 `dataType.shared` 引用。
+  - 接口表单覆盖基本信息、接口属性增删改、属性 dataType/classification/required/unique/sensitive；接口至少保留一个属性，支持新建和删除未保存接口；删除时会清理对象类型 `interfaces` 中的引用。
+  - 已保存共享属性和接口的 API name 只读；表单不提供已保存资源的删除，避免破坏跨资源引用，复杂 struct/array 嵌套与未知字段继续由 YAML 编辑器维护。
+  - 新增共享属性/接口引用检查：dataType 递归检查 objectRef/objectSet、shared、enum、array、struct；接口检查 display name、属性 apiName 唯一性和 dataType。
+  - 使用临时 tenant/project + headless Chrome 验证：编辑 Money 描述保存 revision 3；新建 `T9SharedEnum`（enum alpha/beta）保存 revision 4；给 Approvable 增加 `approvedBy` objectRef 属性保存 revision 5；新建 `T9Interface` 并关联到 Order，同时关联 Approvable，保存 revision 6；发布 v2 后校验 published pack；外部推进 revision 9 后保存返回 `VERSION_CONFLICT` 并重新加载；新建/删除未保存接口时对象引用同步清理；两处确认弹窗正常处理。
+  - 验收：`make check` 与 `make web-check`（lint/typecheck/build）通过；designer 运行时 200；临时 E2E tenant 已清理，无 API 5xx。
 
 ### 当前暂停点
 
-- T9c 已完成并验证；T9d 共享属性/接口表单尚未开始。
+- T9d 已完成并验证；T9 表单设计器收口，下一步 T10 E1 验收与收口。
 - T5 决策：保留 retail pack 的 `AssignSupplier` 双 `objectRef` 参数；模板安装产生 `ACTION_TARGET_AMBIGUOUS` warning，索引里的 `target_object_type` 暂为 null。多目标动作的显式 target 语义留待后续处理。
 - T7 决策：真实登录前，Web 通过 dev-only context endpoint 将 `tenant/project` slug 解析为 UUID；E4 接入会话后替换该依赖。
 - T8 决策：校验/Diff/发布都会先保存当前 YAML；冲突只提示重新加载，不自动合并。丢弃保留 T4 API 语义（删除 draft），Web 随后从最新 published 版本导入重建 draft。
 - T9a 决策：表单整体提交完整 pack，不引入第二套 schema 校验；已保存资源 API name 只读，新建对象/属性在首次保存前可改名。复杂字段保留 JSON 原值并在 UI 明示由 YAML 编辑器维护。
 - T9b 决策：关系引用检查只做 UI 即时提示，最终仍由 publish 的 schema/语义校验兜底；删除关系允许作用于已保存 draft，因为关系不被其他资源反向引用。`many_to_many` 与 foreignKey 的切换由表单维护互斥结构。
 - T9c 决策：动作表单覆盖 T9c 约定的参数/规则/权限/治理/副作用，并补上提交条件；execution、audit、projections 与复杂 options/default 保留原值。动作引用检查同样只做 UI 提示。已保存动作不允许在表单中删除，避免 compensation/projection 引用悬空；新建动作在首次保存前可删除。`AssignSupplier` 仍保留双 objectRef 参数，UI 只提示目标歧义，不擅自改变运行时语义。
+- T9d 决策：共享属性和接口只允许删除未保存资源；已保存资源不提供表单删除，避免对象、动作和接口引用悬空。新建共享属性改名/删除会同步维护 `dataType.shared` 引用；删除新建接口会清理对象 `interfaces`。接口表单强制至少保留一个属性，匹配 schema `minItems: 1`。对象接口关联放在对象类型表单，不复制接口属性到对象。复杂 struct/array 嵌套、未知字段仍由 YAML 兜底。
 - API 当前仍使用 `AUTH_MODE=dev` 的开发 principal；`AUTH_MODE=none` 返回 401。E4 完成前不得对真实客户上线。
 - 临时 PostgreSQL、API、Web 和 headless Chrome 服务均已停止。
 
@@ -428,16 +437,16 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
    - [x] **T9c：动作类型表单**
      - Action Type 参数/规则/提交条件/副作用/权限/治理。
      - 新建动作；客户端引用与动作结构检查。
-   - **[下一项] T9d：共享属性/接口表单 + T9 收口**
+   - [x] **T9d：共享属性/接口表单 + T9 收口**
      - Shared Property / Interface 基础编辑。
-     - 设计器导航、E2E、README/PROGRESS 收口。
+     - 对象类型接口关联、引用检查、设计器导航、E2E、README/PROGRESS 收口。
 
-10. **T10：E1 验收与收口**
+10. **[下一项] T10：E1 验收与收口**
     - API + Web 端到端验收。
     - 迁移、seed、真实 PostgreSQL、Docker 配置、README。
     - 更新本文件并暂停复盘，不自动进入 E2。
 
-> 当前暂停在 T9c 完成；T9d 共享属性/接口表单尚未开始。完成并提交 T9c 后停止，等待下一轮指令。
+> 当前暂停在 T9d 完成；T9 表单设计器已收口。下一轮执行 T10 E1 验收与收口，完成后暂停复盘，不自动进入 E2。
 
 ## 6. 环境恢复提示
 
@@ -532,7 +541,7 @@ npm run build
 - [x] T9a Web 对象类型表单设计器
 - [x] T9b Web 关系类型表单设计器
 - [x] T9c Web 动作类型表单设计器
-- [ ] T9d Web 共享属性/接口表单 + T9 收口
+- [x] T9d Web 共享属性/接口表单 + T9 收口
 - [ ] T10 E1 端到端验收与提交
 
 ### 延后（不是取消）

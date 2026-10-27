@@ -54,6 +54,16 @@ export type SharedPropertyTypeDefinition = {
   [key: string]: unknown;
 };
 
+export type InterfacePropertyDefinition = ObjectPropertyDefinition;
+
+export type InterfaceDefinition = {
+  apiName: string;
+  displayName: string;
+  description?: string;
+  properties: InterfacePropertyDefinition[];
+  [key: string]: unknown;
+};
+
 export type ForeignKeyDefinition = {
   fromProperty: string;
   toProperty: string;
@@ -214,7 +224,7 @@ export type OntologySpec = {
   linkTypes?: LinkTypeDefinition[];
   actionTypes?: ActionTypeDefinition[];
   sharedPropertyTypes?: SharedPropertyTypeDefinition[];
-  interfaces?: unknown[];
+  interfaces?: InterfaceDefinition[];
   [key: string]: unknown;
 };
 
@@ -346,6 +356,11 @@ export function getActionTypes(pack: OntologyPack): ActionTypeDefinition[] {
   return Array.isArray(actionTypes) ? actionTypes : [];
 }
 
+export function getInterfaces(pack: OntologyPack): InterfaceDefinition[] {
+  const interfaces = pack.spec?.interfaces;
+  return Array.isArray(interfaces) ? interfaces : [];
+}
+
 export function actionReferenceIssues(
   pack: OntologyPack,
   action: ActionTypeDefinition,
@@ -466,6 +481,112 @@ export function actionReferenceIssues(
     }
   }
 
+  return issues;
+}
+
+export function sharedPropertyReferenceIssues(
+  pack: OntologyPack,
+  shared: SharedPropertyTypeDefinition,
+): string[] {
+  const issues: string[] = [];
+  if (!shared.displayName.trim()) {
+    issues.push("display name 不能为空");
+  }
+  issues.push(
+    ...dataTypeReferenceIssues(
+      pack,
+      shared.dataType,
+      `shared ${shared.apiName || "—"}`,
+    ),
+  );
+  return issues;
+}
+
+export function interfaceReferenceIssues(
+  pack: OntologyPack,
+  iface: InterfaceDefinition,
+): string[] {
+  const issues: string[] = [];
+  if (!iface.displayName.trim()) {
+    issues.push("display name 不能为空");
+  }
+  if (iface.properties.length === 0) {
+    issues.push("接口至少需要一个属性");
+  }
+  const names = new Set<string>();
+  for (const property of iface.properties) {
+    if (!property.apiName) {
+      issues.push("存在没有 apiName 的接口属性");
+    } else if (names.has(property.apiName)) {
+      issues.push(`接口属性 ${property.apiName} 重复`);
+    } else {
+      names.add(property.apiName);
+    }
+    if (!property.displayName?.trim()) {
+      issues.push(`接口属性 ${property.apiName || "—"} 缺少 display name`);
+    }
+    issues.push(
+      ...dataTypeReferenceIssues(
+        pack,
+        property.dataType,
+        `interface ${iface.apiName || "—"}.${property.apiName || "—"}`,
+      ),
+    );
+  }
+  return issues;
+}
+
+function dataTypeReferenceIssues(
+  pack: OntologyPack,
+  dataType: DataTypeDefinition | undefined,
+  where: string,
+): string[] {
+  if (!dataType) {
+    return [`${where} 缺少 dataType`];
+  }
+  const issues: string[] = [];
+  const objectNames = new Set(getObjectTypes(pack).map((item) => item.apiName));
+  const sharedNames = new Set(
+    getSharedPropertyTypes(pack).map((item) => item.apiName),
+  );
+
+  if (
+    (dataType.type === "objectRef" || dataType.type === "objectSet") &&
+    !objectNames.has(dataType.objectType ?? "")
+  ) {
+    issues.push(
+      `${where} 引用不存在的对象类型 ${dataType.objectType || "—"}`,
+    );
+  }
+  if (dataType.type === "shared" && !sharedNames.has(dataType.sharedPropertyType ?? "")) {
+    issues.push(
+      `${where} 引用不存在的共享属性 ${dataType.sharedPropertyType || "—"}`,
+    );
+  }
+  if (dataType.type === "enum" && (dataType.values?.length ?? 0) === 0) {
+    issues.push(`${where} 的 enum 没有枚举值`);
+  }
+  if (dataType.type === "array") {
+    if (!dataType.itemType) {
+      issues.push(`${where} 的 array 缺少 itemType`);
+    } else {
+      issues.push(
+        ...dataTypeReferenceIssues(pack, dataType.itemType, `${where}.itemType`),
+      );
+    }
+  }
+  if (dataType.type === "struct") {
+    const fields = dataType.fields ?? {};
+    if (Object.keys(fields).length === 0) {
+      issues.push(`${where} 的 struct 缺少 fields`);
+    } else {
+      for (const [name, fieldType] of Object.entries(fields)) {
+        issues.push(
+          ...dataTypeReferenceIssues(pack, fieldType, `${where}.${name}`),
+        );
+      }
+    }
+  }
   return issues;
 }
 

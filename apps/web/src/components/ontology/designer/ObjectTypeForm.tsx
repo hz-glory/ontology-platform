@@ -2,6 +2,7 @@
 
 import type {
   DataTypeDefinition,
+  InterfaceDefinition,
   ObjectPropertyDefinition,
   ObjectTypeDefinition,
   SharedPropertyTypeDefinition,
@@ -28,6 +29,7 @@ import {
 type ObjectTypeFormProps = {
   objectType: ObjectTypeDefinition;
   objectTypes: ObjectTypeDefinition[];
+  interfaceTypes: InterfaceDefinition[];
   sharedPropertyTypes: SharedPropertyTypeDefinition[];
   isNewObjectType: boolean;
   savedPropertyNames: Set<string>;
@@ -44,6 +46,7 @@ type ObjectTypeFormProps = {
 export function ObjectTypeForm({
   objectType,
   objectTypes,
+  interfaceTypes,
   sharedPropertyTypes,
   isNewObjectType,
   savedPropertyNames,
@@ -60,6 +63,15 @@ export function ObjectTypeForm({
 
   function update(patch: Partial<ObjectTypeDefinition>) {
     onChange({ ...objectType, ...patch });
+  }
+
+  function toggleInterface(apiName: string, checked: boolean) {
+    const current = objectType.interfaces ?? [];
+    update({
+      interfaces: checked
+        ? [...new Set([...current, apiName])]
+        : current.filter((name) => name !== apiName),
+    });
   }
 
   function property(apiName: string): ObjectPropertyDefinition | undefined {
@@ -183,6 +195,32 @@ export function ObjectTypeForm({
             placeholder="这个对象类型代表什么业务实体？"
             className="md:col-span-2"
           />
+          <div className="rounded-xl border border-ink/10 bg-ink/[0.015] px-4 py-3 md:col-span-2">
+            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-ink/45">
+              Interfaces
+            </p>
+            {interfaceTypes.length === 0 ? (
+              <p className="mt-2 text-xs leading-5 text-ink/45">
+                当前 pack 没有接口。可以到“接口”页签新建接口后再回到这里关联。
+              </p>
+            ) : (
+              <div className="mt-3 grid gap-2 md:grid-cols-2">
+                {interfaceTypes.map((interfaceType) => (
+                  <CheckboxField
+                    key={interfaceType.apiName}
+                    label={interfaceType.displayName || interfaceType.apiName}
+                    hint={interfaceType.description ?? interfaceType.apiName}
+                    checked={(objectType.interfaces ?? []).includes(
+                      interfaceType.apiName,
+                    )}
+                    onChange={(checked) =>
+                      toggleInterface(interfaceType.apiName, checked)
+                    }
+                  />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </Section>
 

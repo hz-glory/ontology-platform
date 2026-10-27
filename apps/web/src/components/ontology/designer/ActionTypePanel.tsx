@@ -224,8 +224,8 @@ export function ActionTypePanel({
             已覆盖参数、规则、提交条件、副作用、权限和治理。表单会实时检查对象/关系/共享属性引用以及规则表达式。
           </p>
           <p className="mt-3 border-t border-ink/10 pt-3">
-            T9d 共享属性/接口。execution、audit、projections 与复杂 options/default 保留原值，可在 YAML
-            编辑器维护。
+            T9d 共享属性/接口已完成。execution、audit、projections 与复杂 options/default
+            保留原值，可在 YAML 编辑器维护。
           </p>
         </section>
       </aside>

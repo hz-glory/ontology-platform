@@ -15,13 +15,15 @@ checks, and CI are in place. The ontology core now includes validation, diff,
 versioned drafts, publish/rollback, template install, seed data, the REST API,
 read-only Web pages for objects, links, actions, and versions, a YAML draft
 editor with validate, diff, publish, discard, and revision-conflict handling, and
-a form-based designer for object types, link types, and action types. Object forms
-cover basics, properties, primary/title keys, and new object types; link forms
-cover from/to, cardinality, foreign keys, many-to-many joins, and reference checks;
+a form-based designer for object types, link types, action types, shared
+properties, and interfaces. Object forms cover basics, properties,
+primary/title keys, new object types, and interface assignment; link forms cover
+from/to, cardinality, foreign keys, many-to-many joins, and reference checks;
 action forms cover parameters, rules, submission criteria, side effects,
-permissions, and governance. Shared-property and interface forms remain.
-Authentication and onboarding are deferred until after the core modeling loop, but
-remain release gates.
+permissions, and governance; shared-property forms cover reusable data types and
+reference-safe create/rename/delete; interface forms cover property contracts and
+object implementation references. Authentication and onboarding are deferred until
+after the core modeling loop, but remain release gates.
 
 Current implementation status and the next-session handoff are tracked in
 [`docs/PROGRESS.md`](./docs/PROGRESS.md).
@@ -29,9 +31,9 @@ Current implementation status and the next-session handoff are tracked in
 | Area | Current state |
 |---|---|
 | Python runtime | FastAPI API, worker loop, MCP service shell |
-| Web | Next.js 15 App Router shell, service status page, read-only ontology pages, YAML draft editor, object/link/action form designer |
+| Web | Next.js 15 App Router shell, service status page, read-only ontology pages, YAML draft editor, object/link/action/shared-property/interface form designer |
 | Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` |
-| Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, read-only browser, YAML draft editing loop, object/link/action forms |
+| Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, read-only browser, YAML draft editing loop, full T9 form designer |
 | API | `/api/v1` ontology draft/version/template/index endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
 | Local stack | Docker Compose + `make dev` |
 | Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
@@ -136,18 +138,19 @@ Implemented:
 - Ontology version, published query index, and append-only audit tables.
 - Worker queue claim/fail/retry loop (no handlers yet).
 - Health and readiness endpoints.
-- Next.js shell with live API health, read-only ontology pages, a YAML draft editor, and object/link/action type form designers.
+- Next.js shell with live API health, read-only ontology pages, a YAML draft editor, and object/link/action/shared-property/interface form designers.
 - Draft save, validate, diff, publish, discard, and `If-Match` revision-conflict handling.
-- Object type form editing: basics, properties, primary/title keys, new object types, save, publish, reload, reset, and conflict recovery.
+- Object type form editing: basics, properties, primary/title keys, new object types, interface assignment, save, publish, reload, reset, and conflict recovery.
 - Link type form editing: from/to, cardinality, foreign keys, many-to-many joins, new/delete relationships, and inline object/property reference checks.
 - Action type form editing: parameters, rules, submission criteria, side effects, permissions, governance, new action creation, and inline reference checks.
+- Shared property form editing: reusable data types, enum/object/shared references, new/delete, and reference-safe rename/delete of unsaved resources.
+- Interface form editing: property contracts, new/delete, object implementer references, and inline data-type checks.
 - Dev-only tenant/project context lookup for the no-login Web pages.
 - CI and local/docker run paths.
 
 Deliberately not implemented yet:
 
 - Registration, login, sessions, invitations.
-- Remaining form designer coverage: shared properties and interfaces.
 - Object data, manual entry, CSV import.
 - Action runtime, approvals, audit write paths, outbox.
 - Real MCP protocol handling. `POST /mcp` returns `501 MCP_NOT_IMPLEMENTED`.
@@ -164,7 +167,7 @@ Deliberately not implemented yet:
 
 ## Next milestone
 
-Finish E1 with the remaining T9 form designer slice (shared properties and
-interfaces) and the E1 acceptance pass. Authentication is deferred and must be
-completed before any real customer deployment. See `docs/PROGRESS.md` for the
-current order.
+T9 is complete. Finish E1 with the T10 acceptance pass across API, Web, migrations,
+seed, real PostgreSQL, Docker configuration, and documentation. Authentication is
+deferred and must be completed before any real customer deployment. See
+`docs/PROGRESS.md` for the current order.
