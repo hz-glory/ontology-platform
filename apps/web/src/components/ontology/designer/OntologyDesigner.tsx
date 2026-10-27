@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { LinkTypePanel } from "@/components/ontology/designer/LinkTypePanel";
 import { ObjectTypeForm } from "@/components/ontology/designer/ObjectTypeForm";
 import { ValidationPanel } from "@/components/ontology/editor/ValidationPanel";
 import { Badge, InlineCode } from "@/components/ontology/ui";
 import { formatDateTime } from "@/lib/format";
 import {
   clonePack,
+  getLinkTypes,
   getObjectTypes,
   getSharedPropertyTypes,
   uniquePropertyName,
@@ -27,7 +29,7 @@ import {
   savePackAction,
 } from "@/app/w/[tenant]/p/[project]/ontology/designer/actions";
 
-type ObjectTypeDesignerProps = {
+type OntologyDesignerProps = {
   tenant: string;
   project: string;
   initialPack: OntologyPack;
@@ -37,7 +39,7 @@ type ObjectTypeDesignerProps = {
   initialPublishedVersion: number | null;
 };
 
-export function ObjectTypeDesigner({
+export function OntologyDesigner({
   tenant,
   project,
   initialPack,
@@ -45,7 +47,7 @@ export function ObjectTypeDesigner({
   initialVersion,
   initialUpdatedAt,
   initialPublishedVersion,
-}: ObjectTypeDesignerProps) {
+}: OntologyDesignerProps) {
   const [pack, setPack] = useState(initialPack);
   const [savedPack, setSavedPack] = useState(initialPack);
   const [revision, setRevision] = useState(initialRevision);
@@ -57,11 +59,13 @@ export function ObjectTypeDesigner({
   const [selectedApiName, setSelectedApiName] = useState(
     getObjectTypes(initialPack)[0]?.apiName ?? "",
   );
+  const [resourceTab, setResourceTab] = useState<"objects" | "links">("objects");
   const [result, setResult] = useState<PackActionResult | null>(null);
   const [pendingIntent, setPendingIntent] = useState<DesignerIntent | null>(null);
   const [draftMissing, setDraftMissing] = useState(false);
 
   const objectTypes = getObjectTypes(pack);
+  const linkTypes = getLinkTypes(pack);
   const savedObjectTypes = getObjectTypes(savedPack);
   const sharedPropertyTypes = getSharedPropertyTypes(pack);
   const activeApiName = objectTypes.some((item) => item.apiName === selectedApiName)
@@ -458,7 +462,56 @@ export function ObjectTypeDesigner({
       {result ? <DesignerNotice result={result} onReload={reload} pending={pending} /> : null}
       {result?.validation ? <ValidationPanel validation={result.validation} /> : null}
 
-      <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
+      <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-ink/10 bg-white p-1.5 shadow-sm">
+        <button
+          type="button"
+          onClick={() => {
+            setResourceTab("objects");
+            setResult(null);
+          }}
+          disabled={pending}
+          aria-pressed={resourceTab === "objects"}
+          className={`rounded-xl px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+            resourceTab === "objects" ? "bg-ink text-white shadow-sm" : "text-ink/60 hover:bg-ink/5"
+          }`}
+        >
+          对象类型
+          <span
+            className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[0.65rem] ${
+              resourceTab === "objects" ? "bg-white/15 text-white" : "bg-ink/5 text-ink/45"
+            }`}
+          >
+            {objectTypes.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setResourceTab("links");
+            setResult(null);
+          }}
+          disabled={pending}
+          aria-pressed={resourceTab === "links"}
+          className={`rounded-xl px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+            resourceTab === "links" ? "bg-ink text-white shadow-sm" : "text-ink/60 hover:bg-ink/5"
+          }`}
+        >
+          关系类型
+          <span
+            className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[0.65rem] ${
+              resourceTab === "links" ? "bg-white/15 text-white" : "bg-ink/5 text-ink/45"
+            }`}
+          >
+            {linkTypes.length}
+          </span>
+        </button>
+        <span className="ml-1 hidden text-xs text-ink/35 md:inline">
+          动作类型 T9c · 共享属性/接口 T9d
+        </span>
+      </div>
+
+      {resourceTab === "objects" ? (
+        <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
         <aside className="space-y-4">
           <section className="overflow-hidden rounded-2xl border border-ink/10 bg-white shadow-sm">
             <header className="flex items-center justify-between gap-2 border-b border-ink/10 px-4 py-3">
@@ -527,7 +580,7 @@ export function ObjectTypeDesigner({
               与嵌套 array/struct 字段保留原值，可在 YAML 编辑器继续维护。
             </p>
             <p className="mt-3 border-t border-ink/10 pt-3">
-              T9b 关系类型 · T9c 动作类型 · T9d 共享属性/接口。表单保存仍使用 If-Match revision。
+              T9b 关系类型已完成；T9c 动作类型 · T9d 共享属性/接口。表单保存仍使用 If-Match revision。
             </p>
           </section>
         </aside>
@@ -556,7 +609,16 @@ export function ObjectTypeDesigner({
             </div>
           )}
         </div>
-      </div>
+        </div>
+      ) : (
+        <LinkTypePanel
+          pack={pack}
+          savedPack={savedPack}
+          disabled={pending}
+          onPackChange={setPack}
+          onClearResult={() => setResult(null)}
+        />
+      )}
     </div>
   );
 }

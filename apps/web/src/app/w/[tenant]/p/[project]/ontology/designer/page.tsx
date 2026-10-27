@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { ObjectTypeDesigner } from "@/components/ontology/designer/ObjectTypeDesigner";
+import { OntologyDesigner } from "@/components/ontology/designer/OntologyDesigner";
 import { Badge, EmptyState, PageHeader } from "@/components/ontology/ui";
 import { fetchDraft, isApiError } from "@/lib/api";
 import type { OntologyPack } from "@/lib/ontology-designer";
@@ -34,14 +34,14 @@ export default async function OntologyDesignerPage({ params }: DesignerPageProps
       return (
         <div className="space-y-6">
           <PageHeader
-            eyebrow="Form designer"
-            title="对象类型设计器"
+            eyebrow="Form designer · T9a–T9b"
+            title="本体设计器"
             description="当前项目没有 draft，无法进入表单设计。"
             actions={<Badge tone="warning">NO DRAFT</Badge>}
           />
           <EmptyState
             title="当前没有可用 draft"
-            description="请通过模板安装或导入创建一个 draft，然后回到这里编辑对象类型。"
+            description="请通过模板安装或导入创建一个 draft，然后回到这里编辑对象类型和关系类型。"
             action={
               <Link
                 href={basePath}
@@ -63,9 +63,9 @@ export default async function OntologyDesignerPage({ params }: DesignerPageProps
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Form designer · T9a"
-        title="对象类型设计器"
-        description="用表单编辑对象类型、属性、主键和标题键。保存写入当前 draft；保存并发布会先校验再发布。复杂字段仍可在 YAML 编辑器中处理。"
+        eyebrow="Form designer · T9a–T9b"
+        title="本体设计器"
+        description="用表单编辑对象类型与关系类型。保存写入当前 draft；保存并发布会先校验再发布。复杂字段仍可在 YAML 编辑器中处理。"
         actions={
           <>
             <Badge tone="warning">DEV MODE</Badge>
@@ -79,7 +79,7 @@ export default async function OntologyDesignerPage({ params }: DesignerPageProps
           </>
         }
       />
-      <ObjectTypeDesigner
+      <OntologyDesigner
         tenant={context.tenant.slug}
         project={context.project.slug}
         initialPack={draft.schema as unknown as OntologyPack}

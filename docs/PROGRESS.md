@@ -11,7 +11,7 @@
 | 当前分支 | `main` |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑 | E1：本体建模核心（认证/成员延后） |
-| E1 状态 | T9a 完成；下一步 T9b 关系类型表单 |
+| E1 状态 | T9b 完成；下一步 T9c 动作类型表单 |
 | 工作区 | 本文件提交后应保持 clean |
 
 ### 本轮已完成
@@ -96,14 +96,24 @@
   - 新增 designer server actions：保存 draft、保存并发布、重新加载；继续使用 `If-Match` revision、统一错误 envelope 和 `VERSION_CONFLICT` 重新加载提示。
   - 使用临时 tenant/project + headless Chrome 验证：编辑 Order 展示名/描述与属性、新增 `t9Note` 属性后保存 revision 2→3；外部推进到 revision 4 后保存返回冲突；重新加载恢复；保存并发布 v2 并创建 draft v3/revision 6；新增 `T9Widget` 对象类型并保存 revision 7。
   - 验收：`make web-check`（lint/typecheck/build）通过；designer 运行时 200；临时 E2E tenant 已清理，无 API 5xx。
+- **T9b 完成：关系类型表单设计器**
+  - 设计器加入资源页签“对象类型 / 关系类型”，主组件重构为 `OntologyDesigner`；对象类型表单保持 T9a 行为。
+  - 关系表单覆盖 API name、display name、description、status、from/to、基数；非 `many_to_many` 使用 foreignKey，`many_to_many` 使用 join，包含 dataset、两侧属性与可选列名。
+  - 切换 from/to 时自动把失效外键/join 属性回退到目标对象的 primaryKey 或首个属性；切换基数时自动在 foreignKey 与 join 配置间转换，并保留 projections 等未知字段。
+  - 支持新建和删除关系类型；已保存关系的 API name 只读，新关系在首次保存前可改名。
+  - 新增客户端引用检查：from/to 对象、display name、foreignKey/join 属性不存在时在表单和侧栏显示问题；不复制 JSON Schema 服务端校验。
+  - 使用临时 tenant/project + headless Chrome 验证：读取 6 个关系与 SkuSupplier join；编辑 OrderSupplier 后保存 revision 2→3；新建 `T9Link`，在 many_to_many/foreignKey 间切换后保存 revision 4；发布 v2、创建 draft v3/revision 6；新增并保存 `T9DeleteLink` 后删除并保存 revision 8，`T9Link` 保留。
+  - 外部写入一个悬空 foreignKey 的 `BadLink` 后，设计器正确显示“引用检查 / foreignKey.fromProperty notAProperty 不在 Order 上”。
+  - 验收：`make web-check`（lint/typecheck/build）通过；designer 运行时 200；临时 E2E tenant 已清理，无 API 5xx。
 
 ### 当前暂停点
 
-- T9a 已完成并验证；T9b 关系类型表单尚未开始。
+- T9b 已完成并验证；T9c 动作类型表单尚未开始。
 - T5 决策：保留 retail pack 的 `AssignSupplier` 双 `objectRef` 参数；模板安装产生 `ACTION_TARGET_AMBIGUOUS` warning，索引里的 `target_object_type` 暂为 null。多目标动作的显式 target 语义留待后续处理。
 - T7 决策：真实登录前，Web 通过 dev-only context endpoint 将 `tenant/project` slug 解析为 UUID；E4 接入会话后替换该依赖。
 - T8 决策：校验/Diff/发布都会先保存当前 YAML；冲突只提示重新加载，不自动合并。丢弃保留 T4 API 语义（删除 draft），Web 随后从最新 published 版本导入重建 draft。
 - T9a 决策：表单整体提交完整 pack，不引入第二套 schema 校验；已保存资源 API name 只读，新建对象/属性在首次保存前可改名。复杂字段保留 JSON 原值并在 UI 明示由 YAML 编辑器维护。
+- T9b 决策：关系引用检查只做 UI 即时提示，最终仍由 publish 的 schema/语义校验兜底；删除关系允许作用于已保存 draft，因为关系不被其他资源反向引用。`many_to_many` 与 foreignKey 的切换由表单维护互斥结构。
 - API 当前仍使用 `AUTH_MODE=dev` 的开发 principal；`AUTH_MODE=none` 返回 401。E4 完成前不得对真实客户上线。
 - 临时 PostgreSQL、API、Web 和 headless Chrome 服务均已停止。
 
@@ -400,10 +410,10 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
      - Object Type 基本信息 / 属性 / 主键标题键。
      - 新建对象类型；新增/删除属性；保存、保存并发布、重新加载、冲突恢复。
      - 复杂字段保留原值，YAML 编辑器兜底。
-   - **[下一项] T9b：关系类型表单**
-     - Link Type from/to/基数/外键。
-     - 新建/删除关系，校验 object/property 引用。
-   - T9c：动作类型表单
+   - [x] **T9b：关系类型表单**
+     - Link Type from/to/基数/外键；many_to_many join。
+     - 新建/删除关系，客户端校验 object/property 引用。
+   - **[下一项] T9c：动作类型表单**
      - Action Type 参数/规则/权限/治理/副作用。
    - T9d：共享属性/接口表单 + T9 收口
      - Shared Property / Interface 基础编辑。
@@ -414,7 +424,7 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
     - 迁移、seed、真实 PostgreSQL、Docker 配置、README。
     - 更新本文件并暂停复盘，不自动进入 E2。
 
-> 当前暂停在 T9a 完成；T9b 关系类型表单尚未开始。完成并提交 T9a 后停止，等待下一轮指令。
+> 当前暂停在 T9b 完成；T9c 动作类型表单尚未开始。完成并提交 T9b 后停止，等待下一轮指令。
 
 ## 6. 环境恢复提示
 
@@ -507,7 +517,7 @@ npm run build
 - [x] T7 Web 只读本体页面
 - [x] T8 Web YAML draft 编辑闭环
 - [x] T9a Web 对象类型表单设计器
-- [ ] T9b Web 关系类型表单设计器
+- [x] T9b Web 关系类型表单设计器
 - [ ] T9c Web 动作类型表单设计器
 - [ ] T9d Web 共享属性/接口表单 + T9 收口
 - [ ] T10 E1 端到端验收与提交
