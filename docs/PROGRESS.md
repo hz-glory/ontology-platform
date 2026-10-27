@@ -11,7 +11,7 @@
 | 当前分支 | `main` |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑 | E1：本体建模核心（认证/成员延后） |
-| E1 状态 | T8 完成；下一步 T9 Web 表单化设计器 |
+| E1 状态 | T9a 完成；下一步 T9b 关系类型表单 |
 | 工作区 | 本文件提交后应保持 clean |
 
 ### 本轮已完成
@@ -87,15 +87,25 @@
   - 概览、导航、首页和 README 同步到“索引只读、草稿可写”；表单化设计器留到 T9。
   - 使用临时 tenant/project + headless Chrome 完成浏览器闭环验证：校验 revision 2→3，Diff 识别 1 处变更；外部将 revision 推进到 5 后保存返回冲突；重新加载后保存 revision 6，发布 v2 并自动创建 draft v3/revision 8，丢弃后重建为 published v2 的 draft；两次确认弹窗均正常处理。
   - 验收：`make web-check`（lint/typecheck/build）通过；editor 页面运行时 200；临时 E2E tenant 已清理，无 API 5xx。
+- **T9a 完成：对象类型表单设计器**
+  - 新增 `/w/[tenant]/p/[project]/ontology/designer`，并从概览页和导航进入；页面保留 `DEV MODE` 标记。
+  - 左侧对象类型列表；右侧表单编辑 display name、plural、description、status、primaryKey、titleKey。
+  - 属性编辑覆盖 apiName、displayName、description、dataType 基础类型、objectRef/shared/enum 条件字段、required/unique/sensitive/classification；支持新增和删除属性，删除主键/标题键属性时自动回退到第一个剩余属性。
+  - 支持新建对象类型，并在保存前删除未保存的新对象；已保存对象/属性的 API name 在表单中只读，避免破坏关系、动作和外键引用。
+  - 复杂 `default`、`validation`、`projections` 和嵌套 `array`/`struct` 字段原样保留，由 YAML 编辑器维护；表单不复制 schema 校验逻辑。
+  - 新增 designer server actions：保存 draft、保存并发布、重新加载；继续使用 `If-Match` revision、统一错误 envelope 和 `VERSION_CONFLICT` 重新加载提示。
+  - 使用临时 tenant/project + headless Chrome 验证：编辑 Order 展示名/描述与属性、新增 `t9Note` 属性后保存 revision 2→3；外部推进到 revision 4 后保存返回冲突；重新加载恢复；保存并发布 v2 并创建 draft v3/revision 6；新增 `T9Widget` 对象类型并保存 revision 7。
+  - 验收：`make web-check`（lint/typecheck/build）通过；designer 运行时 200；临时 E2E tenant 已清理，无 API 5xx。
 
 ### 当前暂停点
 
-- T8 已完成并验证；T9 Web 表单化设计器尚未开始。
+- T9a 已完成并验证；T9b 关系类型表单尚未开始。
 - T5 决策：保留 retail pack 的 `AssignSupplier` 双 `objectRef` 参数；模板安装产生 `ACTION_TARGET_AMBIGUOUS` warning，索引里的 `target_object_type` 暂为 null。多目标动作的显式 target 语义留待后续处理。
 - T7 决策：真实登录前，Web 通过 dev-only context endpoint 将 `tenant/project` slug 解析为 UUID；E4 接入会话后替换该依赖。
 - T8 决策：校验/Diff/发布都会先保存当前 YAML；冲突只提示重新加载，不自动合并。丢弃保留 T4 API 语义（删除 draft），Web 随后从最新 published 版本导入重建 draft。
+- T9a 决策：表单整体提交完整 pack，不引入第二套 schema 校验；已保存资源 API name 只读，新建对象/属性在首次保存前可改名。复杂字段保留 JSON 原值并在 UI 明示由 YAML 编辑器维护。
 - API 当前仍使用 `AUTH_MODE=dev` 的开发 principal；`AUTH_MODE=none` 返回 401。E4 完成前不得对真实客户上线。
-- 临时 PostgreSQL、API 和 Web 服务均已停止。
+- 临时 PostgreSQL、API、Web 和 headless Chrome 服务均已停止。
 
 ## 2. M0 交付与验证记录
 
@@ -385,19 +395,26 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
    - 不使用真实登录；页面明确标记 dev 模式。
    - 验收：`make web-check` 通过；editor 运行时 200；headless Chrome 完成保存/校验/Diff/冲突/发布/丢弃闭环。
 
-9. **[下一项] T9：Web 表单化设计器**
-   - Object Type 基本信息 / 属性 / 主键标题键。
-   - Link Type from/to/基数/外键。
-   - Action Type 参数/规则/权限/治理/副作用。
-   - Shared Property / Interface 基础编辑。
-   - 任务较大，必要时拆成 T9a–T9d。
+9. **T9：Web 表单化设计器（拆分为 T9a–T9d）**
+   - [x] **T9a：对象类型表单**
+     - Object Type 基本信息 / 属性 / 主键标题键。
+     - 新建对象类型；新增/删除属性；保存、保存并发布、重新加载、冲突恢复。
+     - 复杂字段保留原值，YAML 编辑器兜底。
+   - **[下一项] T9b：关系类型表单**
+     - Link Type from/to/基数/外键。
+     - 新建/删除关系，校验 object/property 引用。
+   - T9c：动作类型表单
+     - Action Type 参数/规则/权限/治理/副作用。
+   - T9d：共享属性/接口表单 + T9 收口
+     - Shared Property / Interface 基础编辑。
+     - 设计器导航、E2E、README/PROGRESS 收口。
 
 10. **T10：E1 验收与收口**
     - API + Web 端到端验收。
     - 迁移、seed、真实 PostgreSQL、Docker 配置、README。
     - 更新本文件并暂停复盘，不自动进入 E2。
 
-> 当前暂停在 T8 完成；T9 尚未开始。完成并提交 T8 后停止，等待下一轮指令。
+> 当前暂停在 T9a 完成；T9b 关系类型表单尚未开始。完成并提交 T9a 后停止，等待下一轮指令。
 
 ## 6. 环境恢复提示
 
@@ -489,7 +506,10 @@ npm run build
 - [x] T6 REST API + 错误 envelope
 - [x] T7 Web 只读本体页面
 - [x] T8 Web YAML draft 编辑闭环
-- [ ] T9 Web 表单化设计器
+- [x] T9a Web 对象类型表单设计器
+- [ ] T9b Web 关系类型表单设计器
+- [ ] T9c Web 动作类型表单设计器
+- [ ] T9d Web 共享属性/接口表单 + T9 收口
 - [ ] T10 E1 端到端验收与提交
 
 ### 延后（不是取消）

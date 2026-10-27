@@ -13,10 +13,12 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 **M0 complete; E1 in progress** — repository, local runtime, migrations, health
 checks, and CI are in place. The ontology core now includes validation, diff,
 versioned drafts, publish/rollback, template install, seed data, the REST API,
-read-only Web pages for objects, links, actions, and versions, and a YAML draft
-editor with validate, diff, publish, discard, and revision-conflict handling. The
-form-based designer is next. Authentication and onboarding are deferred until
-after the core modeling loop, but remain release gates.
+read-only Web pages for objects, links, actions, and versions, a YAML draft
+editor with validate, diff, publish, discard, and revision-conflict handling, and
+a form-based object type designer for basics, properties, primary/title keys, and
+new object types. Link, action, shared-property, and interface forms remain.
+Authentication and onboarding are deferred until after the core modeling loop,
+but remain release gates.
 
 Current implementation status and the next-session handoff are tracked in
 [`docs/PROGRESS.md`](./docs/PROGRESS.md).
@@ -24,9 +26,9 @@ Current implementation status and the next-session handoff are tracked in
 | Area | Current state |
 |---|---|
 | Python runtime | FastAPI API, worker loop, MCP service shell |
-| Web | Next.js 15 App Router shell, service status page, read-only ontology pages, YAML draft editor |
+| Web | Next.js 15 App Router shell, service status page, read-only ontology pages, YAML draft editor, object type form designer |
 | Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` |
-| Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, read-only browser, YAML draft editing loop |
+| Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, read-only browser, YAML draft editing loop, object type forms |
 | API | `/api/v1` ontology draft/version/template/index endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
 | Local stack | Docker Compose + `make dev` |
 | Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
@@ -60,7 +62,8 @@ Services:
 |---|---|
 | Web | http://localhost:3000 |
 | Demo ontology | http://localhost:3000/w/acme/p/retail-supply-chain/ontology |
-| Draft editor | http://localhost:3000/w/acme/p/retail-supply-chain/ontology/editor |
+| Object type designer | http://localhost:3000/w/acme/p/retail-supply-chain/ontology/designer |
+| YAML draft editor | http://localhost:3000/w/acme/p/retail-supply-chain/ontology/editor |
 | API | http://localhost:8000 |
 | API docs | http://localhost:8000/docs |
 | MCP shell | http://localhost:8001 |
@@ -130,15 +133,16 @@ Implemented:
 - Ontology version, published query index, and append-only audit tables.
 - Worker queue claim/fail/retry loop (no handlers yet).
 - Health and readiness endpoints.
-- Next.js shell with live API health, read-only ontology pages, and a YAML draft editor.
+- Next.js shell with live API health, read-only ontology pages, a YAML draft editor, and an object type form designer.
 - Draft save, validate, diff, publish, discard, and `If-Match` revision-conflict handling.
+- Object type form editing: basics, properties, primary/title keys, new object types, save, publish, reload, reset, and conflict recovery.
 - Dev-only tenant/project context lookup for the no-login Web pages.
 - CI and local/docker run paths.
 
 Deliberately not implemented yet:
 
 - Registration, login, sessions, invitations.
-- Form-based ontology designer (the YAML draft editor exists).
+- Remaining form designer coverage: link types, action types, shared properties, interfaces.
 - Object data, manual entry, CSV import.
 - Action runtime, approvals, audit write paths, outbox.
 - Real MCP protocol handling. `POST /mcp` returns `501 MCP_NOT_IMPLEMENTED`.
@@ -155,6 +159,7 @@ Deliberately not implemented yet:
 
 ## Next milestone
 
-Finish E1 with the form-based ontology designer and the E1 acceptance pass.
-Authentication is deferred and must be completed before any real customer
-deployment. See `docs/PROGRESS.md` for the current order.
+Finish E1 with the remaining T9 form designer slices (links, actions, shared
+properties, interfaces) and the E1 acceptance pass. Authentication is deferred and
+must be completed before any real customer deployment. See `docs/PROGRESS.md` for
+the current order.

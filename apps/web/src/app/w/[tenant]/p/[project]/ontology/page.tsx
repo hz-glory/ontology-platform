@@ -75,10 +75,16 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
           <>
             <Badge tone="accent">published indexes</Badge>
             <Link
-              href={`${basePath}/editor`}
+              href={`${basePath}/designer`}
               className="rounded-lg bg-ink px-3 py-2 text-xs font-semibold text-white"
             >
-              编辑草稿 →
+              表单设计 →
+            </Link>
+            <Link
+              href={`${basePath}/editor`}
+              className="rounded-lg border border-ink/10 bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-ink/5"
+            >
+              YAML 编辑
             </Link>
           </>
         }
