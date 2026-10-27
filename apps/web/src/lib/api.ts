@@ -364,6 +364,21 @@ export async function fetchVersion(projectId: string, version: number): Promise<
   );
 }
 
+export async function rollbackVersion(
+  projectId: string,
+  version: number,
+  revision: number | null,
+): Promise<DraftVersion> {
+  return requestJson<DraftVersion>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/versions/${version}/rollback`,
+    {
+      method: "POST",
+      headers:
+        revision === null ? undefined : { "If-Match": `"${revision}"` },
+    },
+  );
+}
+
 export async function fetchDraft(projectId: string): Promise<DraftVersion> {
   return requestJson<DraftVersion>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/draft`,

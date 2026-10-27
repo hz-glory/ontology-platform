@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`
-> 最后更新：2026-10-27
+> 最后更新：2026-10-28
 
 ## 1. 当前状态
 
@@ -10,8 +10,8 @@
 |---|---|
 | 当前分支 | `main` |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑 | E1：本体建模核心（认证/成员延后） |
-| E1 状态 | T9d 完成；下一步 T10 E1 验收与收口 |
+| 当前里程碑 | E1：本体建模核心（已完成，待复盘；认证/成员仍延后） |
+| E1 状态 | T10 完成；E1 验收通过，等待复盘，不自动进入 E2 |
 | 工作区 | 本文件提交后应保持 clean |
 
 ### 本轮已完成
@@ -124,10 +124,18 @@
   - 新增共享属性/接口引用检查：dataType 递归检查 objectRef/objectSet、shared、enum、array、struct；接口检查 display name、属性 apiName 唯一性和 dataType。
   - 使用临时 tenant/project + headless Chrome 验证：编辑 Money 描述保存 revision 3；新建 `T9SharedEnum`（enum alpha/beta）保存 revision 4；给 Approvable 增加 `approvedBy` objectRef 属性保存 revision 5；新建 `T9Interface` 并关联到 Order，同时关联 Approvable，保存 revision 6；发布 v2 后校验 published pack；外部推进 revision 9 后保存返回 `VERSION_CONFLICT` 并重新加载；新建/删除未保存接口时对象引用同步清理；两处确认弹窗正常处理。
   - 验收：`make check` 与 `make web-check`（lint/typecheck/build）通过；designer 运行时 200；临时 E2E tenant 已清理，无 API 5xx。
+- **T10 完成：E1 验收与收口**
+  - 补齐 E1 验收发现的 Web 缺口：`/ontology/versions` 不再只读，published 版本提供“回滚到 vN”；回滚使用当前 draft revision 作为 `If-Match`，确认后把历史版本复制为新的当前 draft，不直接改变 published；冲突时提示刷新版本页，成功后可直接继续编辑 draft。
+  - 新增 Web `rollbackVersion` API client、versions server action、`VersionHistory` 客户端组件；版本页保留 published/draft、revision、时间、变更摘要，并新增回滚操作列和回滚语义说明。
+  - 真实 PostgreSQL 16.2 临时库 `odp_accept`：全新 `upgrade head`、`alembic check`、`downgrade base → upgrade head` 往返均通过；seed 首次与重复执行幂等；13 个 PostgreSQL 集成测试全部通过。
+  - API 验收：ETag/`If-Match`、validate、diff、缺失 revision `409 VERSION_CONFLICT`、非法 pack `422 ONTOLOGY_INVALID`（含 path/code）、索引 6/6/5、`AssignSupplier` 目标歧义为 null、v1 导出原始内容、统一错误 envelope、发布/回滚审计事件与 append-only trigger 均通过。
+  - Web + headless Chrome 闭环：draft v2/revision 2 → validate revision 3 → diff 识别 1 处 Supplier 变更 → publish v2（draft v3/revision 6）→ versions 回滚 v1（draft v3/revision 7，`rollbackFromVersion=1`）→ editor 恢复 v1 内容 → publish v3（draft v4/revision 9）→ versions 显示 v1/v2/v3 published + v4 draft；1 个确认弹窗，无浏览器错误。
+  - `make check` 62 passed / 13 skipped；`make web-check`（lint/typecheck/build）通过；API/Web 七个本体页面运行时 200；显式 `APP_ENV=production AUTH_MODE=dev` 配置被拒绝。
+  - Docker CLI 在本机不可用；已静态解析 `docker-compose.yml`，确认 Python/Web 构建上下文、Dockerfile 存在，Python 镜像复制 `schema/`；CI 继续执行 `docker compose config` 和镜像构建，真实镜像构建仍留待有 Docker 的环境验证。
 
 ### 当前暂停点
 
-- T9d 已完成并验证；T9 表单设计器收口，下一步 T10 E1 验收与收口。
+- T10 已完成，E1 验收通过；等待用户复盘后再决定是否进入 E2，不自动开始。
 - T5 决策：保留 retail pack 的 `AssignSupplier` 双 `objectRef` 参数；模板安装产生 `ACTION_TARGET_AMBIGUOUS` warning，索引里的 `target_object_type` 暂为 null。多目标动作的显式 target 语义留待后续处理。
 - T7 决策：真实登录前，Web 通过 dev-only context endpoint 将 `tenant/project` slug 解析为 UUID；E4 接入会话后替换该依赖。
 - T8 决策：校验/Diff/发布都会先保存当前 YAML；冲突只提示重新加载，不自动合并。丢弃保留 T4 API 语义（删除 draft），Web 随后从最新 published 版本导入重建 draft。
@@ -135,8 +143,9 @@
 - T9b 决策：关系引用检查只做 UI 即时提示，最终仍由 publish 的 schema/语义校验兜底；删除关系允许作用于已保存 draft，因为关系不被其他资源反向引用。`many_to_many` 与 foreignKey 的切换由表单维护互斥结构。
 - T9c 决策：动作表单覆盖 T9c 约定的参数/规则/权限/治理/副作用，并补上提交条件；execution、audit、projections 与复杂 options/default 保留原值。动作引用检查同样只做 UI 提示。已保存动作不允许在表单中删除，避免 compensation/projection 引用悬空；新建动作在首次保存前可删除。`AssignSupplier` 仍保留双 objectRef 参数，UI 只提示目标歧义，不擅自改变运行时语义。
 - T9d 决策：共享属性和接口只允许删除未保存资源；已保存资源不提供表单删除，避免对象、动作和接口引用悬空。新建共享属性改名/删除会同步维护 `dataType.shared` 引用；删除新建接口会清理对象 `interfaces`。接口表单强制至少保留一个属性，匹配 schema `minItems: 1`。对象接口关联放在对象类型表单，不复制接口属性到对象。复杂 struct/array 嵌套、未知字段仍由 YAML 兜底。
+- T10 决策：版本回滚继续复用既有 API 语义（复制 published 为当前 draft，需再次发布），Web 不直接改写 published；冲突只提示刷新，不自动合并。回滚按钮对 published 版本开放，draft 行只显示状态；没有 draft 时也允许回滚，由 API 新建 draft。
 - API 当前仍使用 `AUTH_MODE=dev` 的开发 principal；`AUTH_MODE=none` 返回 401。E4 完成前不得对真实客户上线。
-- 临时 PostgreSQL、API、Web 和 headless Chrome 服务均已停止。
+- 临时 PostgreSQL、API、Web 和 headless Chrome 服务均已停止；临时数据库 `odp_accept` 已删除。
 
 ## 2. M0 交付与验证记录
 
@@ -362,6 +371,8 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
 - Web 可完成 draft → validate → diff → publish → versions → rollback 闭环。
 - `make check`、迁移 upgrade/downgrade/check、seed、真实 PostgreSQL 集成测试通过。
 
+**T10 验收结果（2026-10-28）**：上述 E1 验收项全部通过。真实 PostgreSQL 使用临时库 `odp_accept`，迁移全新升级/降级往返、`alembic check`、seed 幂等和 13 个集成测试通过；API 覆盖非法 pack、revision 冲突、索引与审计、导出内容；Web + headless Chrome 覆盖 validate → diff → publish v2 → 回滚 v1 → 再发布 v3，并验证 editor 回滚后的内容恢复。唯一未实际执行的是 Docker 镜像构建：本机没有 Docker CLI/daemon，只做了 Compose/Dockerfile 静态检查，CI 仍保留真实构建。
+
 ## 5. 下次继续的确切步骤
 
 一次只做一项；每项完成、验证、提交后再进入下一项。
@@ -441,12 +452,13 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
      - Shared Property / Interface 基础编辑。
      - 对象类型接口关联、引用检查、设计器导航、E2E、README/PROGRESS 收口。
 
-10. **[下一项] T10：E1 验收与收口**
-    - API + Web 端到端验收。
-    - 迁移、seed、真实 PostgreSQL、Docker 配置、README。
+10. [x] **T10：E1 验收与收口**
+    - API + Web 端到端验收完成。
+    - 补齐 Web versions 回滚入口和 `VERSION_CONFLICT` 刷新。
+    - 迁移、seed、真实 PostgreSQL、Docker 静态配置、README 已核对。
     - 更新本文件并暂停复盘，不自动进入 E2。
 
-> 当前暂停在 T9d 完成；T9 表单设计器已收口。下一轮执行 T10 E1 验收与收口，完成后暂停复盘，不自动进入 E2。
+> E1 已完成并验收通过。当前暂停等待复盘；未收到明确指令前不进入 E2。
 
 ## 6. 环境恢复提示
 
@@ -542,7 +554,7 @@ npm run build
 - [x] T9b Web 关系类型表单设计器
 - [x] T9c Web 动作类型表单设计器
 - [x] T9d Web 共享属性/接口表单 + T9 收口
-- [ ] T10 E1 端到端验收与提交
+- [x] T10 E1 端到端验收与提交
 
 ### 延后（不是取消）
 

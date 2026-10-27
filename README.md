@@ -10,14 +10,14 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**M0 complete; E1 in progress** — repository, local runtime, migrations, health
-checks, and CI are in place. The ontology core now includes validation, diff,
+**M0 and E1 complete; awaiting E1 review** — repository, local runtime, migrations,
+health checks, and CI are in place. The ontology core now includes validation, diff,
 versioned drafts, publish/rollback, template install, seed data, the REST API,
-read-only Web pages for objects, links, actions, and versions, a YAML draft
-editor with validate, diff, publish, discard, and revision-conflict handling, and
+Web pages for objects, links, actions, and versions with rollback, a YAML draft
+editor with validate, diff, publish, discard, and revision-conflict handling, plus
 a form-based designer for object types, link types, action types, shared
-properties, and interfaces. Object forms cover basics, properties,
-primary/title keys, new object types, and interface assignment; link forms cover
+properties, and interfaces. Object forms cover basics, properties, primary/title
+keys, new object types, and interface assignment; link forms cover
 from/to, cardinality, foreign keys, many-to-many joins, and reference checks;
 action forms cover parameters, rules, submission criteria, side effects,
 permissions, and governance; shared-property forms cover reusable data types and
@@ -31,9 +31,9 @@ Current implementation status and the next-session handoff are tracked in
 | Area | Current state |
 |---|---|
 | Python runtime | FastAPI API, worker loop, MCP service shell |
-| Web | Next.js 15 App Router shell, service status page, read-only ontology pages, YAML draft editor, object/link/action/shared-property/interface form designer |
+| Web | Next.js 15 App Router shell, service status page, ontology browser, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer |
 | Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` |
-| Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, read-only browser, YAML draft editing loop, full T9 form designer |
+| Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, ontology browser, YAML draft editing loop, Web version rollback, full T9 form designer |
 | API | `/api/v1` ontology draft/version/template/index endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
 | Local stack | Docker Compose + `make dev` |
 | Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
@@ -69,6 +69,7 @@ Services:
 | Demo ontology | http://localhost:3000/w/acme/p/retail-supply-chain/ontology |
 | Ontology form designer | http://localhost:3000/w/acme/p/retail-supply-chain/ontology/designer |
 | YAML draft editor | http://localhost:3000/w/acme/p/retail-supply-chain/ontology/editor |
+| Version history | http://localhost:3000/w/acme/p/retail-supply-chain/ontology/versions |
 | API | http://localhost:8000 |
 | API docs | http://localhost:8000/docs |
 | MCP shell | http://localhost:8001 |
@@ -138,8 +139,8 @@ Implemented:
 - Ontology version, published query index, and append-only audit tables.
 - Worker queue claim/fail/retry loop (no handlers yet).
 - Health and readiness endpoints.
-- Next.js shell with live API health, read-only ontology pages, a YAML draft editor, and object/link/action/shared-property/interface form designers.
-- Draft save, validate, diff, publish, discard, and `If-Match` revision-conflict handling.
+- Next.js shell with live API health, ontology pages, a YAML draft editor, version rollback, and object/link/action/shared-property/interface form designers.
+- Draft save, validate, diff, publish, discard, Web rollback from published versions, and `If-Match` revision-conflict handling.
 - Object type form editing: basics, properties, primary/title keys, new object types, interface assignment, save, publish, reload, reset, and conflict recovery.
 - Link type form editing: from/to, cardinality, foreign keys, many-to-many joins, new/delete relationships, and inline object/property reference checks.
 - Action type form editing: parameters, rules, submission criteria, side effects, permissions, governance, new action creation, and inline reference checks.
@@ -167,7 +168,8 @@ Deliberately not implemented yet:
 
 ## Next milestone
 
-T9 is complete. Finish E1 with the T10 acceptance pass across API, Web, migrations,
-seed, real PostgreSQL, Docker configuration, and documentation. Authentication is
-deferred and must be completed before any real customer deployment. See
-`docs/PROGRESS.md` for the current order.
+E1 is complete and accepted across API, Web, migrations, seed, real PostgreSQL,
+and documentation. Docker image builds remain a CI/environment check because this
+machine has no Docker CLI/daemon. Awaiting E1 review before starting E2 object
+data work. Authentication is deferred and must be completed before any real
+customer deployment. See `docs/PROGRESS.md` for the current order.
