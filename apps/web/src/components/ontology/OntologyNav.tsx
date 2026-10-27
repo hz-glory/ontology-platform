@@ -8,6 +8,7 @@ const tabs = [
   { label: "对象", segment: "objects" },
   { label: "关系", segment: "links" },
   { label: "动作", segment: "actions" },
+  { label: "编辑", segment: "editor" },
   { label: "版本", segment: "versions" },
 ];
 

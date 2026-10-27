@@ -70,8 +70,18 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
       <PageHeader
         eyebrow="Ontology overview"
         title="本体概览"
-        description="只读查看当前项目的已发布本体结构。对象、关系、动作索引来自最新 published 版本；版本列表同时包含工作草稿。"
-        actions={<Badge tone="accent">published indexes</Badge>}
+        description="查看当前项目的已发布本体结构。对象、关系、动作索引来自最新 published 版本；版本列表同时包含工作草稿，需要修改时进入草稿编辑。"
+        actions={
+          <>
+            <Badge tone="accent">published indexes</Badge>
+            <Link
+              href={`${basePath}/editor`}
+              className="rounded-lg bg-ink px-3 py-2 text-xs font-semibold text-white"
+            >
+              编辑草稿 →
+            </Link>
+          </>
+        }
       />
 
       {!published ? (
@@ -179,17 +189,17 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/45">
             Scope
           </p>
-          <h3 className="mt-3 text-xl font-semibold">当前只读</h3>
+          <h3 className="mt-3 text-xl font-semibold">索引只读，草稿可写</h3>
           <p className="mt-3 text-sm leading-6 text-white/60">
-            这一轮只展示已发布结构，不提供编辑、发布或导入导出。下一轮接入 YAML draft 编辑、
-            validate、diff、publish 和 revision 冲突处理。
+            对象、关系、动作和版本仍读取已发布数据；Draft 编辑器支持 YAML 保存、校验、
+            Diff、发布和重置。表单化设计器留到下一轮。
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
             <span className="rounded-full border border-white/15 px-3 py-1 text-xs text-white/70">
-              draft editing next
+              draft editor live
             </span>
             <span className="rounded-full border border-white/15 px-3 py-1 text-xs text-white/70">
-              no auth yet
+              form designer next
             </span>
           </div>
         </Panel>

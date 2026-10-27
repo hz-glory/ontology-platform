@@ -81,3 +81,4 @@ export async function loadPublishedActionTypes(projectId: string): Promise<Actio
 }
 
 export const SEED_ONTOLOGY_PATH = ontologyBasePath(SEED_TENANT_SLUG, SEED_PROJECT_SLUG);
+export const SEED_EDITOR_PATH = `${SEED_ONTOLOGY_PATH}/editor`;

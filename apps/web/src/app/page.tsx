@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { fetchApiHealth } from "@/lib/api";
-import { SEED_ONTOLOGY_PATH } from "@/lib/ontology";
+import { SEED_EDITOR_PATH, SEED_ONTOLOGY_PATH } from "@/lib/ontology";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +9,7 @@ const docsUrl = `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/d
 
 const milestones = [
   { name: "E0", detail: "运行时骨架、CI、迁移、健康检查", state: "done" },
-  { name: "E1", detail: "本体建模核心：API + 只读 Web", state: "current" },
+  { name: "E1", detail: "本体建模核心：API + Web 编辑闭环", state: "current" },
   { name: "E2", detail: "对象数据、手工录入、CSV 导入", state: "next" },
   { name: "E3", detail: "动作运行时、审批、审计", state: "next" },
   { name: "E4", detail: "认证、租户、成员、onboarding", state: "next" },
@@ -41,7 +41,7 @@ export default async function Home() {
           </h1>
           <p className="mt-3 max-w-2xl text-base leading-7 text-ink/60">
             用一份 schema 驱动业务对象、手工录入、动作、审批、审计和 agent 工具。
-            当前处于 E1：本体校验、发布 API 与只读设计页面已经可用。
+            当前处于 E1：本体校验、发布 API、只读浏览与 YAML 草稿编辑闭环已经可用。
           </p>
         </div>
         <div className="rounded-2xl border border-ink/10 bg-white px-5 py-4 shadow-sm">
@@ -129,17 +129,17 @@ export default async function Home() {
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/50">
             Now
           </p>
-          <h2 className="mt-4 text-2xl font-semibold">E1 本体只读页面</h2>
+          <h2 className="mt-4 text-2xl font-semibold">E1 本体编辑闭环</h2>
           <p className="mt-3 text-sm leading-6 text-white/60">
-            对象、关系、动作和版本历史现在可以在浏览器里查看。下一轮接入 YAML
-            draft 编辑、校验、diff 与发布。
+            除对象、关系、动作和版本浏览外，YAML 草稿现在支持保存、校验、Diff、发布与重置。
+            下一轮补表单化设计器。
           </p>
           <div className="mt-6 flex flex-wrap gap-2">
             <Link
               className="inline-flex rounded-lg bg-white px-4 py-2 text-sm font-semibold text-ink"
-              href={SEED_ONTOLOGY_PATH}
+              href={SEED_EDITOR_PATH}
             >
-              Open ontology
+              Open draft editor
             </Link>
             <a
               className="inline-flex rounded-lg border border-white/20 px-4 py-2 text-sm font-semibold text-white"

@@ -219,6 +219,71 @@ export type VersionSummary = {
   updatedAt: string;
 };
 
+export type DraftVersion = VersionSummary & {
+  schema: Record<string, unknown>;
+};
+
+export type ValidationIssue = {
+  code: string;
+  message: string;
+  path?: string;
+  severity?: string;
+  stage?: string;
+  suggestion?: string | null;
+};
+
+export type ValidationResult = {
+  ok: boolean;
+  errors: ValidationIssue[];
+  warnings: ValidationIssue[];
+};
+
+export type FieldChange = {
+  path: string;
+  changeType: string;
+  before?: unknown;
+  after?: unknown;
+};
+
+export type DiffItem = {
+  kind: string;
+  apiName: string;
+  changeType: string;
+  changes: FieldChange[];
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+};
+
+export type DiffGroup = {
+  added: DiffItem[];
+  removed: DiffItem[];
+  changed: DiffItem[];
+};
+
+export type DiffSummary = {
+  added: number;
+  removed: number;
+  changed: number;
+  total: number;
+};
+
+export type OntologyDiff = {
+  summary: DiffSummary;
+  objectTypes: DiffGroup;
+  linkTypes: DiffGroup;
+  actionTypes: DiffGroup;
+  sharedPropertyTypes: DiffGroup;
+  interfaces: DiffGroup;
+  queryTypes: DiffGroup;
+};
+
+export type PublishResult = {
+  published: DraftVersion;
+  draft: DraftVersion;
+  validation: ValidationResult;
+  diff: OntologyDiff;
+};
+
 type DevContextResponse = DevContext;
 
 type ObjectTypeListResponse = {
@@ -293,13 +358,96 @@ export async function fetchVersions(projectId: string): Promise<VersionListRespo
   );
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+export async function fetchVersion(projectId: string, version: number): Promise<DraftVersion> {
+  return requestJson<DraftVersion>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/versions/${version}`,
+  );
+}
+
+export async function fetchDraft(projectId: string): Promise<DraftVersion> {
+  return requestJson<DraftVersion>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/draft`,
+  );
+}
+
+export async function putDraft(
+  projectId: string,
+  revision: number,
+  pack: Record<string, unknown>,
+): Promise<DraftVersion> {
+  return requestJson<DraftVersion>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/draft`,
+    {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "If-Match": `"${revision}"`,
+      },
+      body: JSON.stringify(pack),
+    },
+  );
+}
+
+export async function validateDraft(projectId: string): Promise<ValidationResult> {
+  return requestJson<ValidationResult>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/draft/validate`,
+    { method: "POST" },
+  );
+}
+
+export async function diffDraft(projectId: string): Promise<OntologyDiff> {
+  return requestJson<OntologyDiff>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/draft/diff`,
+  );
+}
+
+export async function publishDraft(
+  projectId: string,
+  revision: number,
+): Promise<PublishResult> {
+  return requestJson<PublishResult>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/draft/publish`,
+    {
+      method: "POST",
+      headers: { "If-Match": `"${revision}"` },
+    },
+  );
+}
+
+export async function discardDraft(projectId: string, revision: number): Promise<void> {
+  await request(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/draft/discard`,
+    {
+      method: "POST",
+      headers: { "If-Match": `"${revision}"` },
+    },
+  );
+}
+
+export async function importDraft(
+  projectId: string,
+  pack: Record<string, unknown>,
+): Promise<DraftVersion> {
+  return requestJson<DraftVersion>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/import`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        content: JSON.stringify(pack),
+        format: "json",
+      }),
+    },
+  );
+}
+
+async function request(path: string, init?: RequestInit): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`${apiBaseUrl()}${path}`, {
       cache: "no-store",
       ...init,
-      signal: init?.signal ?? AbortSignal.timeout(5000),
+      signal: init?.signal ?? AbortSignal.timeout(10000),
     });
   } catch (error) {
     if (error instanceof Error && error.name === "TimeoutError") {
@@ -324,6 +472,11 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     });
   }
 
+  return response;
+}
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await request(path, init);
   try {
     return (await response.json()) as T;
   } catch {

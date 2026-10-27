@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`
-> 最后更新：2026-10-26
+> 最后更新：2026-10-27
 
 ## 1. 当前状态
 
@@ -11,7 +11,7 @@
 | 当前分支 | `main` |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑 | E1：本体建模核心（认证/成员延后） |
-| E1 状态 | T7 完成；下一步 T8 Web draft 编辑闭环 |
+| E1 状态 | T8 完成；下一步 T9 Web 表单化设计器 |
 | 工作区 | 本文件提交后应保持 clean |
 
 ### 本轮已完成
@@ -79,12 +79,21 @@
   - 新增 `apps/web/src/lib/ontology.ts`、`format.ts`、`api.ts` 类型化 client，以及 `components/ontology/*` 组件；页面明确标记 `DEV MODE` 与只读。
   - 首页更新为 E1 状态，并直接链接 seed demo：`/w/acme/p/retail-supply-chain/ontology`。
   - 验收：`make check` 62 passed / 13 skipped；真实 PostgreSQL 16.2 集成测试 13/13 通过；`make web-check`（lint/typecheck/build）通过；seed 后 API + Web 运行时 6 个页面均返回 200。
+- **T8 完成：Web draft 编辑闭环**
+  - 新增 `/w/[tenant]/p/[project]/ontology/editor`：YAML 编辑器、保存、校验、Diff、发布、丢弃、重新加载，以及 `If-Match` revision 冲突提示。
+  - Web 端使用 `yaml` 将 draft pack 序列化为 YAML，并把编辑文本解析为 JSON 后通过 `PUT /draft` 写回；校验/Diff 会先保存当前文本，发布前也会先保存，避免 UI 与 API 草稿内容不一致。
+  - 发布成功后自动切到 API 创建的下一 draft 并刷新 published 索引；丢弃按 API 语义删除 draft，再从最新 published 版本导入重建，保证编辑闭环可继续。
+  - revision 冲突显示 `VERSION_CONFLICT`、请求 ID 与“重新加载最新 draft”；重新加载前对未保存修改做确认；页面保留 `DEV MODE` 标记，不使用真实登录。
+  - 概览、导航、首页和 README 同步到“索引只读、草稿可写”；表单化设计器留到 T9。
+  - 使用临时 tenant/project + headless Chrome 完成浏览器闭环验证：校验 revision 2→3，Diff 识别 1 处变更；外部将 revision 推进到 5 后保存返回冲突；重新加载后保存 revision 6，发布 v2 并自动创建 draft v3/revision 8，丢弃后重建为 published v2 的 draft；两次确认弹窗均正常处理。
+  - 验收：`make web-check`（lint/typecheck/build）通过；editor 页面运行时 200；临时 E2E tenant 已清理，无 API 5xx。
 
 ### 当前暂停点
 
-- T7 已完成并验证；T8 Web draft 编辑闭环尚未开始。
+- T8 已完成并验证；T9 Web 表单化设计器尚未开始。
 - T5 决策：保留 retail pack 的 `AssignSupplier` 双 `objectRef` 参数；模板安装产生 `ACTION_TARGET_AMBIGUOUS` warning，索引里的 `target_object_type` 暂为 null。多目标动作的显式 target 语义留待后续处理。
 - T7 决策：真实登录前，Web 通过 dev-only context endpoint 将 `tenant/project` slug 解析为 UUID；E4 接入会话后替换该依赖。
+- T8 决策：校验/Diff/发布都会先保存当前 YAML；冲突只提示重新加载，不自动合并。丢弃保留 T4 API 语义（删除 draft），Web 随后从最新 published 版本导入重建 draft。
 - API 当前仍使用 `AUTH_MODE=dev` 的开发 principal；`AUTH_MODE=none` 返回 401。E4 完成前不得对真实客户上线。
 - 临时 PostgreSQL、API 和 Web 服务均已停止。
 
@@ -370,12 +379,13 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
    - 首页链接 seed demo；页面标记 DEV MODE 与只读。
    - 验收：`make web-check` 通过；API + Web 运行时 6 个页面 200。
 
-8. **[下一项] T8：Web draft 编辑闭环**
+8. [x] **T8：Web draft 编辑闭环**
    - YAML 编辑器、validate、diff、publish、discard。
    - revision 冲突提示与重新加载。
    - 不使用真实登录；页面明确标记 dev 模式。
+   - 验收：`make web-check` 通过；editor 运行时 200；headless Chrome 完成保存/校验/Diff/冲突/发布/丢弃闭环。
 
-9. **T9：Web 表单化设计器**
+9. **[下一项] T9：Web 表单化设计器**
    - Object Type 基本信息 / 属性 / 主键标题键。
    - Link Type from/to/基数/外键。
    - Action Type 参数/规则/权限/治理/副作用。
@@ -387,7 +397,7 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
     - 迁移、seed、真实 PostgreSQL、Docker 配置、README。
     - 更新本文件并暂停复盘，不自动进入 E2。
 
-> 当前暂停在 T7 完成；T8 尚未开始。完成并提交 T8 后停止，等待下一轮指令。
+> 当前暂停在 T8 完成；T9 尚未开始。完成并提交 T8 后停止，等待下一轮指令。
 
 ## 6. 环境恢复提示
 
@@ -478,7 +488,7 @@ npm run build
 - [x] T5 模板安装 + seed 零售 pack
 - [x] T6 REST API + 错误 envelope
 - [x] T7 Web 只读本体页面
-- [ ] T8 Web YAML draft 编辑闭环
+- [x] T8 Web YAML draft 编辑闭环
 - [ ] T9 Web 表单化设计器
 - [ ] T10 E1 端到端验收与提交
 

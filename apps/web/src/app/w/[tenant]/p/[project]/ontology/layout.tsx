@@ -48,7 +48,7 @@ export default async function OntologyLayout({ children, params }: OntologyLayou
               DEV MODE
             </span>
             <span className="rounded-full border border-accent/20 bg-accent/10 px-3 py-1 text-xs font-semibold text-accent">
-              只读
+              DRAFT EDITING
             </span>
           </div>
 
@@ -61,7 +61,7 @@ export default async function OntologyLayout({ children, params }: OntologyLayou
                 Ontology
               </h1>
               <p className="mt-2 max-w-3xl text-sm leading-6 text-ink/55">
-                当前使用开发上下文解析 tenant / project，无登录。页面展示最新已发布本体索引与版本历史。
+                当前使用开发上下文解析 tenant / project，无登录。索引页读取最新已发布本体；编辑页写入工作 draft。
               </p>
             </div>
             <div className="rounded-xl border border-ink/10 bg-white px-4 py-3 text-xs text-ink/50">
@@ -82,7 +82,7 @@ export default async function OntologyLayout({ children, params }: OntologyLayou
 
       <footer className="mx-auto flex max-w-7xl flex-col gap-2 border-t border-ink/10 px-6 py-6 text-xs text-ink/45 md:flex-row md:justify-between md:px-8">
         <span>Development context · no authentication</span>
-        <span>Ontology API v1 · read-only published indexes</span>
+        <span>Ontology API v1 · read-only indexes · draft editing</span>
       </footer>
     </div>
   );
