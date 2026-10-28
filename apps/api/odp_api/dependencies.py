@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from odp_api.errors import ApiError
 from odp_core.auth import Principal, current_principal
+from odp_db.object_service import ObjectService
 from odp_db.ontology_service import OntologyService
 from odp_db.session import get_session
 
@@ -25,6 +26,12 @@ def get_ontology_service(
     return OntologyService(session)
 
 
+def get_object_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ObjectService:
+    return ObjectService(session)
+
+
 def require_if_match(
     if_match: Annotated[str | None, Header(alias="If-Match")] = None,
 ) -> int:
@@ -32,10 +39,29 @@ def require_if_match(
     if revision is None:
         raise ApiError(
             "IF_MATCH_REQUIRED",
-            "If-Match is required for draft mutations",
+            "If-Match is required for this mutation",
             details=[{"header": "If-Match"}],
         )
     return revision
+
+
+def require_idempotency_key(
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> str:
+    if idempotency_key is None or not idempotency_key.strip():
+        raise ApiError(
+            "IDEMPOTENCY_KEY_REQUIRED",
+            "Idempotency-Key is required for this mutation",
+            details=[{"header": "Idempotency-Key"}],
+        )
+    candidate = idempotency_key.strip()
+    if len(candidate) > 255:
+        raise ApiError(
+            "INVALID_IDEMPOTENCY_KEY",
+            "Idempotency-Key must be at most 255 characters",
+            details=[{"header": "Idempotency-Key"}],
+        )
+    return candidate
 
 
 def optional_if_match(
@@ -57,14 +83,16 @@ def parse_if_match(value: str | None) -> int | None:
     try:
         revision = int(candidate)
     except ValueError as exc:
-        raise ApiError("INVALID_IF_MATCH", "If-Match must be a draft revision") from exc
+        raise ApiError("INVALID_IF_MATCH", "If-Match must be a revision") from exc
     if revision < 1:
-        raise ApiError("INVALID_IF_MATCH", "If-Match must be a positive draft revision")
+        raise ApiError("INVALID_IF_MATCH", "If-Match must be a positive revision")
     return revision
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
 PrincipalDep = Annotated[Principal, Depends(get_principal)]
 OntologyServiceDep = Annotated[OntologyService, Depends(get_ontology_service)]
+ObjectServiceDep = Annotated[ObjectService, Depends(get_object_service)]
 RequiredRevision = Annotated[int, Depends(require_if_match)]
 OptionalRevision = Annotated[int | None, Depends(optional_if_match)]
+IdempotencyKeyDep = Annotated[str, Depends(require_idempotency_key)]

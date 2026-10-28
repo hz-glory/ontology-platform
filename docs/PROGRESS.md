@@ -10,8 +10,9 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | E1：本体建模核心（已完成，待复盘；认证/成员仍延后）                    |
-| E1 状态   | T10 + 可视化图谱补充完成；等待图谱验收/复盘，不自动进入 E2               |
+| 当前里程碑   | E2：对象数据核心（进行中；认证/成员仍延后）                         |
+| E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
+| E2 状态   | T1 对象实例持久化 + 手工录入 API 完成；下一项为实例感知发布检查            |
 | 工作区     | 本文件提交后应保持 clean                                |
 
 
@@ -140,10 +141,25 @@
   - 图谱只读取最新 published 索引，不提供编辑入口；原有对象/关系/动作列表、表单设计器和 YAML 编辑器保持不变。概览页新增图谱入口和阅读引导。
   - 顺带修复概览页 Scope 深色卡片被 `Panel` 默认白底覆盖导致内容不可见的问题；版本变更摘要不再直接输出原始 JSON，改为“对象 +6 · 关系 +6 · 动作 +5”形式。
   - 验证：`npm run typecheck`、`npm run lint`、`npm run build` 通过；headless Chrome 在 1600×1400、1440×1000 和 390×900 下验证节点/连线详情、搜索、缩放、Escape 清除和无浏览器错误；API/Web 运行时图谱页 200，索引 6 对象 / 6 关系 / 5 动作。
+- **E2-T1：对象实例持久化 + 手工录入 API**
+  - 新增迁移 `0003_object_instances` 与模型：`objects`、`object_links`、`idempotency_keys`、`outbox_events`。
+  - `objects` 使用项目内 active 主键 partial unique index；软归档后同一主键可重新创建；带 `revision` 乐观锁、tenant/project 隔离、JSONB data、title/pk 查询索引。
+  - 新增 `odp_db.object_service.ObjectService`：
+    - 手工 create / partial update / archive，全部要求 `Idempotency-Key`；update/archive 要求 `If-Match` revision。
+    - 从 latest published `object_types_index` 取主键、标题键、属性和共享类型；不读取草稿。
+    - 字段级校验：必填、未知属性、`projections.form: false` 不可写、类型、enum、date/timestamp、objectRef、shared、struct/array、主键不可变。
+    - 按 `titleKey` 重算 title；检查 active 主键与 `unique` 属性；发布版本变化后旧对象仍可读取。
+    - 每次写操作同事务写 audit（`object.created` / `object.updated` / `object.archived`）、outbox（`object.*`）和幂等记录。
+    - 幂等重试返回首次响应，不重复写审计/outbox；同一 key 不同请求返回 `ACTION_ALREADY_EXECUTED`。
+    - 权限：读取 `member+`，手工写入 `operator+`，high/critical 收紧到 `builder+`，归档 `owner/admin`，API Key 写入返回 `HUMAN_SESSION_REQUIRED`。
+  - 新增 REST API：对象列表/搜索/分页、详情、创建、PATCH、归档、按 link type 查出入边；`ETag` 返回 revision。
+  - 新增单元、API、真实 PostgreSQL 集成测试；`make check` 98 passed / 20 skipped（无 PG env），带 PG env 98 passed。
+  - 迁移 `0002 → 0003 → 0002 → 0003` 往返和 `alembic check` 通过；本机 pgserver 不带 pg_trgm，迁移自动退化为 btree title 索引，Docker PostgreSQL 仍创建 GIN trigram 索引。
+  - 尚未实现：发布时实例感知破坏性变更检查、CSV 导入、关系物化、Web 对象浏览器/表单、outbox 投递与查询 API。
 
 ### 当前暂停点
 
-- T10 与可视化图谱补充已完成；等待用户验收图谱并复盘，确认后再决定是否进入 E2，不自动开始。
+- E2-T1 已完成并验证；等待用户确认后继续 E2-T2（发布时实例感知破坏性变更检查），不自动开始。
 - T5 决策：保留 retail pack 的 `AssignSupplier` 双 `objectRef` 参数；模板安装产生 `ACTION_TARGET_AMBIGUOUS` warning，索引里的 `target_object_type` 暂为 null。多目标动作的显式 target 语义留待后续处理。
 - T7 决策：真实登录前，Web 通过 dev-only context endpoint 将 `tenant/project` slug 解析为 UUID；E4 接入会话后替换该依赖。
 - T8 决策：校验/Diff/发布都会先保存当前 YAML；冲突只提示重新加载，不自动合并。丢弃保留 T4 API 语义（删除 draft），Web 随后从最新 published 版本导入重建 draft。
@@ -249,15 +265,15 @@ npm run build
 | 阶段 | 内容                               | 状态         |
 | -- | -------------------------------- | ---------- |
 | E0 | M0 骨架、CI、Compose、迁移、健康检查         | 完成         |
-| E1 | 本体建模核心：pack、草稿、校验、diff、发布、版本、设计器 | **当前**     |
-| E2 | 对象数据核心：对象/关系实例、手工录入、CSV、对象浏览器    | 待 E1 复盘后决定 |
+| E1 | 本体建模核心：pack、草稿、校验、diff、发布、版本、设计器 | 完成并验收      |
+| E2 | 对象数据核心：对象/关系实例、手工录入、CSV、对象浏览器    | **当前**      |
 | E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等  | 待定         |
 | E4 | 认证、租户、成员、组、Onboarding（原 M1）      | 延后         |
 | E5 | 审批箱、高风险自批限制                      | 延后         |
 | E6 | REST OpenAPI、API Key、MCP runtime | 延后         |
 | E7 | FDE support、Helm、监控、备份、压测        | 延后         |
 
-当前只推进 E1。完成 E1 后暂停复盘，不自动进入 E2。
+当前推进 E2；每完成一个任务后暂停复盘，不自动跨里程碑。
 
 ### 3.2 暂缓的认证范围
 
@@ -370,9 +386,69 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
 
 **T10 验收结果（2026-10-28）**：上述 E1 验收项全部通过。真实 PostgreSQL 使用临时库 `odp_accept`，迁移全新升级/降级往返、`alembic check`、seed 幂等和 13 个集成测试通过；API 覆盖非法 pack、revision 冲突、索引与审计、导出内容；Web + headless Chrome 覆盖 validate → diff → publish v2 → 回滚 v1 → 再发布 v3，并验证 editor 回滚后的内容恢复。唯一未实际执行的是 Docker 镜像构建：本机没有 Docker CLI/daemon，只做了 Compose/Dockerfile 静态检查，CI 仍保留真实构建。
 
-## 5. 下次继续的确切步骤
+## 5. E2 对象数据核心（进行中）
 
-一次只做一项；每项完成、验证、提交后再进入下一项。
+PRD 对应：4.5–4.7、5.7–5.8、7.3。目标：
+
+> 服务能够手工录入对象，也能 CSV 批量导入；Web 能浏览、搜索、筛选对象并打开详情；对象编辑有 revision 冲突保护、归档和审计。
+
+### 5.1 任务拆分
+
+- [x] **E2-T1：对象实例持久化 + 手工录入 API**
+  - `0003_object_instances`：`objects`、`object_links`、`idempotency_keys`、`outbox_events`。
+  - `ObjectService`：create/update/archive、list/detail、link 出入边、字段校验、title 重算、唯一约束、幂等、审计、outbox。
+  - REST：`GET/POST /projects/{id}/objects/{objectType}`、`GET/PATCH/DELETE .../{primaryKey}`、`GET .../{primaryKey}/links/{linkType}`。
+  - 测试：字段校验单测、API 路由单测、真实 PostgreSQL service/API 集成测试。
+- [ ] **E2-T2：发布时实例感知破坏性变更检查**
+  - 删除属性、修改属性类型/主键、删除对象类型/关系/动作、增加无默认值必填属性时，按对象实例和关系实例数量阻止发布。
+  - 发布校验返回结构化 `ValidationIssue`，Web 能定位到资源。
+  - 仍允许无实例类型的自由演进；不把实例数量塞进 ontology kernel，而在 publish 服务中注入计数。
+- [ ] **E2-T3：CSV 导入与关系物化**
+  - 上传 → object type → 字段映射 → 预览 → insert/upsert → 异步 job。
+  - 行级错误报告、部分成功、取消、`object.imported` 审计、upsert 重算 title。
+  - 按 reference/foreignKey 物化 `object_links`；关系重建幂等。
+- [ ] **E2-T4：Web 对象浏览器与手工表单**
+  - 列表（标题键 + 最多 5 列）、搜索、筛选、排序、分页、空状态。
+  - 详情（属性、出入边、可用动作、审计时间线）、新建/编辑/归档、冲突提示。
+  - 表单由 published schema 生成；`form: false` 不渲染；high/critical 隐藏写入口。
+- [ ] **E2-T5：E2 验收与收口**
+  - 并发编辑、幂等重试、跨租户、归档后列表隐藏、CSV 部分成功、关系计数、Web E2E。
+  - README/PROGRESS、迁移、seed、Docker 静态检查收口。
+
+### 5.2 E2-T1 关键决策
+
+1. **对象存储与 schema 解耦**
+   - `objects` 只存 `object_type` + `primary_key` + `data` + `title` + `revision`；属性结构始终从 latest published 索引读取。
+   - 对象不会被“迁移”到新版本；新版本字段变化通过发布保护和后续导入/动作处理。
+2. **active 主键唯一**
+   - `uq_objects_active_primary_key` 是 `WHERE deleted_at IS NULL` 的 partial unique index。
+   - 归档使用软删除；归档后同一主键可以重新创建，历史对象保留给审计。
+3. **手工录入按系统动作处理**
+   - API 不提供裸 PATCH 语义：create/update/archive 都要求 `Idempotency-Key`，update/archive 还要求 `If-Match`。
+   - 系统动作名：`system:create:<ObjectType>`、`system:update:<ObjectType>`、`system:archive:<ObjectType>`。
+   - 幂等查找发生在 revision 校验之前；同一 key 重试即使对象已被后续编辑，也返回首次结果。
+4. **写事务边界**
+   - 写操作锁 project 行，串行化同项目对象写和唯一值检查。
+   - 同事务写 object、audit、outbox、idempotency；提交前任何失败全部回滚。
+   - E3 接入 action execution 时复用同一套幂等/审计/outbox 语义，不另建入口。
+5. **权限先按角色，不等待 E4**
+   - 读取 `member+`；手工 create/update `operator+`；high/critical 对象 `builder+`；archive `owner/admin`。
+   - 仅人类会话可写（development principal 在本地视为人类）；API Key 返回 `HUMAN_SESSION_REQUIRED`。
+6. **搜索先用 ILIKE，保留 pg_trgm 路径**
+   - 模型和标准 PostgreSQL 迁移创建 `gin(title gin_trgm_ops)`。
+   - 本机 pgserver 不带 contrib 时迁移自动创建 btree 同名索引，保证本地可迁移；生产 Docker 使用 GIN。
+
+### 5.3 E2-T1 验证记录
+
+- `make check`：ruff、mypy、pytest、schema 全部通过；无 PG env 时 98 passed / 20 skipped。
+- 真实 PostgreSQL：`ODP_TEST_DATABASE_URL=... pytest` 98 passed。
+- `alembic upgrade/downgrade/check`：`0002 → 0003 → 0002 → 0003` 往返通过，无模型漂移。
+- 覆盖：创建/部分更新/归档、title 重算、必填/类型/enum/shared/objectRef、主键重复、unique 属性重复、revision 冲突、幂等重放、幂等 key 复用冲突、high-risk 角色收紧、API Key 写拒绝、跨租户隔离、搜索分页、出入边关系读取。
+- 运行时 smoke：在 demo 项目用 `SMOKE-1` 完成 create → list/search → PATCH → DELETE；归档后默认列表为 0。审计与 outbox 各留下 `object.created` / `object.updated` / `object.archived` 三条记录，作为 append-only 写入证据。
+
+## 6. 下次继续的确切步骤
+
+一次只做一项；每项完成、验证、提交后再进入下一项。下一项是 **E2-T2**；以下 E1 记录保留作为历史。
 
 - [x] **T1：Ontology kernel**
   - 新建 `packages/core/odp_core/ontology/`：
@@ -452,7 +528,7 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
 
 > E1 已完成并验收通过，可视化图谱补充已交付。当前暂停等待用户验收与复盘；未收到明确指令前不进入 E2。
 
-## 6. 环境恢复提示
+## 7. 环境恢复提示
 
 ### Python
 
@@ -502,7 +578,7 @@ npm run typecheck
 npm run build
 ```
 
-## 7. 已知注意点
+## 8. 已知注意点
 
 - 本机 `brew` 在 Intel macOS 上安装 `postgresql@16 node@22` 很慢且最终被中止；不要依赖 brew 完成验证。
 - `schema/validate.py` 现在是 `odp_core.ontology` 的 CLI；必须用 `uv run python schema/validate.py`（或安装 `odp-core` 后运行）。
@@ -522,7 +598,7 @@ npm run build
 - 零售 pack 的 `AssignSupplier` 有两个 `objectRef` 参数。T5 决策：保留模板和现有 schema，模板安装返回 `ACTION_TARGET_AMBIGUOUS` warning，索引中的 `target_object_type` 暂为 null；显式 target 或多目标动作语义留待后续处理。
 - `audit_events` 的 append-only trigger 会阻止租户硬删除时的级联删除；MVP 暂不支持租户硬删除，启用前需要先定义审计保留/法务保留策略。
 
-## 8. 当前待办勾选
+## 9. 当前待办勾选
 
 ### E0 已完成
 
@@ -532,7 +608,7 @@ npm run build
 - [x] 设计/PRD 文档迁移到 `docs/`
 - [x] 认证配置基础（依赖 + Settings，暂不接入）
 
-### E1 本体建模核心（当前）
+### E1 本体建模核心（已完成）
 
 - [x] T1 Ontology kernel：loader + JSON Schema + 语义校验 + 测试
 - [x] T2 Diff engine
@@ -548,9 +624,19 @@ npm run build
 - [x] T9d Web 共享属性/接口表单 + T9 收口
 - [x] T10 E1 端到端验收与提交
 
+### E2 对象数据核心（当前）
+
+- [x] E2-T1 对象实例持久化 + 手工录入 API（迁移 `0003_object_instances`）
+- [x] 对象 create/update/archive、revision、软归档、title、字段校验、幂等、审计、outbox
+- [x] 对象列表/搜索/分页、详情、link 出入边 REST API
+- [x] 单元/API/真实 PostgreSQL 测试；迁移往返与 `alembic check`
+- [ ] E2-T2 发布时实例感知破坏性变更检查
+- [ ] E2-T3 CSV 导入与关系物化
+- [ ] E2-T4 Web 对象浏览器与手工表单
+- [ ] E2-T5 E2 验收与收口
+
 ### 延后（不是取消）
 
-- [ ] E2 对象数据核心
 - [ ] E3 动作运行时核心
 - [ ] E4 认证、租户、成员、Onboarding
 - [ ] E5 审批

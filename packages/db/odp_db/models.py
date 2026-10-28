@@ -210,6 +210,186 @@ class ActionTypeIndex(Base):
     version: Mapped[OntologyVersion] = relationship(back_populates="action_types")
 
 
+class ObjectRecord(TimestampMixin, Base):
+    """A tenant/project object instance."""
+
+    __tablename__ = "objects"
+    __table_args__ = (
+        CheckConstraint("revision >= 1", name="ck_objects_revision_positive"),
+        Index("ix_objects_tenant_project_type", "tenant_id", "project_id", "object_type"),
+        Index(
+            "ix_objects_project_type_updated",
+            "project_id",
+            "object_type",
+            "updated_at",
+        ),
+        Index(
+            "uq_objects_active_primary_key",
+            "project_id",
+            "object_type",
+            "primary_key",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index("ix_objects_data_gin", "data", postgresql_using="gin"),
+        Index(
+            "ix_objects_title_trgm",
+            "title",
+            postgresql_using="gin",
+            postgresql_ops={"title": "gin_trgm_ops"},
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    object_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    primary_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    title: Mapped[str] = mapped_column(String(512), nullable=False)
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    project: Mapped[Project] = relationship()
+    tenant: Mapped[Tenant] = relationship()
+
+
+class ObjectLink(TimestampMixin, Base):
+    """A directed relationship instance between two objects."""
+
+    __tablename__ = "object_links"
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id",
+            "link_type",
+            "from_object_id",
+            "to_object_id",
+            name="uq_object_links_edge",
+        ),
+        Index(
+            "ix_object_links_from",
+            "tenant_id",
+            "project_id",
+            "link_type",
+            "from_object_id",
+        ),
+        Index(
+            "ix_object_links_to",
+            "tenant_id",
+            "project_id",
+            "link_type",
+            "to_object_id",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    link_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    from_object_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("objects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    to_object_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("objects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    from_object: Mapped[ObjectRecord] = relationship(foreign_keys=[from_object_id])
+    to_object: Mapped[ObjectRecord] = relationship(foreign_keys=[to_object_id])
+
+
+class IdempotencyKey(TimestampMixin, Base):
+    """Completed write keyed by the client's Idempotency-Key header."""
+
+    __tablename__ = "idempotency_keys"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "project_id",
+            "action_type",
+            "idempotency_key",
+            name="uq_idempotency_keys_scope",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    action_type: Mapped[str] = mapped_column(String(160), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    response_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    resource_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class OutboxEvent(TimestampMixin, Base):
+    """Transactional event written in the same commit as the business change."""
+
+    __tablename__ = "outbox_events"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "project_id",
+            "idempotency_key",
+            name="uq_outbox_events_idempotency",
+        ),
+        Index("ix_outbox_events_pending", "status", "available_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    topic: Mapped[str] = mapped_column(String(120), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending", server_default="pending"
+    )
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class AuditEvent(Base):
     """Append-only tenant audit event.
 

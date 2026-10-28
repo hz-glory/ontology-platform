@@ -1,0 +1,612 @@
+from __future__ import annotations
+
+import os
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import create_engine, func, inspect, select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from odp_core.auth import AuthorizationError, Principal
+from odp_core.enums import ActorType, Role
+from odp_core.ontology import load_document
+from odp_db.models import (
+    AuditEvent,
+    IdempotencyKey,
+    ObjectLink,
+    ObjectRecord,
+    OutboxEvent,
+    Project,
+    Tenant,
+)
+from odp_db.object_service import (
+    HumanSessionRequired,
+    IdempotencyConflict,
+    ObjectAlreadyExists,
+    ObjectNotFound,
+    ObjectRevisionConflict,
+    ObjectService,
+    ObjectValidationFailed,
+)
+from odp_db.ontology_service import OntologyService
+
+DATABASE_URL = os.environ.get("ODP_TEST_DATABASE_URL")
+PACK_PATH = (
+    Path(__file__).resolve().parents[1] / "schema" / "examples" / "retail-supply-chain.pack.yaml"
+)
+
+pytestmark = pytest.mark.skipif(
+    DATABASE_URL is None,
+    reason="set ODP_TEST_DATABASE_URL to run PostgreSQL object service tests",
+)
+
+_engine: Engine | None = create_engine(DATABASE_URL, pool_pre_ping=True) if DATABASE_URL else None
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectContext:
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    principal: Principal
+
+
+def _engine_or_skip() -> Engine:
+    assert _engine is not None
+    return _engine
+
+
+def _session() -> Session:
+    return Session(_engine_or_skip(), expire_on_commit=False)
+
+
+def _load_pack() -> dict[str, Any]:
+    pack = load_document(PACK_PATH)
+    assert isinstance(pack, dict)
+    return pack
+
+
+def _cleanup_tenant(tenant_id: uuid.UUID) -> None:
+    engine = _engine_or_skip()
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE audit_events DISABLE TRIGGER USER"))
+        connection.execute(
+            text("DELETE FROM audit_events WHERE tenant_id = :tenant_id"),
+            {"tenant_id": tenant_id},
+        )
+        connection.execute(text("ALTER TABLE audit_events ENABLE TRIGGER USER"))
+        connection.execute(
+            text("DELETE FROM tenants WHERE id = :tenant_id"),
+            {"tenant_id": tenant_id},
+        )
+
+
+def _require_object_tables() -> None:
+    engine = _engine_or_skip()
+    with engine.connect() as connection:
+        if not inspect(connection).has_table("objects"):
+            pytest.skip("object migrations are not applied to ODP_TEST_DATABASE_URL")
+
+
+def _publish_template(project_id: uuid.UUID, principal: Principal) -> None:
+    with _session() as session:
+        service = OntologyService(session)
+        install = service.install_template(project_id, "retail-supply-chain", principal)
+        service.publish(project_id, install.draft.revision, principal)
+
+
+@pytest.fixture()
+def project_context() -> Iterator[ProjectContext]:
+    _require_object_tables()
+
+    tenant_id = uuid.uuid4()
+    project_id = uuid.uuid4()
+    with _session() as session:
+        session.add(
+            Tenant(
+                id=tenant_id,
+                slug=f"e2-{tenant_id.hex[:12]}",
+                name="E2 Test Tenant",
+            )
+        )
+        session.flush()
+        session.add(
+            Project(
+                id=project_id,
+                tenant_id=tenant_id,
+                slug=f"e2-{project_id.hex[:12]}",
+                name="E2 Test Project",
+            )
+        )
+        session.commit()
+
+    principal = Principal(
+        subject="e2-test-owner",
+        actor_type=ActorType.DEVELOPMENT,
+        roles=frozenset({Role.OWNER}),
+        tenant_id=tenant_id,
+        is_development=True,
+    )
+    _publish_template(project_id, principal)
+    try:
+        yield ProjectContext(
+            tenant_id=tenant_id,
+            project_id=project_id,
+            principal=principal,
+        )
+    finally:
+        _cleanup_tenant(tenant_id)
+
+
+def _order_data(primary_key: str = "O-1", number: str = "ORD-1001") -> dict[str, Any]:
+    return {
+        "orderId": primary_key,
+        "orderNumber": number,
+        "status": "draft",
+        "totalAmount": {"amount": "120.00", "currency": "CNY"},
+        "createdAt": "2026-10-28T10:00:00Z",
+    }
+
+
+def _supplier_data(primary_key: str = "S-1") -> dict[str, Any]:
+    return {
+        "supplierId": primary_key,
+        "name": "Acme Supply",
+        "status": "active",
+        "riskTier": "low",
+    }
+
+
+def _refund_data(primary_key: str = "R-1") -> dict[str, Any]:
+    return {
+        "refundId": primary_key,
+        "refundNumber": "REF-1001",
+        "amount": {"amount": "50.00", "currency": "CNY"},
+        "status": "pending",
+        "reason": "damaged item",
+        "requestedAt": "2026-10-28T10:00:00Z",
+        "orderId": "O-1",
+    }
+
+
+def test_create_update_archive_and_audit(project_context: ProjectContext) -> None:
+    with _session() as session:
+        service = ObjectService(session)
+        created = service.create_object(
+            project_context.project_id,
+            "Order",
+            _order_data(),
+            project_context.principal,
+            idempotency_key="create-1",
+        )
+        assert created.primary_key == "O-1"
+        assert created.title == "ORD-1001"
+        assert created.revision == 1
+        assert created.deleted_at is None
+
+    with _session() as session:
+        row = session.scalar(select(ObjectRecord).where(ObjectRecord.id == created.id))
+        assert row is not None
+        assert row.data["status"] == "draft"
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(AuditEvent)
+                .where(
+                    AuditEvent.project_id == project_context.project_id,
+                    AuditEvent.event_type == "object.created",
+                )
+            )
+            == 1
+        )
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(OutboxEvent)
+                .where(
+                    OutboxEvent.project_id == project_context.project_id,
+                    OutboxEvent.topic == "object.created",
+                )
+            )
+            == 1
+        )
+
+    with _session() as session:
+        service = ObjectService(session)
+        updated = service.update_object(
+            project_context.project_id,
+            "Order",
+            "O-1",
+            {"status": "submitted"},
+            1,
+            project_context.principal,
+            idempotency_key="update-1",
+        )
+        assert updated.revision == 2
+        assert updated.data["status"] == "submitted"
+        assert updated.data["orderNumber"] == "ORD-1001"
+
+    with _session() as session:
+        service = ObjectService(session)
+        with pytest.raises(ObjectRevisionConflict) as conflict:
+            service.update_object(
+                project_context.project_id,
+                "Order",
+                "O-1",
+                {"status": "cancelled"},
+                1,
+                project_context.principal,
+                idempotency_key="update-stale",
+            )
+        assert conflict.value.details == [{"expectedRevision": 1, "actualRevision": 2}]
+
+    with _session() as session:
+        service = ObjectService(session)
+        archived = service.archive_object(
+            project_context.project_id,
+            "Order",
+            "O-1",
+            2,
+            project_context.principal,
+            idempotency_key="archive-1",
+        )
+        assert archived.revision == 3
+        assert archived.deleted_at is not None
+
+    with _session() as session:
+        service = ObjectService(session)
+        with pytest.raises(ObjectNotFound):
+            service.get_object(
+                project_context.project_id, "Order", "O-1", project_context.principal
+            )
+        assert (
+            service.list_objects(
+                project_context.project_id, "Order", project_context.principal
+            ).total
+            == 0
+        )
+
+        recreated = service.create_object(
+            project_context.project_id,
+            "Order",
+            _order_data(),
+            project_context.principal,
+            idempotency_key="create-after-archive",
+        )
+        assert recreated.revision == 1
+        assert recreated.id != created.id
+
+    with _session() as session:
+        events = session.scalars(
+            select(AuditEvent)
+            .where(
+                AuditEvent.project_id == project_context.project_id,
+                AuditEvent.event_type.in_(["object.created", "object.updated", "object.archived"]),
+            )
+            .order_by(AuditEvent.created_at)
+        ).all()
+        assert [event.event_type for event in events] == [
+            "object.created",
+            "object.updated",
+            "object.archived",
+            "object.created",
+        ]
+        updated_event = events[1]
+        assert updated_event.before is not None
+        assert updated_event.before["data"]["status"] == "draft"
+        assert updated_event.after is not None
+        assert updated_event.after["data"]["status"] == "submitted"
+
+
+def test_validation_duplicate_and_unique_properties(project_context: ProjectContext) -> None:
+    with _session() as session:
+        service = ObjectService(session)
+        with pytest.raises(ObjectValidationFailed) as invalid:
+            service.create_object(
+                project_context.project_id,
+                "Order",
+                {"orderId": "O-1", "status": "draft"},
+                project_context.principal,
+                idempotency_key="invalid-1",
+            )
+        assert {issue.code for issue in invalid.value.issues} >= {"REQUIRED"}
+
+        bad_enum = _order_data()
+        bad_enum["status"] = "nope"
+        with pytest.raises(ObjectValidationFailed) as invalid:
+            service.create_object(
+                project_context.project_id,
+                "Order",
+                bad_enum,
+                project_context.principal,
+                idempotency_key="invalid-2",
+            )
+        assert {issue.code for issue in invalid.value.issues} == {"INVALID_ENUM"}
+
+        service.create_object(
+            project_context.project_id,
+            "Order",
+            _order_data(),
+            project_context.principal,
+            idempotency_key="valid-1",
+        )
+
+        with pytest.raises(ObjectAlreadyExists):
+            service.create_object(
+                project_context.project_id,
+                "Order",
+                _order_data(),
+                project_context.principal,
+                idempotency_key="duplicate-1",
+            )
+
+        duplicate_unique = _order_data("O-2", "ORD-1001")
+        with pytest.raises(ObjectValidationFailed) as invalid:
+            service.create_object(
+                project_context.project_id,
+                "Order",
+                duplicate_unique,
+                project_context.principal,
+                idempotency_key="duplicate-2",
+            )
+        assert {issue.code for issue in invalid.value.issues} == {"DUPLICATE_VALUE"}
+        assert invalid.value.issues[0].path == "data.orderNumber"
+
+
+def test_idempotent_retries_do_not_duplicate_writes(project_context: ProjectContext) -> None:
+    with _session() as session:
+        service = ObjectService(session)
+        first = service.create_object(
+            project_context.project_id,
+            "Order",
+            _order_data(),
+            project_context.principal,
+            idempotency_key="same-create",
+        )
+        retry = service.create_object(
+            project_context.project_id,
+            "Order",
+            _order_data(),
+            project_context.principal,
+            idempotency_key="same-create",
+        )
+        assert retry.id == first.id
+        assert retry.revision == first.revision
+
+        with pytest.raises(IdempotencyConflict):
+            service.create_object(
+                project_context.project_id,
+                "Order",
+                _order_data("O-2", "ORD-1002"),
+                project_context.principal,
+                idempotency_key="same-create",
+            )
+
+        first_update = service.update_object(
+            project_context.project_id,
+            "Order",
+            "O-1",
+            {"status": "submitted"},
+            1,
+            project_context.principal,
+            idempotency_key="same-update",
+        )
+        assert first_update.revision == 2
+
+    with _session() as session:
+        service = ObjectService(session)
+        service.update_object(
+            project_context.project_id,
+            "Order",
+            "O-1",
+            {"status": "fulfilled"},
+            2,
+            project_context.principal,
+            idempotency_key="later-update",
+        )
+        replay = service.update_object(
+            project_context.project_id,
+            "Order",
+            "O-1",
+            {"status": "submitted"},
+            1,
+            project_context.principal,
+            idempotency_key="same-update",
+        )
+        assert replay.revision == 2
+        assert replay.data["status"] == "submitted"
+
+    with _session() as session:
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(AuditEvent)
+                .where(
+                    AuditEvent.project_id == project_context.project_id,
+                    AuditEvent.event_type == "object.created",
+                )
+            )
+            == 1
+        )
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(AuditEvent)
+                .where(
+                    AuditEvent.project_id == project_context.project_id,
+                    AuditEvent.event_type == "object.updated",
+                )
+            )
+            == 2
+        )
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(OutboxEvent)
+                .where(OutboxEvent.project_id == project_context.project_id)
+            )
+            == 3
+        )
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(IdempotencyKey)
+                .where(IdempotencyKey.project_id == project_context.project_id)
+            )
+            == 3
+        )
+
+
+def test_risk_tier_and_human_session_rules(project_context: ProjectContext) -> None:
+    operator = Principal(
+        subject="operator",
+        actor_type=ActorType.USER,
+        roles=frozenset({Role.OPERATOR}),
+        tenant_id=project_context.tenant_id,
+    )
+    builder = Principal(
+        subject="builder",
+        actor_type=ActorType.USER,
+        roles=frozenset({Role.BUILDER}),
+        tenant_id=project_context.tenant_id,
+    )
+    api_key = Principal(
+        subject="api-key",
+        actor_type=ActorType.API_KEY,
+        roles=frozenset({Role.OPERATOR}),
+        tenant_id=project_context.tenant_id,
+    )
+
+    with _session() as session:
+        service = ObjectService(session)
+        with pytest.raises(AuthorizationError):
+            service.create_object(
+                project_context.project_id,
+                "Refund",
+                _refund_data(),
+                operator,
+                idempotency_key="operator-refund",
+            )
+        with pytest.raises(HumanSessionRequired):
+            service.create_object(
+                project_context.project_id,
+                "Order",
+                _order_data(),
+                api_key,
+                idempotency_key="api-key-order",
+            )
+
+        created = service.create_object(
+            project_context.project_id,
+            "Refund",
+            _refund_data(),
+            builder,
+            idempotency_key="builder-refund",
+        )
+        assert created.object_type == "Refund"
+        assert created.data["status"] == "pending"
+
+
+def test_list_search_and_cross_tenant_isolation(project_context: ProjectContext) -> None:
+    with _session() as session:
+        service = ObjectService(session)
+        for index in range(3):
+            service.create_object(
+                project_context.project_id,
+                "Order",
+                _order_data(f"O-{index}", f"ORD-{1000 + index}"),
+                project_context.principal,
+                idempotency_key=f"create-{index}",
+            )
+
+        page = service.list_objects(
+            project_context.project_id,
+            "Order",
+            project_context.principal,
+            limit=2,
+            offset=0,
+        )
+        assert page.total == 3
+        assert len(page.items) == 2
+
+        search = service.list_objects(
+            project_context.project_id,
+            "Order",
+            project_context.principal,
+            query="ORD-1001",
+        )
+        assert search.total == 1
+        assert search.items[0].primary_key == "O-1"
+
+    other_tenant = uuid.uuid4()
+    outsider = Principal(
+        subject="outsider",
+        actor_type=ActorType.USER,
+        roles=frozenset({Role.OWNER}),
+        tenant_id=other_tenant,
+    )
+    with _session() as session:
+        service = ObjectService(session)
+        from odp_db.ontology_service import ProjectNotFound
+
+        with pytest.raises(ProjectNotFound):
+            service.get_object(project_context.project_id, "Order", "O-0", outsider)
+
+
+def test_object_links_outgoing_and_incoming(project_context: ProjectContext) -> None:
+    with _session() as session:
+        service = ObjectService(session)
+        order = service.create_object(
+            project_context.project_id,
+            "Order",
+            _order_data(),
+            project_context.principal,
+            idempotency_key="link-order",
+        )
+        supplier = service.create_object(
+            project_context.project_id,
+            "Supplier",
+            _supplier_data(),
+            project_context.principal,
+            idempotency_key="link-supplier",
+        )
+
+    with _session() as session:
+        session.add(
+            ObjectLink(
+                tenant_id=project_context.tenant_id,
+                project_id=project_context.project_id,
+                link_type="OrderSupplier",
+                from_object_id=order.id,
+                to_object_id=supplier.id,
+            )
+        )
+        session.commit()
+
+    with _session() as session:
+        service = ObjectService(session)
+        outgoing = service.list_links(
+            project_context.project_id,
+            "Order",
+            "O-1",
+            "OrderSupplier",
+            project_context.principal,
+        )
+        assert outgoing.total == 1
+        assert outgoing.links[0].direction == "outgoing"
+        assert outgoing.links[0].object.primary_key == "S-1"
+
+        incoming = service.list_links(
+            project_context.project_id,
+            "Supplier",
+            "S-1",
+            "OrderSupplier",
+            project_context.principal,
+        )
+        assert incoming.total == 1
+        assert incoming.links[0].direction == "incoming"
+        assert incoming.links[0].object.primary_key == "O-1"

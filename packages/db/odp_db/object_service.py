@@ -1,0 +1,1233 @@
+"""Object instance service: manual entry, reads, links, idempotency, audit, outbox."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import re
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time
+from typing import Any, Literal
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from odp_core.auth import Principal, require_role
+from odp_core.enums import (
+    BUILDER_ROLES,
+    MANAGER_ROLES,
+    MEMBER_ROLES,
+    OPERATOR_ROLES,
+    ActorType,
+    OntologyVersionStatus,
+    ProjectStatus,
+)
+from odp_db.models import (
+    AuditEvent,
+    IdempotencyKey,
+    LinkTypeIndex,
+    ObjectLink,
+    ObjectRecord,
+    ObjectTypeIndex,
+    OntologyVersion,
+    OutboxEvent,
+    Project,
+)
+from odp_db.ontology_service import (
+    ObjectTypeNotFound,
+    OntologyNotPublished,
+    OntologyServiceError,
+    ProjectNotFound,
+)
+
+_NUMERIC_PATTERN = re.compile(r"-?\d+(?:\.\d+)?")
+_JSON_SCALARS = (str, int, float, bool)
+
+
+class ObjectServiceError(OntologyServiceError):
+    """Base error raised by the object data service."""
+
+    code = "OBJECT_ERROR"
+    status_code = 400
+
+
+class ObjectNotFound(ObjectServiceError):
+    code = "OBJECT_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, object_type: str, primary_key: str) -> None:
+        super().__init__(
+            "object not found",
+            details=[{"objectType": object_type, "primaryKey": primary_key}],
+        )
+
+
+class ObjectAlreadyExists(ObjectServiceError):
+    code = "OBJECT_ALREADY_EXISTS"
+    status_code = 409
+
+    def __init__(self, object_type: str, primary_key: str) -> None:
+        super().__init__(
+            "an active object with this primary key already exists",
+            details=[{"objectType": object_type, "primaryKey": primary_key}],
+        )
+
+
+class ObjectRevisionConflict(ObjectServiceError):
+    code = "VERSION_CONFLICT"
+    status_code = 409
+
+    def __init__(self, expected_revision: int | None, actual_revision: int) -> None:
+        super().__init__(
+            "object revision conflict",
+            details=[
+                {
+                    "expectedRevision": expected_revision,
+                    "actualRevision": actual_revision,
+                }
+            ],
+        )
+
+
+class ObjectValidationFailed(ObjectServiceError):
+    code = "OBJECT_VALIDATION_FAILED"
+    status_code = 422
+
+    def __init__(self, issues: list[ObjectValidationIssue]) -> None:
+        super().__init__(
+            "object data failed validation",
+            details=[issue.to_dict() for issue in issues],
+        )
+        self.issues = issues
+
+
+class IdempotencyConflict(ObjectServiceError):
+    code = "ACTION_ALREADY_EXECUTED"
+    status_code = 409
+
+    def __init__(self, idempotency_key: str, action_type: str) -> None:
+        super().__init__(
+            "idempotency key was already used for a different request",
+            details=[{"idempotencyKey": idempotency_key, "actionType": action_type}],
+        )
+
+
+class HumanSessionRequired(ObjectServiceError):
+    code = "HUMAN_SESSION_REQUIRED"
+    status_code = 403
+
+    def __init__(self) -> None:
+        super().__init__("manual object entry requires a human session")
+
+
+class LinkTypeNotFound(ObjectServiceError):
+    code = "LINK_TYPE_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, link_type: str) -> None:
+        super().__init__("link type not found", details=[{"apiName": link_type}])
+
+
+class ObjectProjectArchived(ObjectServiceError):
+    code = "PROJECT_ARCHIVED"
+    status_code = 409
+
+    def __init__(self, project_id: uuid.UUID) -> None:
+        super().__init__(
+            "archived projects cannot change object data",
+            details=[{"projectId": str(project_id)}],
+        )
+
+
+class InvalidObjectQuery(ObjectServiceError):
+    code = "INVALID_FILTER"
+    status_code = 400
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectValidationIssue:
+    path: str
+    code: str
+    message: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {"path": self.path, "code": self.code, "message": self.message}
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectView:
+    id: uuid.UUID
+    object_type: str
+    primary_key: str
+    title: str
+    data: dict[str, Any]
+    revision: int
+    deleted_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def from_record(cls, record: ObjectRecord) -> ObjectView:
+        return cls(
+            id=record.id,
+            object_type=record.object_type,
+            primary_key=record.primary_key,
+            title=record.title,
+            data=copy.deepcopy(record.data),
+            revision=record.revision,
+            deleted_at=_to_utc(record.deleted_at),
+            created_at=_to_utc_required(record.created_at),
+            updated_at=_to_utc_required(record.updated_at),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": str(self.id),
+            "objectType": self.object_type,
+            "primaryKey": self.primary_key,
+            "title": self.title,
+            "data": copy.deepcopy(self.data),
+            "revision": self.revision,
+            "deletedAt": _isoformat(self.deleted_at),
+            "createdAt": _isoformat(self.created_at),
+            "updatedAt": _isoformat(self.updated_at),
+        }
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> ObjectView:
+        return cls(
+            id=uuid.UUID(str(payload["id"])),
+            object_type=str(payload["objectType"]),
+            primary_key=str(payload["primaryKey"]),
+            title=str(payload["title"]),
+            data=copy.deepcopy(payload["data"]),
+            revision=int(payload["revision"]),
+            deleted_at=_to_utc(_parse_datetime(payload.get("deletedAt"))),
+            created_at=_parse_required_datetime(payload["createdAt"]),
+            updated_at=_parse_required_datetime(payload["updatedAt"]),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectSummary:
+    id: uuid.UUID
+    object_type: str
+    primary_key: str
+    title: str
+    revision: int
+
+    @classmethod
+    def from_record(cls, record: ObjectRecord) -> ObjectSummary:
+        return cls(
+            id=record.id,
+            object_type=record.object_type,
+            primary_key=record.primary_key,
+            title=record.title,
+            revision=record.revision,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectLinkView:
+    link_id: uuid.UUID
+    link_type: str
+    direction: Literal["outgoing", "incoming"]
+    object: ObjectSummary
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectPage:
+    items: tuple[ObjectView, ...]
+    total: int
+    limit: int
+    offset: int
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectLinkPage:
+    links: tuple[ObjectLinkView, ...]
+    total: int
+    limit: int
+    offset: int
+
+
+def _to_utc_required(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def _to_utc(value: datetime | None) -> datetime | None:
+    return _to_utc_required(value) if value is not None else None
+
+
+def _isoformat(value: datetime | None) -> str | None:
+    normalized = _to_utc(value)
+    return normalized.isoformat() if normalized is not None else None
+
+
+def _parse_datetime(value: str | None) -> datetime | None:
+    if value is None:
+        return None
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _parse_required_datetime(value: str) -> datetime:
+    parsed = _parse_datetime(value)
+    assert parsed is not None
+    return _to_utc_required(parsed)
+
+
+def _request_hash(
+    method: str,
+    object_type: str,
+    primary_key: str | None,
+    data: dict[str, Any] | None,
+) -> str:
+    canonical = json.dumps(
+        {
+            "method": method,
+            "objectType": object_type,
+            "primaryKey": primary_key,
+            "data": data,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        default=str,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _like_pattern(query: str) -> str:
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _property_map(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    properties = config.get("properties")
+    if not isinstance(properties, list):
+        return {}
+    return {
+        item["apiName"]: item
+        for item in properties
+        if isinstance(item, dict) and isinstance(item.get("apiName"), str)
+    }
+
+
+def _form_visible(property_config: dict[str, Any]) -> bool:
+    projections = property_config.get("projections")
+    if not isinstance(projections, dict):
+        return True
+    return projections.get("form", True) is not False
+
+
+def _title_for(config: dict[str, Any], data: dict[str, Any], primary_key: str) -> str:
+    title_key = config.get("titleKey") or config.get("primaryKey")
+    value = data.get(title_key) if isinstance(title_key, str) else None
+    if value is None or value == "":
+        value = primary_key
+    if isinstance(value, (dict, list)):
+        text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    else:
+        text = str(value)
+    return text[:512]
+
+
+def _issue(path: str, code: str, message: str) -> ObjectValidationIssue:
+    return ObjectValidationIssue(path=path, code=code, message=message)
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _valid_date(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _valid_timestamp(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
+
+
+def _valid_time(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        time.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _validate_object_ref(value: Any, path: str, issues: list[ObjectValidationIssue]) -> None:
+    if isinstance(value, (str, int)) and not isinstance(value, bool):
+        return
+    if isinstance(value, dict) and isinstance(value.get("primaryKey"), (str, int)):
+        return
+    issues.append(_issue(path, "INVALID_TYPE", "expected an object reference"))
+
+
+def _validate_value(
+    data_type: dict[str, Any],
+    value: Any,
+    shared_types: dict[str, dict[str, Any]],
+    path: str,
+    issues: list[ObjectValidationIssue],
+    *,
+    depth: int = 0,
+) -> None:
+    if value is None:
+        return
+    if depth > 20:
+        issues.append(_issue(path, "INVALID_TYPE", "nested data type is too deep"))
+        return
+
+    type_name = data_type.get("type")
+    if not isinstance(type_name, str):
+        issues.append(_issue(path, "UNKNOWN_DATA_TYPE", "property has no data type"))
+        return
+
+    if type_name == "string":
+        if not isinstance(value, str):
+            issues.append(_issue(path, "INVALID_TYPE", "expected a string"))
+    elif type_name in {"integer", "long"}:
+        if not isinstance(value, int) or isinstance(value, bool):
+            issues.append(_issue(path, "INVALID_TYPE", "expected an integer"))
+    elif type_name in {"double", "decimal"}:
+        if not (
+            _is_number(value) or (isinstance(value, str) and _NUMERIC_PATTERN.fullmatch(value))
+        ):
+            issues.append(_issue(path, "INVALID_TYPE", "expected a number"))
+    elif type_name == "boolean":
+        if not isinstance(value, bool):
+            issues.append(_issue(path, "INVALID_TYPE", "expected a boolean"))
+    elif type_name == "date":
+        if not _valid_date(value):
+            issues.append(_issue(path, "INVALID_TYPE", "expected an ISO date (YYYY-MM-DD)"))
+    elif type_name == "timestamp":
+        if not _valid_timestamp(value):
+            issues.append(_issue(path, "INVALID_TYPE", "expected an ISO timestamp"))
+    elif type_name == "time":
+        if not _valid_time(value):
+            issues.append(_issue(path, "INVALID_TYPE", "expected an ISO time"))
+    elif type_name == "duration":
+        if not isinstance(value, str):
+            issues.append(_issue(path, "INVALID_TYPE", "expected a duration string"))
+    elif type_name == "json":
+        if not isinstance(value, _JSON_SCALARS + (dict, list)) and value is not None:
+            issues.append(_issue(path, "INVALID_TYPE", "expected a JSON value"))
+    elif type_name in {"geopoint", "attachment"}:
+        if not isinstance(value, (str, dict)):
+            issues.append(_issue(path, "INVALID_TYPE", f"expected a {type_name}"))
+    elif type_name == "enum":
+        values = data_type.get("values")
+        allowed = values if isinstance(values, list) else []
+        if value not in allowed:
+            issues.append(
+                _issue(
+                    path, "INVALID_ENUM", f"value must be one of: {', '.join(map(str, allowed))}"
+                )
+            )
+    elif type_name == "objectRef":
+        _validate_object_ref(value, path, issues)
+    elif type_name == "objectSet":
+        if not isinstance(value, list):
+            issues.append(_issue(path, "INVALID_TYPE", "expected a list of object references"))
+        else:
+            for index, item in enumerate(value):
+                _validate_object_ref(item, f"{path}[{index}]", issues)
+    elif type_name == "shared":
+        shared_name = data_type.get("sharedPropertyType")
+        shared = shared_types.get(shared_name) if isinstance(shared_name, str) else None
+        if shared is None:
+            issues.append(
+                _issue(
+                    path, "UNKNOWN_SHARED_TYPE", f"shared property type not found: {shared_name}"
+                )
+            )
+            return
+        shared_type = shared.get("dataType")
+        if isinstance(shared_type, dict):
+            _validate_value(shared_type, value, shared_types, path, issues, depth=depth + 1)
+    elif type_name == "array":
+        item_type = data_type.get("itemType")
+        if not isinstance(value, list):
+            issues.append(_issue(path, "INVALID_TYPE", "expected a list"))
+        elif isinstance(item_type, dict):
+            for index, item in enumerate(value):
+                _validate_value(
+                    item_type,
+                    item,
+                    shared_types,
+                    f"{path}[{index}]",
+                    issues,
+                    depth=depth + 1,
+                )
+    elif type_name == "struct":
+        fields = data_type.get("fields")
+        if not isinstance(value, dict):
+            issues.append(_issue(path, "INVALID_TYPE", "expected an object"))
+            return
+        fields = fields if isinstance(fields, dict) else {}
+        for key in value:
+            if key not in fields:
+                issues.append(_issue(f"{path}.{key}", "UNKNOWN_PROPERTY", f"unknown field: {key}"))
+        for key, field_type in fields.items():
+            if key not in value:
+                continue
+            if isinstance(field_type, dict):
+                _validate_value(
+                    field_type,
+                    value[key],
+                    shared_types,
+                    f"{path}.{key}",
+                    issues,
+                    depth=depth + 1,
+                )
+    else:
+        issues.append(_issue(path, "UNKNOWN_DATA_TYPE", f"unsupported data type: {type_name}"))
+
+
+def build_object_data(
+    config: dict[str, Any],
+    shared_types: dict[str, dict[str, Any]],
+    supplied: dict[str, Any],
+    *,
+    existing: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], list[ObjectValidationIssue]]:
+    """Merge defaults and validate object data.
+
+    ``existing`` is provided for a partial update: supplied fields are merged
+    over the current data and the merged document is validated as a whole.
+    """
+
+    properties = _property_map(config)
+    primary_key = config.get("primaryKey")
+    issues: list[ObjectValidationIssue] = []
+
+    if existing is None:
+        data: dict[str, Any] = {}
+        for name, value in supplied.items():
+            property_config = properties.get(name)
+            if property_config is None:
+                issues.append(
+                    _issue(f"data.{name}", "UNKNOWN_PROPERTY", f"unknown property: {name}")
+                )
+                continue
+            if not _form_visible(property_config):
+                issues.append(
+                    _issue(
+                        f"data.{name}",
+                        "FORM_READ_ONLY",
+                        f"property is not writable from manual entry: {name}",
+                    )
+                )
+                continue
+            data[name] = copy.deepcopy(value)
+
+        for name, property_config in properties.items():
+            if name not in data and "default" in property_config:
+                data[name] = copy.deepcopy(property_config["default"])
+    else:
+        data = copy.deepcopy(existing)
+        for name, value in supplied.items():
+            property_config = properties.get(name)
+            if property_config is None:
+                issues.append(
+                    _issue(f"data.{name}", "UNKNOWN_PROPERTY", f"unknown property: {name}")
+                )
+                continue
+            if not _form_visible(property_config):
+                issues.append(
+                    _issue(
+                        f"data.{name}",
+                        "FORM_READ_ONLY",
+                        f"property is not writable from manual entry: {name}",
+                    )
+                )
+                continue
+            if isinstance(primary_key, str) and name == primary_key:
+                issues.append(
+                    _issue(
+                        f"data.{name}",
+                        "PRIMARY_KEY_IMMUTABLE",
+                        "primary key cannot be changed",
+                    )
+                )
+                continue
+            data[name] = copy.deepcopy(value)
+
+    for name, property_config in properties.items():
+        if not property_config.get("required"):
+            continue
+        if name not in data or data[name] is None:
+            issues.append(_issue(f"data.{name}", "REQUIRED", f"property is required: {name}"))
+
+    if isinstance(primary_key, str):
+        if primary_key not in data or data[primary_key] in (None, ""):
+            issues.append(
+                _issue(f"data.{primary_key}", "REQUIRED", f"primary key is required: {primary_key}")
+            )
+        elif not isinstance(data[primary_key], (str, int)) or isinstance(data[primary_key], bool):
+            issues.append(
+                _issue(
+                    f"data.{primary_key}",
+                    "INVALID_TYPE",
+                    "primary key must be a string or integer",
+                )
+            )
+        elif len(str(data[primary_key])) > 255:
+            issues.append(
+                _issue(f"data.{primary_key}", "VALUE_TOO_LONG", "primary key exceeds 255 chars")
+            )
+
+    for name, value in data.items():
+        property_config = properties.get(name)
+        if property_config is None:
+            continue
+        data_type = property_config.get("dataType")
+        if isinstance(data_type, dict):
+            _validate_value(data_type, value, shared_types, f"data.{name}", issues)
+
+    return data, issues
+
+
+class ObjectService:
+    """Project-scoped object instance operations.
+
+    Writes lock the project row, then re-check idempotency and object revision
+    before mutating. A successful write commits the object, audit event,
+    outbox event, and idempotency record in one transaction.
+    """
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    # ------------------------------------------------------------------
+    # Reads
+    # ------------------------------------------------------------------
+
+    def list_objects(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        principal: Principal,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        query: str | None = None,
+    ) -> ObjectPage:
+        self._validate_page(limit, offset)
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+        version = self._require_published(project)
+        self._object_type_index(version, object_type)
+
+        filters = [
+            ObjectRecord.project_id == project.id,
+            ObjectRecord.object_type == object_type,
+            ObjectRecord.deleted_at.is_(None),
+        ]
+        if query:
+            pattern = _like_pattern(query.strip())
+            filters.append(
+                or_(
+                    ObjectRecord.title.ilike(pattern, escape="\\"),
+                    ObjectRecord.primary_key.ilike(pattern, escape="\\"),
+                )
+            )
+
+        total = self.session.scalar(select(func.count()).select_from(ObjectRecord).where(*filters))
+        rows = self.session.scalars(
+            select(ObjectRecord)
+            .where(*filters)
+            .order_by(ObjectRecord.updated_at.desc(), ObjectRecord.primary_key.asc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return ObjectPage(
+            items=tuple(ObjectView.from_record(row) for row in rows),
+            total=int(total or 0),
+            limit=limit,
+            offset=offset,
+        )
+
+    def get_object(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        primary_key: str,
+        principal: Principal,
+    ) -> ObjectView:
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+        version = self._require_published(project)
+        self._object_type_index(version, object_type)
+        record = self._active_record(project.id, object_type, primary_key)
+        return ObjectView.from_record(record)
+
+    def list_links(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        primary_key: str,
+        link_type: str,
+        principal: Principal,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> ObjectLinkPage:
+        self._validate_page(limit, offset)
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+        version = self._require_published(project)
+        self._object_type_index(version, object_type)
+        link_index = self._link_type_index(version, link_type)
+        record = self._active_record(project.id, object_type, primary_key)
+
+        outgoing = link_index.from_type == object_type
+        incoming = link_index.to_type == object_type
+        items: list[ObjectLinkView] = []
+
+        if outgoing:
+            items.extend(
+                self._link_rows(
+                    project.id,
+                    link_type,
+                    ObjectLink.from_object_id == record.id,
+                    ObjectLink.to_object_id,
+                    "outgoing",
+                )
+            )
+        if incoming:
+            items.extend(
+                self._link_rows(
+                    project.id,
+                    link_type,
+                    ObjectLink.to_object_id == record.id,
+                    ObjectLink.from_object_id,
+                    "incoming",
+                )
+            )
+
+        items.sort(key=lambda item: (item.object.title.lower(), str(item.link_id)))
+        total = len(items)
+        return ObjectLinkPage(
+            links=tuple(items[offset : offset + limit]),
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+    # ------------------------------------------------------------------
+    # Writes
+    # ------------------------------------------------------------------
+
+    def create_object(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        data: dict[str, Any],
+        principal: Principal,
+        *,
+        idempotency_key: str,
+    ) -> ObjectView:
+        action_type = f"system:create:{object_type}"
+        request_hash = _request_hash("POST", object_type, None, data)
+
+        self._require_human(principal)
+        require_role(principal, OPERATOR_ROLES)
+        project = self._project(project_id, principal)
+        version = self._require_published(project)
+        type_index = self._object_type_index(version, object_type)
+        self._require_risk_role(principal, type_index.config_json)
+
+        cached = self._idempotent_result(project, action_type, idempotency_key, request_hash)
+        if cached is not None:
+            return cached
+
+        with self._write():
+            project = self._active_project(project_id, principal, lock=True)
+            cached = self._idempotent_result(project, action_type, idempotency_key, request_hash)
+            if cached is not None:
+                return cached
+
+            version = self._require_published(project)
+            type_index = self._object_type_index(version, object_type)
+            self._require_risk_role(principal, type_index.config_json)
+            shared_types = self._shared_types(version)
+            validated, issues = build_object_data(type_index.config_json, shared_types, data)
+            if issues:
+                raise ObjectValidationFailed(issues)
+
+            primary_key = str(validated[type_index.primary_key])
+            self._check_unique(type_index, project.id, validated, primary_key)
+            now = datetime.now(UTC)
+            record = ObjectRecord(
+                tenant_id=project.tenant_id,
+                project_id=project.id,
+                object_type=object_type,
+                primary_key=primary_key,
+                title=_title_for(type_index.config_json, validated, primary_key),
+                data=validated,
+                revision=1,
+                created_at=now,
+                updated_at=now,
+            )
+            self.session.add(record)
+            try:
+                self.session.flush()
+            except IntegrityError as exc:
+                raise ObjectAlreadyExists(object_type, primary_key) from exc
+
+            view = ObjectView.from_record(record)
+            self._audit(
+                project,
+                principal,
+                event_type="object.created",
+                view=view,
+                before=None,
+                idempotency_key=idempotency_key,
+            )
+            self._outbox(project, "object.created", view, action_type, idempotency_key)
+            self._remember(project, action_type, idempotency_key, request_hash, view)
+            return view
+
+    def update_object(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        primary_key: str,
+        data: dict[str, Any],
+        expected_revision: int,
+        principal: Principal,
+        *,
+        idempotency_key: str,
+    ) -> ObjectView:
+        action_type = f"system:update:{object_type}"
+        request_hash = _request_hash("PATCH", object_type, primary_key, data)
+
+        self._require_human(principal)
+        require_role(principal, OPERATOR_ROLES)
+        project = self._project(project_id, principal)
+        version = self._require_published(project)
+        type_index = self._object_type_index(version, object_type)
+        self._require_risk_role(principal, type_index.config_json)
+
+        cached = self._idempotent_result(project, action_type, idempotency_key, request_hash)
+        if cached is not None:
+            return cached
+
+        with self._write():
+            project = self._active_project(project_id, principal, lock=True)
+            cached = self._idempotent_result(project, action_type, idempotency_key, request_hash)
+            if cached is not None:
+                return cached
+
+            version = self._require_published(project)
+            type_index = self._object_type_index(version, object_type)
+            self._require_risk_role(principal, type_index.config_json)
+            shared_types = self._shared_types(version)
+            record = self._active_record(project.id, object_type, primary_key)
+            if expected_revision != record.revision:
+                raise ObjectRevisionConflict(expected_revision, record.revision)
+
+            before = ObjectView.from_record(record)
+            validated, issues = build_object_data(
+                type_index.config_json,
+                shared_types,
+                data,
+                existing=record.data,
+            )
+            if issues:
+                raise ObjectValidationFailed(issues)
+
+            validated_key = str(validated[type_index.primary_key])
+            self._check_unique(
+                type_index,
+                project.id,
+                validated,
+                validated_key,
+                exclude_id=record.id,
+            )
+            now = datetime.now(UTC)
+            record.data = validated
+            record.title = _title_for(type_index.config_json, validated, validated_key)
+            record.revision += 1
+            record.updated_at = now
+            self.session.flush()
+
+            view = ObjectView.from_record(record)
+            self._audit(
+                project,
+                principal,
+                event_type="object.updated",
+                view=view,
+                before=before,
+                idempotency_key=idempotency_key,
+            )
+            self._outbox(project, "object.updated", view, action_type, idempotency_key)
+            self._remember(project, action_type, idempotency_key, request_hash, view)
+            return view
+
+    def archive_object(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        primary_key: str,
+        expected_revision: int,
+        principal: Principal,
+        *,
+        idempotency_key: str,
+    ) -> ObjectView:
+        action_type = f"system:archive:{object_type}"
+        request_hash = _request_hash("DELETE", object_type, primary_key, None)
+
+        self._require_human(principal)
+        require_role(principal, MANAGER_ROLES)
+        project = self._project(project_id, principal)
+        self._require_published(project)
+
+        cached = self._idempotent_result(project, action_type, idempotency_key, request_hash)
+        if cached is not None:
+            return cached
+
+        with self._write():
+            project = self._active_project(project_id, principal, lock=True)
+            cached = self._idempotent_result(project, action_type, idempotency_key, request_hash)
+            if cached is not None:
+                return cached
+
+            record = self._active_record(project.id, object_type, primary_key)
+            if expected_revision != record.revision:
+                raise ObjectRevisionConflict(expected_revision, record.revision)
+
+            before = ObjectView.from_record(record)
+            now = datetime.now(UTC)
+            record.deleted_at = now
+            record.revision += 1
+            record.updated_at = now
+            self.session.flush()
+
+            view = ObjectView.from_record(record)
+            self._audit(
+                project,
+                principal,
+                event_type="object.archived",
+                view=view,
+                before=before,
+                idempotency_key=idempotency_key,
+            )
+            self._outbox(project, "object.archived", view, action_type, idempotency_key)
+            self._remember(project, action_type, idempotency_key, request_hash, view)
+            return view
+
+    # ------------------------------------------------------------------
+    # Internals
+    # ------------------------------------------------------------------
+
+    @contextmanager
+    def _write(self) -> Iterator[None]:
+        try:
+            yield
+            self.session.commit()
+        except Exception:
+            self.session.rollback()
+            raise
+
+    @staticmethod
+    def _validate_page(limit: int, offset: int) -> None:
+        if limit < 1 or limit > 200:
+            raise InvalidObjectQuery("limit must be between 1 and 200")
+        if offset < 0:
+            raise InvalidObjectQuery("offset must be zero or greater")
+
+    def _project(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        lock: bool = False,
+    ) -> Project:
+        statement = select(Project).where(Project.id == project_id)
+        if principal.tenant_id is not None:
+            statement = statement.where(Project.tenant_id == principal.tenant_id)
+        if lock:
+            statement = statement.with_for_update()
+        project = self.session.scalar(statement)
+        if project is None:
+            raise ProjectNotFound(project_id)
+        return project
+
+    def _active_project(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        lock: bool,
+    ) -> Project:
+        project = self._project(project_id, principal, lock=lock)
+        if project.status != ProjectStatus.ACTIVE.value:
+            raise ObjectProjectArchived(project_id)
+        return project
+
+    def _require_published(self, project: Project) -> OntologyVersion:
+        version = self.session.scalar(
+            select(OntologyVersion)
+            .where(
+                OntologyVersion.project_id == project.id,
+                OntologyVersion.status == OntologyVersionStatus.PUBLISHED.value,
+            )
+            .order_by(OntologyVersion.version.desc())
+            .limit(1)
+        )
+        if version is None:
+            raise OntologyNotPublished(project.id)
+        return version
+
+    def _object_type_index(self, version: OntologyVersion, object_type: str) -> ObjectTypeIndex:
+        index = self.session.scalar(
+            select(ObjectTypeIndex).where(
+                ObjectTypeIndex.version_id == version.id,
+                ObjectTypeIndex.api_name == object_type,
+            )
+        )
+        if index is None:
+            raise ObjectTypeNotFound(object_type)
+        return index
+
+    def _link_type_index(self, version: OntologyVersion, link_type: str) -> LinkTypeIndex:
+        index = self.session.scalar(
+            select(LinkTypeIndex).where(
+                LinkTypeIndex.version_id == version.id,
+                LinkTypeIndex.api_name == link_type,
+            )
+        )
+        if index is None:
+            raise LinkTypeNotFound(link_type)
+        return index
+
+    @staticmethod
+    def _shared_types(version: OntologyVersion) -> dict[str, dict[str, Any]]:
+        spec = version.schema_json.get("spec")
+        spec = spec if isinstance(spec, dict) else {}
+        items = spec.get("sharedPropertyTypes")
+        if not isinstance(items, list):
+            return {}
+        return {
+            item["apiName"]: item
+            for item in items
+            if isinstance(item, dict) and isinstance(item.get("apiName"), str)
+        }
+
+    def _active_record(
+        self, project_id: uuid.UUID, object_type: str, primary_key: str
+    ) -> ObjectRecord:
+        record = self.session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == project_id,
+                ObjectRecord.object_type == object_type,
+                ObjectRecord.primary_key == primary_key,
+                ObjectRecord.deleted_at.is_(None),
+            )
+        )
+        if record is None:
+            raise ObjectNotFound(object_type, primary_key)
+        return record
+
+    def _link_rows(
+        self,
+        project_id: uuid.UUID,
+        link_type: str,
+        anchor_filter: Any,
+        related_column: Any,
+        direction: Literal["outgoing", "incoming"],
+    ) -> list[ObjectLinkView]:
+        rows = self.session.execute(
+            select(ObjectLink, ObjectRecord)
+            .join(ObjectRecord, related_column == ObjectRecord.id)
+            .where(
+                ObjectLink.project_id == project_id,
+                ObjectLink.link_type == link_type,
+                anchor_filter,
+                ObjectRecord.deleted_at.is_(None),
+            )
+            .order_by(ObjectRecord.title.asc(), ObjectLink.id.asc())
+        )
+        return [
+            ObjectLinkView(
+                link_id=link.id,
+                link_type=link.link_type,
+                direction=direction,
+                object=ObjectSummary.from_record(record),
+            )
+            for link, record in rows
+        ]
+
+    def _check_unique(
+        self,
+        type_index: ObjectTypeIndex,
+        project_id: uuid.UUID,
+        data: dict[str, Any],
+        primary_key: str,
+        *,
+        exclude_id: uuid.UUID | None = None,
+    ) -> None:
+        base = select(ObjectRecord.id).where(
+            ObjectRecord.project_id == project_id,
+            ObjectRecord.object_type == type_index.api_name,
+            ObjectRecord.deleted_at.is_(None),
+        )
+        if exclude_id is not None:
+            base = base.where(ObjectRecord.id != exclude_id)
+
+        active_key = self.session.scalar(base.where(ObjectRecord.primary_key == primary_key))
+        if active_key is not None:
+            raise ObjectAlreadyExists(type_index.api_name, primary_key)
+
+        issues: list[ObjectValidationIssue] = []
+        for name, property_config in _property_map(type_index.config_json).items():
+            if not property_config.get("unique"):
+                continue
+            value = data.get(name)
+            if value is None:
+                continue
+            duplicate = self.session.scalar(
+                base.where(ObjectRecord.data[name].astext == str(value)).limit(1)
+            )
+            if duplicate is not None:
+                issues.append(
+                    _issue(
+                        f"data.{name}",
+                        "DUPLICATE_VALUE",
+                        f"value already exists for unique property: {name}",
+                    )
+                )
+        if issues:
+            raise ObjectValidationFailed(issues)
+
+    @staticmethod
+    def _require_human(principal: Principal) -> None:
+        if principal.actor_type not in {
+            ActorType.USER,
+            ActorType.DEVELOPMENT,
+            ActorType.FDE_SUPPORT,
+        }:
+            raise HumanSessionRequired()
+
+    @staticmethod
+    def _require_risk_role(principal: Principal, config: dict[str, Any]) -> None:
+        governance = config.get("governance")
+        governance = governance if isinstance(governance, dict) else {}
+        risk_tier = governance.get("riskTier")
+        if risk_tier in {"high", "critical"}:
+            require_role(principal, BUILDER_ROLES)
+
+    def _idempotent_result(
+        self,
+        project: Project,
+        action_type: str,
+        idempotency_key: str,
+        request_hash: str,
+    ) -> ObjectView | None:
+        record = self.session.scalar(
+            select(IdempotencyKey).where(
+                IdempotencyKey.tenant_id == project.tenant_id,
+                IdempotencyKey.project_id == project.id,
+                IdempotencyKey.action_type == action_type,
+                IdempotencyKey.idempotency_key == idempotency_key,
+            )
+        )
+        if record is None:
+            return None
+        if record.request_hash != request_hash:
+            raise IdempotencyConflict(idempotency_key, action_type)
+        return ObjectView.from_dict(record.response_json)
+
+    def _remember(
+        self,
+        project: Project,
+        action_type: str,
+        idempotency_key: str,
+        request_hash: str,
+        view: ObjectView,
+    ) -> None:
+        self.session.add(
+            IdempotencyKey(
+                tenant_id=project.tenant_id,
+                project_id=project.id,
+                action_type=action_type,
+                idempotency_key=idempotency_key,
+                request_hash=request_hash,
+                response_json=view.to_dict(),
+                resource_id=str(view.id),
+            )
+        )
+
+    def _audit(
+        self,
+        project: Project,
+        principal: Principal,
+        *,
+        event_type: str,
+        view: ObjectView,
+        before: ObjectView | None,
+        idempotency_key: str,
+    ) -> None:
+        self.session.add(
+            AuditEvent(
+                tenant_id=project.tenant_id,
+                project_id=project.id,
+                actor_type=principal.actor_type.value,
+                actor_id=principal.actor_id,
+                event_type=event_type,
+                resource_type="object",
+                resource_id=str(view.id),
+                before=before.to_dict() if before is not None else None,
+                after=view.to_dict(),
+                event_metadata={
+                    "objectType": view.object_type,
+                    "primaryKey": view.primary_key,
+                    "idempotencyKey": idempotency_key,
+                },
+            )
+        )
+
+    def _outbox(
+        self,
+        project: Project,
+        topic: str,
+        view: ObjectView,
+        action_type: str,
+        idempotency_key: str,
+    ) -> None:
+        outbox_key = f"{action_type}:{idempotency_key}"
+        if len(outbox_key) > 255:
+            outbox_key = hashlib.sha256(outbox_key.encode("utf-8")).hexdigest()
+        self.session.add(
+            OutboxEvent(
+                tenant_id=project.tenant_id,
+                project_id=project.id,
+                topic=topic,
+                payload={"action": action_type, "object": view.to_dict()},
+                idempotency_key=outbox_key,
+            )
+        )

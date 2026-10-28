@@ -1,0 +1,221 @@
+"""Object instance read, manual entry, archive, and relationship endpoints."""
+
+from __future__ import annotations
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Query, Response, status
+
+from odp_api.dependencies import (
+    IdempotencyKeyDep,
+    ObjectServiceDep,
+    PrincipalDep,
+    RequiredRevision,
+)
+from odp_api.errors import ERROR_RESPONSES
+from odp_api.schemas import (
+    ObjectCreateRequest,
+    ObjectLinkListResponse,
+    ObjectLinkResponse,
+    ObjectListResponse,
+    ObjectResponse,
+    ObjectSummaryResponse,
+    ObjectUpdateRequest,
+)
+from odp_db.object_service import ObjectLinkView, ObjectView
+
+router = APIRouter(
+    prefix="/api/v1",
+    tags=["objects"],
+    responses=ERROR_RESPONSES,
+)
+
+
+@router.get(
+    "/projects/{project_id}/objects/{object_type}",
+    response_model=ObjectListResponse,
+)
+def list_objects_endpoint(
+    project_id: UUID,
+    object_type: str,
+    principal: PrincipalDep,
+    service: ObjectServiceDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    query: Annotated[str | None, Query(alias="q", max_length=200)] = None,
+) -> ObjectListResponse:
+    page = service.list_objects(
+        project_id,
+        object_type,
+        principal,
+        limit=limit,
+        offset=offset,
+        query=query,
+    )
+    return ObjectListResponse(
+        items=[_object_response(item) for item in page.items],
+        total=page.total,
+        limit=page.limit,
+        offset=page.offset,
+    )
+
+
+@router.post(
+    "/projects/{project_id}/objects/{object_type}",
+    response_model=ObjectResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_object_endpoint(
+    project_id: UUID,
+    object_type: str,
+    body: ObjectCreateRequest,
+    idempotency_key: IdempotencyKeyDep,
+    principal: PrincipalDep,
+    service: ObjectServiceDep,
+    response: Response,
+) -> ObjectResponse:
+    view = service.create_object(
+        project_id,
+        object_type,
+        body.data,
+        principal,
+        idempotency_key=idempotency_key,
+    )
+    _set_revision_etag(response, view.revision)
+    return _object_response(view)
+
+
+@router.get(
+    "/projects/{project_id}/objects/{object_type}/{primary_key}",
+    response_model=ObjectResponse,
+)
+def get_object_endpoint(
+    project_id: UUID,
+    object_type: str,
+    primary_key: str,
+    principal: PrincipalDep,
+    service: ObjectServiceDep,
+    response: Response,
+) -> ObjectResponse:
+    view = service.get_object(project_id, object_type, primary_key, principal)
+    _set_revision_etag(response, view.revision)
+    return _object_response(view)
+
+
+@router.patch(
+    "/projects/{project_id}/objects/{object_type}/{primary_key}",
+    response_model=ObjectResponse,
+)
+def update_object_endpoint(
+    project_id: UUID,
+    object_type: str,
+    primary_key: str,
+    body: ObjectUpdateRequest,
+    revision: RequiredRevision,
+    idempotency_key: IdempotencyKeyDep,
+    principal: PrincipalDep,
+    service: ObjectServiceDep,
+    response: Response,
+) -> ObjectResponse:
+    view = service.update_object(
+        project_id,
+        object_type,
+        primary_key,
+        body.data,
+        revision,
+        principal,
+        idempotency_key=idempotency_key,
+    )
+    _set_revision_etag(response, view.revision)
+    return _object_response(view)
+
+
+@router.delete(
+    "/projects/{project_id}/objects/{object_type}/{primary_key}",
+    response_model=ObjectResponse,
+)
+def archive_object_endpoint(
+    project_id: UUID,
+    object_type: str,
+    primary_key: str,
+    revision: RequiredRevision,
+    idempotency_key: IdempotencyKeyDep,
+    principal: PrincipalDep,
+    service: ObjectServiceDep,
+    response: Response,
+) -> ObjectResponse:
+    view = service.archive_object(
+        project_id,
+        object_type,
+        primary_key,
+        revision,
+        principal,
+        idempotency_key=idempotency_key,
+    )
+    _set_revision_etag(response, view.revision)
+    return _object_response(view)
+
+
+@router.get(
+    "/projects/{project_id}/objects/{object_type}/{primary_key}/links/{link_type}",
+    response_model=ObjectLinkListResponse,
+)
+def list_object_links_endpoint(
+    project_id: UUID,
+    object_type: str,
+    primary_key: str,
+    link_type: str,
+    principal: PrincipalDep,
+    service: ObjectServiceDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ObjectLinkListResponse:
+    page = service.list_links(
+        project_id,
+        object_type,
+        primary_key,
+        link_type,
+        principal,
+        limit=limit,
+        offset=offset,
+    )
+    return ObjectLinkListResponse(
+        links=[_link_response(item) for item in page.links],
+        total=page.total,
+        limit=page.limit,
+        offset=page.offset,
+    )
+
+
+def _object_response(view: ObjectView) -> ObjectResponse:
+    return ObjectResponse(
+        id=view.id,
+        object_type=view.object_type,
+        primary_key=view.primary_key,
+        title=view.title,
+        data=view.data,
+        revision=view.revision,
+        deleted_at=view.deleted_at,
+        created_at=view.created_at,
+        updated_at=view.updated_at,
+    )
+
+
+def _link_response(item: ObjectLinkView) -> ObjectLinkResponse:
+    return ObjectLinkResponse(
+        link_id=item.link_id,
+        link_type=item.link_type,
+        direction=item.direction,
+        object=ObjectSummaryResponse(
+            id=item.object.id,
+            object_type=item.object.object_type,
+            primary_key=item.object.primary_key,
+            title=item.object.title,
+            revision=item.object.revision,
+        ),
+    )
+
+
+def _set_revision_etag(response: Response, revision: int) -> None:
+    response.headers["ETag"] = f'"{revision}"'

@@ -176,3 +176,52 @@ class ActionTypeIndexResponse(ApiModel):
 
 class ActionTypeListResponse(ApiModel):
     action_types: list[ActionTypeIndexResponse]
+
+
+class ObjectCreateRequest(ApiModel):
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class ObjectUpdateRequest(ApiModel):
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class ObjectResponse(ApiModel):
+    id: uuid.UUID
+    object_type: str
+    primary_key: str
+    title: str
+    data: dict[str, Any]
+    revision: int
+    deleted_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ObjectSummaryResponse(ApiModel):
+    id: uuid.UUID
+    object_type: str
+    primary_key: str
+    title: str
+    revision: int
+
+
+class ObjectListResponse(ApiModel):
+    items: list[ObjectResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class ObjectLinkResponse(ApiModel):
+    link_id: uuid.UUID
+    link_type: str
+    direction: Literal["outgoing", "incoming"]
+    object: ObjectSummaryResponse
+
+
+class ObjectLinkListResponse(ApiModel):
+    links: list[ObjectLinkResponse]
+    total: int
+    limit: int
+    offset: int

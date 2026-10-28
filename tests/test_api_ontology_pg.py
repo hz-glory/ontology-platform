@@ -350,3 +350,96 @@ def test_api_import_rollback_and_discard(api_context: ApiContext) -> None:
     missing = api_context.client.get(f"{base}/draft")
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "DRAFT_NOT_FOUND"
+
+
+def test_api_object_manual_entry_flow(api_context: ApiContext) -> None:
+    _publish_installed_template(api_context)
+    base = f"/api/v1/projects/{api_context.project_id}/objects/Order"
+    data = {
+        "orderId": "O-1",
+        "orderNumber": "ORD-1001",
+        "status": "draft",
+        "totalAmount": {"amount": "120.00", "currency": "CNY"},
+        "createdAt": "2026-10-28T10:00:00Z",
+    }
+
+    created = api_context.client.post(
+        base,
+        json={"data": data},
+        headers={"Idempotency-Key": "api-create-1"},
+    )
+    assert created.status_code == 201, created.text
+    assert created.headers["ETag"] == '"1"'
+    created_payload = created.json()
+    assert created_payload["objectType"] == "Order"
+    assert created_payload["primaryKey"] == "O-1"
+    assert created_payload["title"] == "ORD-1001"
+    assert created_payload["revision"] == 1
+
+    replay = api_context.client.post(
+        base,
+        json={"data": data},
+        headers={"Idempotency-Key": "api-create-1"},
+    )
+    assert replay.status_code == 201
+    assert replay.json()["id"] == created_payload["id"]
+
+    conflict = api_context.client.post(
+        base,
+        json={"data": {**data, "orderNumber": "ORD-2002"}},
+        headers={"Idempotency-Key": "api-create-1"},
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "ACTION_ALREADY_EXECUTED"
+
+    listed = api_context.client.get(base, params={"q": "ORD-1001"})
+    assert listed.status_code == 200
+    assert listed.json()["total"] == 1
+    assert listed.json()["items"][0]["id"] == created_payload["id"]
+
+    detail = api_context.client.get(f"{base}/O-1")
+    assert detail.status_code == 200
+    assert detail.headers["ETag"] == '"1"'
+
+    missing_match = api_context.client.patch(
+        f"{base}/O-1",
+        json={"data": {"status": "submitted"}},
+        headers={"Idempotency-Key": "api-update-1"},
+    )
+    assert missing_match.status_code == 400
+    assert missing_match.json()["error"]["code"] == "IF_MATCH_REQUIRED"
+
+    updated = api_context.client.patch(
+        f"{base}/O-1",
+        json={"data": {"status": "submitted"}},
+        headers={"If-Match": '"1"', "Idempotency-Key": "api-update-1"},
+    )
+    assert updated.status_code == 200
+    assert updated.headers["ETag"] == '"2"'
+    assert updated.json()["data"]["status"] == "submitted"
+
+    stale = api_context.client.patch(
+        f"{base}/O-1",
+        json={"data": {"status": "fulfilled"}},
+        headers={"If-Match": '"1"', "Idempotency-Key": "api-update-stale"},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "VERSION_CONFLICT"
+    assert stale.json()["error"]["details"] == [
+        {"expectedRevision": 1, "actualRevision": 2}
+    ]
+
+    archived = api_context.client.delete(
+        f"{base}/O-1",
+        headers={"If-Match": '"2"', "Idempotency-Key": "api-archive-1"},
+    )
+    assert archived.status_code == 200
+    assert archived.json()["deletedAt"] is not None
+
+    missing_after_archive = api_context.client.get(f"{base}/O-1")
+    assert missing_after_archive.status_code == 404
+    assert missing_after_archive.json()["error"]["code"] == "OBJECT_NOT_FOUND"
+
+    listed_after_archive = api_context.client.get(base)
+    assert listed_after_archive.status_code == 200
+    assert listed_after_archive.json()["total"] == 0

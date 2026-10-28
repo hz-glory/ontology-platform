@@ -7,10 +7,14 @@ from odp_db.base import Base
 from odp_db.models import (
     ActionTypeIndex,
     AuditEvent,
+    IdempotencyKey,
     JobQueue,
     LinkTypeIndex,
+    ObjectLink,
+    ObjectRecord,
     ObjectTypeIndex,
     OntologyVersion,
+    OutboxEvent,
     Project,
     Tenant,
 )
@@ -24,6 +28,10 @@ EXPECTED_TABLES = {
     "link_types_index",
     "action_types_index",
     "audit_events",
+    "objects",
+    "object_links",
+    "idempotency_keys",
+    "outbox_events",
 }
 
 
@@ -93,3 +101,45 @@ def test_audit_event_shape_and_indexes() -> None:
     } <= index_names
     assert AuditEvent.event_metadata.property.columns[0].name == "metadata"
     assert ActorType.DEVELOPMENT.value == "development"
+
+
+def test_object_tables_shape_and_indexes() -> None:
+    objects = ObjectRecord.__table__
+    constraint_names = {constraint.name for constraint in objects.constraints if constraint.name}
+    indexes = {index.name: index for index in objects.indexes}
+
+    assert "ck_objects_revision_positive" in constraint_names
+    assert objects.c.revision.server_default.arg == "1"
+    assert objects.c.deleted_at.nullable is True
+    active_key = indexes["uq_objects_active_primary_key"]
+    assert active_key.unique is True
+    assert str(active_key.dialect_options["postgresql"]["where"]) == "deleted_at IS NULL"
+    assert indexes["ix_objects_data_gin"].dialect_options["postgresql"]["using"] == "gin"
+    assert (
+        indexes["ix_objects_title_trgm"].dialect_options["postgresql"]["ops"]["title"]
+        == "gin_trgm_ops"
+    )
+
+    links = ObjectLink.__table__
+    link_constraints = {constraint.name for constraint in links.constraints if constraint.name}
+    link_indexes = {index.name for index in links.indexes}
+    assert "uq_object_links_edge" in link_constraints
+    assert {"ix_object_links_from", "ix_object_links_to"} <= link_indexes
+    assert {fk.parent.name for fk in links.foreign_keys} == {
+        "tenant_id",
+        "project_id",
+        "from_object_id",
+        "to_object_id",
+    }
+
+    idempotency = IdempotencyKey.__table__
+    assert "uq_idempotency_keys_scope" in {
+        constraint.name for constraint in idempotency.constraints if constraint.name
+    }
+    assert IdempotencyKey.request_hash.type.length == 64
+
+    outbox = OutboxEvent.__table__
+    assert "uq_outbox_events_idempotency" in {
+        constraint.name for constraint in outbox.constraints if constraint.name
+    }
+    assert outbox.c.status.server_default.arg == "pending"
