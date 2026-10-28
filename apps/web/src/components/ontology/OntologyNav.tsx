@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 const tabs = [
   { label: "概览", segment: "" },
+  { label: "图谱", segment: "map" },
   { label: "对象", segment: "objects" },
   { label: "关系", segment: "links" },
   { label: "动作", segment: "actions" },

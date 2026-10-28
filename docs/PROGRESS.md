@@ -1,18 +1,19 @@
 # ODP Core 工作进展
 
-> 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。
-> 工作目录：`/Users/xiejinian/projects/ontology-platform`
+> 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
+> 工作目录：`/Users/xiejinian/projects/ontology-platform`  
 > 最后更新：2026-10-28
 
 ## 1. 当前状态
 
-| 项 | 状态 |
-|---|---|
-| 当前分支 | `main` |
+| 项       | 状态                                             |
+| ------- | ---------------------------------------------- |
+| 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑 | E1：本体建模核心（已完成，待复盘；认证/成员仍延后） |
-| E1 状态 | T10 完成；E1 验收通过，等待复盘，不自动进入 E2 |
-| 工作区 | 本文件提交后应保持 clean |
+| 当前里程碑   | E1：本体建模核心（已完成，待复盘；认证/成员仍延后）                    |
+| E1 状态   | T10 + 可视化图谱补充完成；等待图谱验收/复盘，不自动进入 E2               |
+| 工作区     | 本文件提交后应保持 clean                                |
+
 
 ### 本轮已完成
 
@@ -132,10 +133,17 @@
   - Web + headless Chrome 闭环：draft v2/revision 2 → validate revision 3 → diff 识别 1 处 Supplier 变更 → publish v2（draft v3/revision 6）→ versions 回滚 v1（draft v3/revision 7，`rollbackFromVersion=1`）→ editor 恢复 v1 内容 → publish v3（draft v4/revision 9）→ versions 显示 v1/v2/v3 published + v4 draft；1 个确认弹窗，无浏览器错误。
   - `make check` 62 passed / 13 skipped；`make web-check`（lint/typecheck/build）通过；API/Web 七个本体页面运行时 200；显式 `APP_ENV=production AUTH_MODE=dev` 配置被拒绝。
   - Docker CLI 在本机不可用；已静态解析 `docker-compose.yml`，确认 Python/Web 构建上下文、Dockerfile 存在，Python 镜像复制 `schema/`；CI 继续执行 `docker compose config` 和镜像构建，真实镜像构建仍留待有 Docker 的环境验证。
+- **E1 复盘补充：只读可视化本体图谱**
+  - 新增 `/w/[tenant]/p/[project]/ontology/map` 与导航“图谱”，使用 `d3-force` 对已发布索引做确定性布局：对象类型是节点，关系类型是带方向的连线，多对多/join 使用虚线。
+  - 图谱面向业务阅读：节点优先展示 display name、属性数、关系数和描述；点击节点查看属性、接口、相邻对象、关联动作和治理风险；点击连线查看 from/to、基数、外键或 join 映射。
+  - 支持搜索对象、属性、关系、接口并高亮匹配；支持选择高亮、缩放、平移、适应画布和移动端水平平移；小屏仍可通过对象清单和详情面板浏览。
+  - 图谱只读取最新 published 索引，不提供编辑入口；原有对象/关系/动作列表、表单设计器和 YAML 编辑器保持不变。概览页新增图谱入口和阅读引导。
+  - 顺带修复概览页 Scope 深色卡片被 `Panel` 默认白底覆盖导致内容不可见的问题；版本变更摘要不再直接输出原始 JSON，改为“对象 +6 · 关系 +6 · 动作 +5”形式。
+  - 验证：`npm run typecheck`、`npm run lint`、`npm run build` 通过；headless Chrome 在 1600×1400、1440×1000 和 390×900 下验证节点/连线详情、搜索、缩放、Escape 清除和无浏览器错误；API/Web 运行时图谱页 200，索引 6 对象 / 6 关系 / 5 动作。
 
 ### 当前暂停点
 
-- T10 已完成，E1 验收通过；等待用户复盘后再决定是否进入 E2，不自动开始。
+- T10 与可视化图谱补充已完成；等待用户验收图谱并复盘，确认后再决定是否进入 E2，不自动开始。
 - T5 决策：保留 retail pack 的 `AssignSupplier` 双 `objectRef` 参数；模板安装产生 `ACTION_TARGET_AMBIGUOUS` warning，索引里的 `target_object_type` 暂为 null。多目标动作的显式 target 语义留待后续处理。
 - T7 决策：真实登录前，Web 通过 dev-only context endpoint 将 `tenant/project` slug 解析为 UUID；E4 接入会话后替换该依赖。
 - T8 决策：校验/Diff/发布都会先保存当前 YAML；冲突只提示重新加载，不自动合并。丢弃保留 T4 API 语义（删除 draft），Web 随后从最新 published 版本导入重建 draft。
@@ -144,8 +152,9 @@
 - T9c 决策：动作表单覆盖 T9c 约定的参数/规则/权限/治理/副作用，并补上提交条件；execution、audit、projections 与复杂 options/default 保留原值。动作引用检查同样只做 UI 提示。已保存动作不允许在表单中删除，避免 compensation/projection 引用悬空；新建动作在首次保存前可删除。`AssignSupplier` 仍保留双 objectRef 参数，UI 只提示目标歧义，不擅自改变运行时语义。
 - T9d 决策：共享属性和接口只允许删除未保存资源；已保存资源不提供表单删除，避免对象、动作和接口引用悬空。新建共享属性改名/删除会同步维护 `dataType.shared` 引用；删除新建接口会清理对象 `interfaces`。接口表单强制至少保留一个属性，匹配 schema `minItems: 1`。对象接口关联放在对象类型表单，不复制接口属性到对象。复杂 struct/array 嵌套、未知字段仍由 YAML 兜底。
 - T10 决策：版本回滚继续复用既有 API 语义（复制 published 为当前 draft，需再次发布），Web 不直接改写 published；冲突只提示刷新，不自动合并。回滚按钮对 published 版本开放，draft 行只显示状态；没有 draft 时也允许回滚，由 API 新建 draft。
+- 可视化图谱决策：图谱只读取 published 索引，不新增编辑能力；布局使用固定 seed 的 `d3-force`，避免刷新后节点跳动。技术列表继续作为精确字段与编辑入口，图谱只负责业务阅读和发现。
 - API 当前仍使用 `AUTH_MODE=dev` 的开发 principal；`AUTH_MODE=none` 返回 401。E4 完成前不得对真实客户上线。
-- 临时 PostgreSQL、API、Web 和 headless Chrome 服务均已停止；临时数据库 `odp_accept` 已删除。
+- 可视化图谱验收期间 PostgreSQL、API、Web 保持运行；headless Chrome 在验证后停止；临时数据库 `odp_accept` 已删除。
 
 ## 2. M0 交付与验证记录
 
@@ -237,16 +246,16 @@ npm run build
 
 ### 3.1 新顺序
 
-| 阶段 | 内容 | 状态 |
-|---|---|---|
-| E0 | M0 骨架、CI、Compose、迁移、健康检查 | 完成 |
-| E1 | 本体建模核心：pack、草稿、校验、diff、发布、版本、设计器 | **当前** |
-| E2 | 对象数据核心：对象/关系实例、手工录入、CSV、对象浏览器 | 待 E1 复盘后决定 |
-| E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等 | 待定 |
-| E4 | 认证、租户、成员、组、Onboarding（原 M1） | 延后 |
-| E5 | 审批箱、高风险自批限制 | 延后 |
-| E6 | REST OpenAPI、API Key、MCP runtime | 延后 |
-| E7 | FDE support、Helm、监控、备份、压测 | 延后 |
+| 阶段 | 内容                               | 状态         |
+| -- | -------------------------------- | ---------- |
+| E0 | M0 骨架、CI、Compose、迁移、健康检查         | 完成         |
+| E1 | 本体建模核心：pack、草稿、校验、diff、发布、版本、设计器 | **当前**     |
+| E2 | 对象数据核心：对象/关系实例、手工录入、CSV、对象浏览器    | 待 E1 复盘后决定 |
+| E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等  | 待定         |
+| E4 | 认证、租户、成员、组、Onboarding（原 M1）      | 延后         |
+| E5 | 审批箱、高风险自批限制                      | 延后         |
+| E6 | REST OpenAPI、API Key、MCP runtime | 延后         |
+| E7 | FDE support、Helm、监控、备份、压测        | 延后         |
 
 当前只推进 E1。完成 E1 后暂停复盘，不自动进入 E2。
 
@@ -283,30 +292,25 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
    - 语义校验：唯一性、主键/标题键、引用、关系外键、动作参数、规则引用、权限、审批、MCP/REST 冲突、`projections.form` 规则。
    - 统一 `ValidationIssue` / `ValidationResult`，含 path、code、message、severity、suggestion。
    - 将 `schema/validate.py` 改为调用 kernel，避免脚本与运行时两套逻辑。
-
 2. **持久化**
    - `ontology_versions`：draft / published / archived，`schema_json` 为 source of truth。
    - `object_types_index`、`link_types_index`、`action_types_index`：发布后刷新，供查询。
    - `audit_events`：先建表并写入发布/回滚事件；actor 可空，避免依赖 users。
    - 每项目最多一个 draft；版本号递增；draft `revision` 乐观锁。
-
 3. **服务与 API**
    - draft 获取/覆盖/丢弃。
    - validate、diff、publish、versions、rollback、export、import、install-template。
    - `If-Match` / `expectedRevision`；冲突返回 `409 VERSION_CONFLICT`。
    - 发布事务：校验 → 版本号 → 写 published → 刷新索引 → 生成新 draft → 写审计。
    - 只读索引 API：object-types、link-types、action-types。
-
 4. **开发期 principal**
    - 统一 `current_principal` / `require_role` 接口，底层先返回开发 owner。
    - `AUTH_MODE=dev` 只允许 development/test；production 必须拒绝启动。
    - 后续 E4 用 JWT/RBAC 替换依赖，业务服务不改。
-
 5. **模板与种子**
    - 内置 `retail-supply-chain` 模板，从 `schema/examples/retail-supply-chain.pack.yaml` 安装为 draft。
    - seed 创建 Acme 项目，并生成/发布一个可立即使用的 ontology 版本。
    - 确保 API/worker 镜像包含 `schema/` 或打包 schema 资源。
-
 6. **Web 设计器**
    - 本体概览、对象/关系/动作列表与详情、版本历史。
    - draft 页面：YAML 编辑、校验、diff、发布、丢弃、导入/导出。
@@ -328,33 +332,26 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
    - `schema/odp-ontology-pack.schema.json` 继续作为 source of truth。
    - Python 只写运行时需要的 typed view / helper，不复制一份 Python schema。
    - `jsonschema`、`pyyaml` 从 dev 依赖提升为运行时依赖。
-
 2. **draft 存储完整 pack**
    - draft 存完整 `schema_json`，不存增量 patch，避免编辑过程不可重放。
    - diff 从两个完整 pack 计算，发布和回滚都可审计、可复现。
-
 3. **发布是事务 + 锁**
    - 发布时锁 project 行，保证并发发布只有一个成功。
    - 发布成功后自动复制新 draft；published 不可修改。
    - 回滚 = 复制历史版本为新的 draft，再走正常发布。
-
 4. **审计先于用户体系**
    - `audit_events.actor_id` 暂可空，`actor_type` 使用 `development` / `system`。
    - E4 接入真实用户后补 `user` actor，不回填旧事件语义。
-
 5. **开发 principal 是临时安全边界**
    - `AUTH_MODE=dev` 是显式开关，不是默认放开。
    - 所有开发 API 必须在启动时打印警告；production 拒绝 dev 模式。
    - 不允许把 dev 模式部署到公网。
-
 6. **实例相关校验延后**
    - 删除属性/改类型/改主键等规则先做结构校验。
    - 需要对象实例计数的检查在 E2 接入，E1 返回 `warning: INSTANCE_CHECK_DEFERRED`。
-
 7. **Web 先 YAML 后表单**
    - 先做可闭环的 YAML 编辑器 + validate/diff/publish。
    - 再做 Object/Property/Link/Action 的表单化编辑，避免第一版 UI 阻塞核心 API。
-
 8. **schema 资源必须进镜像**
    - 增加 schema 路径配置；Dockerfile 复制 `schema/` 或在包内打包。
    - 模板安装不得依赖开发机 cwd。
@@ -377,88 +374,83 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
 
 一次只做一项；每项完成、验证、提交后再进入下一项。
 
-1. [x] **T1：Ontology kernel**
-   - 新建 `packages/core/odp_core/ontology/`：
-     - `loader.py`：YAML/JSON + JSON Schema 加载与结构校验。
-     - `validator.py`：语义校验。
-     - `results.py`：ValidationIssue / ValidationResult / error codes。
-   - 将 `jsonschema`、`pyyaml` 提升为运行时依赖。
-   - 重构 `schema/validate.py` 调用 kernel，保持现有输出兼容。
-   - 用零售 pack、非法 fixtures、边界数据写单元测试。
-   - 验收：`make check` 通过，`schema/validate.py` 输出与现在一致。
+- [x] **T1：Ontology kernel**
+  - 新建 `packages/core/odp_core/ontology/`：
+    - `loader.py`：YAML/JSON + JSON Schema 加载与结构校验。
+    - `validator.py`：语义校验。
+    - `results.py`：ValidationIssue / ValidationResult / error codes。
+  - 将 `jsonschema`、`pyyaml` 提升为运行时依赖。
+  - 重构 `schema/validate.py` 调用 kernel，保持现有输出兼容。
+  - 用零售 pack、非法 fixtures、边界数据写单元测试。
+  - 验收：`make check` 通过，`schema/validate.py` 输出与现在一致。
+- [x] **T2：Diff engine**
+  - 按集合 + `apiName` 计算 added/removed/changed。
+  - 属性级变化展开；输出按 Object/Link/Action 分组。
+  - 测试新增/删除/改类型/改必填/改默认值。
+- [x] **T3：Ontology 持久化**
+  - 新增模型与迁移 `0002_ontology_versions`：
+    - `ontology_versions`
+    - `object_types_index`
+    - `link_types_index`
+    - `action_types_index`
+    - `audit_events`
+  - 约束：每项目一个 draft、`(project_id, version)` 唯一、draft revision。
+  - 验收：upgrade/downgrade/check 往返。
+- [x] **T4：Draft/Publish 服务 + 开发 principal**
+  - `AUTH_MODE=dev` 显式开启；默认 `none`；production 拒绝 dev 并打印启动警告。
+  - 新增 `odp_core.auth` 与 `odp_db.ontology_service`，覆盖 draft get/put/discard、validate、diff、publish、versions、rollback、export/import。
+  - 发布/回滚/丢弃使用 project 行锁和 expected revision；冲突返回 `VERSION_CONFLICT`。
+  - 发布事务刷新 `object_types_index` / `link_types_index` / `action_types_index`，自动创建下一 draft，写审计。
+  - 单元测试覆盖 principal、角色、生产模式拒绝、schema 路径与 action target 推导；PostgreSQL 集成测试覆盖 revision 冲突、并发发布、回滚、非法发布、导出导入、discard 和租户隔离。
+  - 验收：`make check` 通过；真实 PostgreSQL 16.2 集成测试 8/8 通过。
+- [x] **T5：模板安装与 seed**
+  - 新增 `odp_core.ontology.assets` 与 `templates`，统一 schema 路径并注册 `retail-supply-chain` 内置模板。
+  - `OntologyService.install_template` 支持首次安装、重复安装 no-op、`on_conflict=error|skip`、`replace_existing` 覆盖确认。
+  - 模板安装返回占位角色/组绑定 warning 和 `ACTION_TARGET_AMBIGUOUS` warning；draft 可校验、可发布。
+  - `odp_db.seed` / `scripts/seed.py` 安装模板并发布 v1，重复执行幂等。
+  - Docker runtime 复制 `schema/` 并设置 `ODP_SCHEMA_DIR=/app/schema`。
+  - 验收：`make check` 通过；真实 PostgreSQL 16.2 集成测试 10/10 通过；seed 两次执行幂等。
+- [x] **T6：REST API**
+  - 新增 `/api/v1/templates` 与 `/api/v1/projects/{project_id}/ontology/*` 全量草稿/版本/导入导出/模板端点。
+  - object-types / link-types / action-types 只读索引，读取最新 published 版本。
+  - 统一 `ApiError` envelope、错误码、requestId；`If-Match`/`ETag` revision 控制。
+  - OpenAPI 自动生成并包含 `ErrorEnvelope`；无数据库 + PostgreSQL 集成测试。
+  - 验收：`make check` 通过；真实 PostgreSQL 16.2 集成测试 12/12 通过。
+- [x] **T7：Web 只读本体页面**
+  - 新增 `/w/[tenant]/p/[project]/ontology` 及 objects / links / actions / versions 页面。
+  - 新增 dev-only context endpoint，解析 seed tenant/project slug 到 UUID。
+  - 首页链接 seed demo；页面标记 DEV MODE 与只读。
+  - 验收：`make web-check` 通过；API + Web 运行时 6 个页面 200。
+- [x] **T8：Web draft 编辑闭环**
+  - YAML 编辑器、validate、diff、publish、discard。
+  - revision 冲突提示与重新加载。
+  - 不使用真实登录；页面明确标记 dev 模式。
+  - 验收：`make web-check` 通过；editor 运行时 200；headless Chrome 完成保存/校验/Diff/冲突/发布/丢弃闭环。
+- [ ] **T9：Web 表单化设计器（拆分为 T9a–T9d）**
+  - [x] **T9a：对象类型表单**
+    - Object Type 基本信息 / 属性 / 主键标题键。
+    - 新建对象类型；新增/删除属性；保存、保存并发布、重新加载、冲突恢复。
+    - 复杂字段保留原值，YAML 编辑器兜底。
+  - [x] **T9b：关系类型表单**
+    - Link Type from/to/基数/外键；many_to_many join。
+    - 新建/删除关系，客户端校验 object/property 引用。
+  - [x] **T9c：动作类型表单**
+    - Action Type 参数/规则/提交条件/副作用/权限/治理。
+    - 新建动作；客户端引用与动作结构检查。
+  - [x] **T9d：共享属性/接口表单 + T9 收口**
+    - Shared Property / Interface 基础编辑。
+    - 对象类型接口关联、引用检查、设计器导航、E2E、README/PROGRESS 收口。
+- [x] **T10：E1 验收与收口**
+  - API + Web 端到端验收完成。
+  - 补齐 Web versions 回滚入口和 `VERSION_CONFLICT` 刷新。
+  - 迁移、seed、真实 PostgreSQL、Docker 静态配置、README 已核对。
+  - 更新本文件并暂停复盘，不自动进入 E2。
+- [x] **E1 复盘补充：只读可视化本体图谱**
+  - `/ontology/map`、导航与概览入口。
+  - 业务对象/关系详情、搜索高亮、缩放平移、移动端浏览。
+  - 类型检查、lint、生产构建和 headless Chrome 验证。
 
-2. [x] **T2：Diff engine**
-   - 按集合 + `apiName` 计算 added/removed/changed。
-   - 属性级变化展开；输出按 Object/Link/Action 分组。
-   - 测试新增/删除/改类型/改必填/改默认值。
-
-3. [x] **T3：Ontology 持久化**
-   - 新增模型与迁移 `0002_ontology_versions`：
-     - `ontology_versions`
-     - `object_types_index`
-     - `link_types_index`
-     - `action_types_index`
-     - `audit_events`
-   - 约束：每项目一个 draft、`(project_id, version)` 唯一、draft revision。
-   - 验收：upgrade/downgrade/check 往返。
-
-4. [x] **T4：Draft/Publish 服务 + 开发 principal**
-   - `AUTH_MODE=dev` 显式开启；默认 `none`；production 拒绝 dev 并打印启动警告。
-   - 新增 `odp_core.auth` 与 `odp_db.ontology_service`，覆盖 draft get/put/discard、validate、diff、publish、versions、rollback、export/import。
-   - 发布/回滚/丢弃使用 project 行锁和 expected revision；冲突返回 `VERSION_CONFLICT`。
-   - 发布事务刷新 `object_types_index` / `link_types_index` / `action_types_index`，自动创建下一 draft，写审计。
-   - 单元测试覆盖 principal、角色、生产模式拒绝、schema 路径与 action target 推导；PostgreSQL 集成测试覆盖 revision 冲突、并发发布、回滚、非法发布、导出导入、discard 和租户隔离。
-   - 验收：`make check` 通过；真实 PostgreSQL 16.2 集成测试 8/8 通过。
-
-5. [x] **T5：模板安装与 seed**
-   - 新增 `odp_core.ontology.assets` 与 `templates`，统一 schema 路径并注册 `retail-supply-chain` 内置模板。
-   - `OntologyService.install_template` 支持首次安装、重复安装 no-op、`on_conflict=error|skip`、`replace_existing` 覆盖确认。
-   - 模板安装返回占位角色/组绑定 warning 和 `ACTION_TARGET_AMBIGUOUS` warning；draft 可校验、可发布。
-   - `odp_db.seed` / `scripts/seed.py` 安装模板并发布 v1，重复执行幂等。
-   - Docker runtime 复制 `schema/` 并设置 `ODP_SCHEMA_DIR=/app/schema`。
-   - 验收：`make check` 通过；真实 PostgreSQL 16.2 集成测试 10/10 通过；seed 两次执行幂等。
-
-6. [x] **T6：REST API**
-   - 新增 `/api/v1/templates` 与 `/api/v1/projects/{project_id}/ontology/*` 全量草稿/版本/导入导出/模板端点。
-   - object-types / link-types / action-types 只读索引，读取最新 published 版本。
-   - 统一 `ApiError` envelope、错误码、requestId；`If-Match`/`ETag` revision 控制。
-   - OpenAPI 自动生成并包含 `ErrorEnvelope`；无数据库 + PostgreSQL 集成测试。
-   - 验收：`make check` 通过；真实 PostgreSQL 16.2 集成测试 12/12 通过。
-
-7. [x] **T7：Web 只读本体页面**
-   - 新增 `/w/[tenant]/p/[project]/ontology` 及 objects / links / actions / versions 页面。
-   - 新增 dev-only context endpoint，解析 seed tenant/project slug 到 UUID。
-   - 首页链接 seed demo；页面标记 DEV MODE 与只读。
-   - 验收：`make web-check` 通过；API + Web 运行时 6 个页面 200。
-
-8. [x] **T8：Web draft 编辑闭环**
-   - YAML 编辑器、validate、diff、publish、discard。
-   - revision 冲突提示与重新加载。
-   - 不使用真实登录；页面明确标记 dev 模式。
-   - 验收：`make web-check` 通过；editor 运行时 200；headless Chrome 完成保存/校验/Diff/冲突/发布/丢弃闭环。
-
-9. **T9：Web 表单化设计器（拆分为 T9a–T9d）**
-   - [x] **T9a：对象类型表单**
-     - Object Type 基本信息 / 属性 / 主键标题键。
-     - 新建对象类型；新增/删除属性；保存、保存并发布、重新加载、冲突恢复。
-     - 复杂字段保留原值，YAML 编辑器兜底。
-   - [x] **T9b：关系类型表单**
-     - Link Type from/to/基数/外键；many_to_many join。
-     - 新建/删除关系，客户端校验 object/property 引用。
-   - [x] **T9c：动作类型表单**
-     - Action Type 参数/规则/提交条件/副作用/权限/治理。
-     - 新建动作；客户端引用与动作结构检查。
-   - [x] **T9d：共享属性/接口表单 + T9 收口**
-     - Shared Property / Interface 基础编辑。
-     - 对象类型接口关联、引用检查、设计器导航、E2E、README/PROGRESS 收口。
-
-10. [x] **T10：E1 验收与收口**
-    - API + Web 端到端验收完成。
-    - 补齐 Web versions 回滚入口和 `VERSION_CONFLICT` 刷新。
-    - 迁移、seed、真实 PostgreSQL、Docker 静态配置、README 已核对。
-    - 更新本文件并暂停复盘，不自动进入 E2。
-
-> E1 已完成并验收通过。当前暂停等待复盘；未收到明确指令前不进入 E2。
+> E1 已完成并验收通过，可视化图谱补充已交付。当前暂停等待用户验收与复盘；未收到明确指令前不进入 E2。
 
 ## 6. 环境恢复提示
 

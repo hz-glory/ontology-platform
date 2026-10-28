@@ -103,6 +103,10 @@ export type ObjectTypeConfig = {
   primaryKey?: string;
   titleKey?: string;
   properties?: ObjectProperty[];
+  interfaces?: string[];
+  governance?: {
+    riskTier?: string;
+  };
 };
 
 export type ObjectTypeIndex = {

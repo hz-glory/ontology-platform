@@ -75,10 +75,16 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
           <>
             <Badge tone="accent">published indexes</Badge>
             <Link
-              href={`${basePath}/designer`}
-              className="rounded-lg bg-ink px-3 py-2 text-xs font-semibold text-white"
+              href={`${basePath}/map`}
+              className="rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white"
             >
-              表单设计 →
+              本体图谱 →
+            </Link>
+            <Link
+              href={`${basePath}/designer`}
+              className="rounded-lg border border-ink/10 bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-ink/5"
+            >
+              表单设计
             </Link>
             <Link
               href={`${basePath}/editor`}
@@ -89,6 +95,71 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
           </>
         }
       />
+
+      <Link
+        href={`${basePath}/map`}
+        className="group relative block overflow-hidden rounded-3xl bg-ink px-6 py-7 text-white shadow-sm transition hover:shadow-lg md:px-8 md:py-8"
+      >
+        <div
+          aria-hidden
+          className="absolute inset-0 opacity-60"
+          style={{
+            backgroundImage:
+              "radial-gradient(circle at 82% 18%, rgba(15,118,110,0.55), transparent 36%), radial-gradient(circle at 96% 85%, rgba(37,99,235,0.3), transparent 30%)",
+          }}
+        />
+        <div className="relative flex flex-col gap-7 md:flex-row md:items-center md:justify-between">
+          <div className="max-w-2xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-teal-300">
+              Visual ontology · read-only
+            </p>
+            <h3 className="mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
+              用一张图读懂业务本体
+            </h3>
+            <p className="mt-3 max-w-xl text-sm leading-6 text-white/60">
+              对象变成节点，关系变成连线。查看业务说明、属性、相邻对象和关联动作，不必先理解 YAML 或 API 结构。
+            </p>
+            <span className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm font-semibold text-white transition group-hover:border-teal-300/60 group-hover:bg-teal-300/10">
+              打开本体图谱
+              <span aria-hidden>→</span>
+            </span>
+          </div>
+          <svg
+            aria-hidden
+            viewBox="0 0 360 190"
+            className="hidden h-44 w-80 shrink-0 md:block"
+          >
+            <g stroke="rgba(255,255,255,0.28)" strokeWidth="1.5" fill="none">
+              <path d="M 96 76 L 214 48" />
+              <path d="M 96 76 L 216 126" />
+              <path d="M 214 48 L 302 88" />
+              <path d="M 216 126 L 302 88" />
+              <path d="M 214 48 L 216 126" strokeDasharray="5 4" />
+            </g>
+            <g>
+              <rect x="38" y="52" width="104" height="46" rx="13" fill="rgba(255,255,255,0.1)" stroke="rgba(255,255,255,0.22)" />
+              <circle cx="57" cy="75" r="8" fill="rgba(45,212,191,0.28)" />
+              <text x="72" y="72" fill="white" fontSize="12" fontWeight="600">Order</text>
+              <text x="72" y="86" fill="rgba(255,255,255,0.45)" fontSize="9">7 个属性</text>
+
+              <rect x="174" y="24" width="98" height="42" rx="12" fill="rgba(255,255,255,0.1)" stroke="rgba(255,255,255,0.22)" />
+              <circle cx="191" cy="45" r="7" fill="rgba(96,165,250,0.3)" />
+              <text x="204" y="49" fill="white" fontSize="11" fontWeight="600">Refund</text>
+
+              <rect x="176" y="104" width="98" height="42" rx="12" fill="rgba(255,255,255,0.1)" stroke="rgba(255,255,255,0.22)" />
+              <circle cx="193" cy="125" r="7" fill="rgba(192,132,252,0.3)" />
+              <text x="206" y="129" fill="white" fontSize="11" fontWeight="600">Shipment</text>
+
+              <rect x="264" y="66" width="94" height="42" rx="12" fill="rgba(255,255,255,0.1)" stroke="rgba(255,255,255,0.22)" />
+              <circle cx="281" cy="87" r="7" fill="rgba(251,146,60,0.3)" />
+              <text x="294" y="91" fill="white" fontSize="11" fontWeight="600">Supplier</text>
+            </g>
+            <text x="38" y="174" fill="rgba(255,255,255,0.35)" fontSize="9">
+              点击节点查看业务详情 · 点击连线查看关系
+            </text>
+          </svg>
+        </div>
+      </Link>
 
       {!published ? (
         <Panel className="border-amber-200 bg-amber-50/70">
@@ -191,7 +262,7 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
           )}
         </Panel>
 
-        <Panel className="bg-ink text-white">
+        <div className="rounded-2xl border border-ink/10 bg-ink p-6 text-white shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/45">
             Scope
           </p>
@@ -202,13 +273,13 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
             <span className="rounded-full border border-white/15 px-3 py-1 text-xs text-white/70">
-              form designer live
+              visual map live
             </span>
             <span className="rounded-full border border-white/15 px-3 py-1 text-xs text-white/70">
-              T9 complete
+              E1 complete
             </span>
           </div>
-        </Panel>
+        </div>
       </section>
     </div>
   );

@@ -13,11 +13,12 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 **M0 and E1 complete; awaiting E1 review** — repository, local runtime, migrations,
 health checks, and CI are in place. The ontology core now includes validation, diff,
 versioned drafts, publish/rollback, template install, seed data, the REST API,
-Web pages for objects, links, actions, and versions with rollback, a YAML draft
-editor with validate, diff, publish, discard, and revision-conflict handling, plus
-a form-based designer for object types, link types, action types, shared
-properties, and interfaces. Object forms cover basics, properties, primary/title
-keys, new object types, and interface assignment; link forms cover
+Web pages for objects, links, actions, and versions with rollback, a read-only
+visual ontology map for business readers, a YAML draft editor with validate, diff,
+publish, discard, and revision-conflict handling, plus a form-based designer for
+object types, link types, action types, shared properties, and interfaces.
+Object forms cover basics, properties, primary/title keys, new object types,
+and interface assignment; link forms cover
 from/to, cardinality, foreign keys, many-to-many joins, and reference checks;
 action forms cover parameters, rules, submission criteria, side effects,
 permissions, and governance; shared-property forms cover reusable data types and
@@ -31,9 +32,9 @@ Current implementation status and the next-session handoff are tracked in
 | Area | Current state |
 |---|---|
 | Python runtime | FastAPI API, worker loop, MCP service shell |
-| Web | Next.js 15 App Router shell, service status page, ontology browser, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer |
+| Web | Next.js 15 App Router shell, service status page, ontology browser, visual ontology map, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer |
 | Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` |
-| Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, ontology browser, YAML draft editing loop, Web version rollback, full T9 form designer |
+| Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, ontology browser, visual ontology map, YAML draft editing loop, Web version rollback, full T9 form designer |
 | API | `/api/v1` ontology draft/version/template/index endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
 | Local stack | Docker Compose + `make dev` |
 | Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
@@ -67,6 +68,7 @@ Services:
 |---|---|
 | Web | http://localhost:3000 |
 | Demo ontology | http://localhost:3000/w/acme/p/retail-supply-chain/ontology |
+| Ontology map | http://localhost:3000/w/acme/p/retail-supply-chain/ontology/map |
 | Ontology form designer | http://localhost:3000/w/acme/p/retail-supply-chain/ontology/designer |
 | YAML draft editor | http://localhost:3000/w/acme/p/retail-supply-chain/ontology/editor |
 | Version history | http://localhost:3000/w/acme/p/retail-supply-chain/ontology/versions |
@@ -139,7 +141,8 @@ Implemented:
 - Ontology version, published query index, and append-only audit tables.
 - Worker queue claim/fail/retry loop (no handlers yet).
 - Health and readiness endpoints.
-- Next.js shell with live API health, ontology pages, a YAML draft editor, version rollback, and object/link/action/shared-property/interface form designers.
+- Next.js shell with live API health, ontology pages, a read-only visual ontology map, a YAML draft editor, version rollback, and object/link/action/shared-property/interface form designers.
+- Visual ontology map: published object types as nodes, link types as directed edges, search and highlight, zoom/pan, and detail panels for object properties, interfaces, related actions, and relationship mappings.
 - Draft save, validate, diff, publish, discard, Web rollback from published versions, and `If-Match` revision-conflict handling.
 - Object type form editing: basics, properties, primary/title keys, new object types, interface assignment, save, publish, reload, reset, and conflict recovery.
 - Link type form editing: from/to, cardinality, foreign keys, many-to-many joins, new/delete relationships, and inline object/property reference checks.

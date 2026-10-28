@@ -87,6 +87,42 @@ export function formatChangeSummary(summary?: Record<string, unknown> | null): s
     return parts.join(" · ");
   }
 
-  const serialized = JSON.stringify(summary);
-  return serialized.length > 160 ? `${serialized.slice(0, 157)}...` : serialized;
+  const changes = summary.changes;
+  if (Array.isArray(changes)) {
+    const kindLabels: Record<string, string> = {
+      ObjectType: "对象",
+      LinkType: "关系",
+      ActionType: "动作",
+      SharedPropertyType: "共享属性",
+      Interface: "接口",
+      QueryType: "查询",
+    };
+    const verbLabels: Record<string, string> = {
+      added: "+",
+      removed: "−",
+      changed: "~",
+    };
+    const grouped = new Map<string, number>();
+    for (const change of changes) {
+      if (!change || typeof change !== "object") {
+        continue;
+      }
+      const record = change as { kind?: unknown; changeType?: unknown };
+      const kind =
+        typeof record.kind === "string" ? kindLabels[record.kind] ?? record.kind : "变更";
+      const verb =
+        typeof record.changeType === "string"
+          ? verbLabels[record.changeType] ?? record.changeType
+          : "";
+      const key = `${kind} ${verb}`.trim();
+      grouped.set(key, (grouped.get(key) ?? 0) + 1);
+    }
+    if (grouped.size > 0) {
+      return [...grouped.entries()]
+        .map(([key, count]) => `${key}${count}`)
+        .join(" · ");
+    }
+  }
+
+  return "—";
 }
