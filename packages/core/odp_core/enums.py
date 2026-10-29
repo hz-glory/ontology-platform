@@ -50,6 +50,29 @@ class OntologyVersionStatus(StrEnum):
     ARCHIVED = "archived"
 
 
+class ActionExecutionStatus(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    PENDING_APPROVAL = "pending_approval"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+
+
+class ActionApprovalStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+
+
+class ActionApprovalDecision(StrEnum):
+    APPROVE = "approve"
+    REJECT = "reject"
+
+
 class EmailTemplate(StrEnum):
     VERIFY_EMAIL = "verify_email"
     RESET_PASSWORD = "reset_password"

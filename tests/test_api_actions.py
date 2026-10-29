@@ -1,0 +1,216 @@
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from odp_api.dependencies import get_action_service, get_principal
+from odp_api.main import app
+from odp_core.auth import Principal
+from odp_core.enums import ActorType, Role
+from odp_db.action_service import (
+    ActionContract,
+    ActionParameterView,
+    ActionPreview,
+    ActionTargetView,
+    ActionValidationFailed,
+    ActionValidationIssue,
+)
+
+
+@pytest.fixture()
+def client() -> Iterator[TestClient]:
+    app.dependency_overrides.clear()
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+def _principal() -> Principal:
+    return Principal(
+        subject="action-api-test",
+        actor_type=ActorType.DEVELOPMENT,
+        roles=frozenset({Role.OWNER}),
+        tenant_id=uuid.uuid4(),
+    )
+
+
+def _contract() -> ActionContract:
+    return ActionContract(
+        action_type="ApproveRefund",
+        display_name="Approve refund",
+        description="Approve a pending refund.",
+        version=3,
+        target_parameter="refund",
+        target_object_type="Refund",
+        parameter_schema={
+            "type": "object",
+            "properties": {"refund": {"type": "object"}},
+            "required": ["refund"],
+        },
+        parameters=(
+            ActionParameterView(
+                name="refund",
+                display_name="Refund",
+                description=None,
+                required=True,
+                multiple=False,
+                data_type={"type": "objectRef", "objectType": "Refund"},
+                schema={"type": "object"},
+            ),
+        ),
+        rules=({"type": "modifyObject", "object": "$refund"},),
+        submission_criteria=({"engine": "cel", "expression": "true"},),
+        side_effects=({"type": "event", "topic": "refund.approved"},),
+        permissions={"execute": {"roles": ["finance-approver"]}},
+        requires_approval=True,
+        approval={
+            "requiredRoles": ["finance-approver"],
+            "requiredGroups": ["finance"],
+            "quorum": 1,
+            "timeout": "PT24H",
+        },
+        risk_tier="high",
+        action_config={"apiName": "ApproveRefund"},
+    )
+
+
+def test_contract_endpoint_returns_parameters_and_approval(client: TestClient) -> None:
+    project_id = uuid.uuid4()
+    calls: dict[str, Any] = {}
+
+    class FakeService:
+        def get_contract(
+            self,
+            requested_project_id: uuid.UUID,
+            action_type: str,
+            principal: Principal,
+        ) -> ActionContract:
+            calls.update(
+                project_id=requested_project_id,
+                action_type=action_type,
+                principal=principal,
+            )
+            return _contract()
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+
+    response = client.get(
+        f"/api/v1/projects/{project_id}/actions/ApproveRefund/contract"
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["actionType"] == "ApproveRefund"
+    assert payload["version"] == 3
+    assert payload["targetParameter"] == "refund"
+    assert payload["targetObjectType"] == "Refund"
+    assert payload["requiresApproval"] is True
+    assert payload["approval"]["quorum"] == 1
+    assert payload["parameters"][0]["name"] == "refund"
+    assert payload["parameters"][0]["schema"] == {"type": "object"}
+    assert payload["parameterSchema"]["required"] == ["refund"]
+    assert calls["action_type"] == "ApproveRefund"
+
+
+def test_test_endpoint_returns_target_and_normalized_input(client: TestClient) -> None:
+    project_id = uuid.uuid4()
+    target = ActionTargetView(
+        id=uuid.uuid4(),
+        object_type="Refund",
+        primary_key="RF-1",
+        title="REF-1001",
+        revision=2,
+    )
+    preview = ActionPreview(
+        contract=_contract(),
+        target=target,
+        parameters={
+            "refund": {"objectType": "Refund", "primaryKey": "RF-1"},
+            "reason": "approved",
+        },
+    )
+
+    class FakeService:
+        def test_action(
+            self,
+            requested_project_id: uuid.UUID,
+            action_type: str,
+            parameters: dict[str, Any],
+            principal: Principal,
+        ) -> ActionPreview:
+            assert parameters == {
+                "refund": {"objectType": "Refund", "primaryKey": "RF-1"},
+                "reason": "approved",
+            }
+            return preview
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+
+    response = client.post(
+        f"/api/v1/projects/{project_id}/actions/ApproveRefund/test",
+        json={
+            "parameters": {
+                "refund": {"objectType": "Refund", "primaryKey": "RF-1"},
+                "reason": "approved",
+            }
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["valid"] is True
+    assert payload["target"] == {
+        "id": str(target.id),
+        "objectType": "Refund",
+        "primaryKey": "RF-1",
+        "title": "REF-1001",
+        "revision": 2,
+    }
+    assert payload["input"]["reason"] == "approved"
+    assert payload["requiresApproval"] is True
+
+
+def test_test_endpoint_maps_validation_issues(client: TestClient) -> None:
+    class FakeService:
+        def test_action(self, *args: Any, **kwargs: Any) -> ActionPreview:
+            raise ActionValidationFailed(
+                [
+                    ActionValidationIssue(
+                        path="parameters.refund",
+                        code="MISSING_REQUIRED",
+                        message="'refund' is a required property",
+                    )
+                ]
+            )
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+
+    response = client.post(
+        f"/api/v1/projects/{uuid.uuid4()}/actions/ApproveRefund/test",
+        json={"parameters": {}},
+    )
+
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "ACTION_VALIDATION_FAILED"
+    assert error["details"] == [
+        {
+            "path": "parameters.refund",
+            "code": "MISSING_REQUIRED",
+            "message": "'refund' is a required property",
+        }
+    ]
+
+
+def test_action_routes_are_in_openapi(client: TestClient) -> None:
+    openapi = client.get("/openapi.json").json()
+    paths = openapi["paths"]
+    assert "/api/v1/projects/{project_id}/actions/{action_type}/contract" in paths
+    assert "/api/v1/projects/{project_id}/actions/{action_type}/test" in paths

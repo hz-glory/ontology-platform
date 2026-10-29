@@ -21,7 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from odp_core.enums import OntologyVersionStatus
+from odp_core.enums import ActionApprovalStatus, ActionExecutionStatus, OntologyVersionStatus
 from odp_core.ids import uuid7
 from odp_db.base import Base, TimestampMixin
 
@@ -505,6 +505,170 @@ class OutboxEvent(TimestampMixin, Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     last_error: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ActionExecution(TimestampMixin, Base):
+    """One business-action invocation, including approval and failure outcomes."""
+
+    __tablename__ = "action_executions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ("
+            "'pending', 'running', 'succeeded', 'failed', "
+            "'pending_approval', 'approved', 'rejected', 'cancelled'"
+            ")",
+            name="ck_action_executions_status",
+        ),
+        CheckConstraint("action_version >= 1", name="ck_action_executions_version_positive"),
+        UniqueConstraint(
+            "tenant_id",
+            "project_id",
+            "action_type",
+            "idempotency_key",
+            name="uq_action_executions_idempotency",
+        ),
+        Index(
+            "ix_action_executions_tenant_project_created",
+            "tenant_id",
+            "project_id",
+            "created_at",
+        ),
+        Index(
+            "ix_action_executions_project_type_status",
+            "project_id",
+            "action_type",
+            "status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    action_type: Mapped[str] = mapped_column(String(160), nullable=False)
+    action_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    action_config: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=ActionExecutionStatus.PENDING.value,
+        server_default=ActionExecutionStatus.PENDING.value,
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_object_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    target_object_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("objects.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    target_primary_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    actor_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    actor_subject: Mapped[str] = mapped_column(String(255), nullable=False)
+    input: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    audit_event_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ActionApproval(TimestampMixin, Base):
+    """Approval branch snapshot for a single execution."""
+
+    __tablename__ = "action_approvals"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected', 'cancelled')",
+            name="ck_action_approvals_status",
+        ),
+        CheckConstraint("quorum >= 1", name="ck_action_approvals_quorum_positive"),
+        CheckConstraint("approval_count >= 0", name="ck_action_approvals_count_non_negative"),
+        UniqueConstraint("execution_id", name="uq_action_approvals_execution"),
+        Index(
+            "ix_action_approvals_tenant_project_status",
+            "tenant_id",
+            "project_id",
+            "status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    execution_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("action_executions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default=ActionApprovalStatus.PENDING.value,
+        server_default=ActionApprovalStatus.PENDING.value,
+    )
+    required_roles: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    required_groups: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    quorum: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    approval_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    timeout: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    requested_by_subject: Mapped[str] = mapped_column(String(255), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ActionApprovalVote(Base):
+    """One approve/reject decision on an approval."""
+
+    __tablename__ = "action_approval_votes"
+    __table_args__ = (
+        CheckConstraint(
+            "decision IN ('approve', 'reject')",
+            name="ck_action_approval_votes_decision",
+        ),
+        UniqueConstraint("approval_id", "voter_subject", name="uq_action_approval_votes_voter"),
+        Index("ix_action_approval_votes_approval", "approval_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    approval_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("action_approvals.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    voter_actor_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    voter_actor_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    voter_subject: Mapped[str] = mapped_column(String(255), nullable=False)
+    decision: Mapped[str] = mapped_column(String(16), nullable=False)
+    comment: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class AuditEvent(Base):

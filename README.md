@@ -10,7 +10,7 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**E1 and E2 complete and accepted (E2 T1–T5 delivered)** —
+**E1 and E2 complete and accepted; E3-T1 delivered** —
 repository, local runtime, migrations, health checks, and CI are in place. The
 ontology core includes validation, diff, versioned drafts, publish/rollback,
 template install, seed data, the REST API, Web pages for objects, links, actions,
@@ -30,7 +30,11 @@ archive and revision-conflict handling, relationship counts, available-action
 contracts, and object audit timelines. E2-T5 adds the end-to-end acceptance
 suite (concurrent edits, idempotent retries, tenant isolation, archive hiding,
 CSV partial success, relationship counts) and verifies the Web flow in a real
-browser.
+browser. E3-T1 adds persisted action executions and approval snapshots,
+published-action contracts with JSON Schema generated from parameter and shared
+property types, target-object resolution from the single `objectRef` parameter,
+execute-permission checks, approval detection, and a write-free `test`/preview
+mode with REST contract and preview endpoints.
 Object forms cover basics, properties, primary/title keys, new object types,
 and interface assignment; link forms cover
 from/to, cardinality, foreign keys, many-to-many joins, and reference checks;
@@ -178,7 +182,7 @@ Implemented:
 Deliberately not implemented yet:
 
 - Registration, login, sessions, invitations.
-- Action runtime, approvals, and outbox delivery/query APIs.
+- Action execution rules/CEL, approvals runtime, and outbox delivery/query APIs (E3-T2 onward).
 - S3/MinIO-backed import storage adapter; the service uses a local filesystem adapter behind the same interface.
 - Real MCP protocol handling. `POST /mcp` returns `501 MCP_NOT_IMPLEMENTED`.
 
@@ -194,10 +198,10 @@ Deliberately not implemented yet:
 
 ## Next milestone
 
-E1 and E2 are complete and accepted. E2-T1 object persistence/manual-entry APIs,
-E2-T2 instance-aware publish validation, E2-T3 CSV import/relationship
-materialization, E2-T4 Web object browser/manual forms, and E2-T5 acceptance are
-implemented and verified. The next milestone is E3 action runtime. Docker image
-builds remain a CI/environment check because this machine has no Docker
-CLI/daemon. Authentication is deferred and must be completed before any real
+E1 and E2 are complete and accepted. E3-T1 action execution persistence,
+contracts, preview, target resolution, permissions, and approval snapshots are
+implemented and verified. The next task is E3-T2 action execution core:
+`POST .../execute`, CEL validation, declarative rules, audit, and idempotent
+outcomes. Docker image builds remain a CI/environment check because this machine
+has no Docker CLI/daemon. Authentication is deferred and must be completed before any real
 customer deployment. See `docs/PROGRESS.md` for the current order.

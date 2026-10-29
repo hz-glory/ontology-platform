@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from odp_api.errors import ApiError
 from odp_core.auth import Principal, current_principal
+from odp_db.action_service import ActionService
 from odp_db.import_service import ImportService
 from odp_db.object_service import ObjectService
 from odp_db.ontology_service import OntologyService
@@ -31,6 +32,12 @@ def get_object_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> ObjectService:
     return ObjectService(session)
+
+
+def get_action_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ActionService:
+    return ActionService(session)
 
 
 def get_import_service(
@@ -100,6 +107,7 @@ SessionDep = Annotated[Session, Depends(get_session)]
 PrincipalDep = Annotated[Principal, Depends(get_principal)]
 OntologyServiceDep = Annotated[OntologyService, Depends(get_ontology_service)]
 ObjectServiceDep = Annotated[ObjectService, Depends(get_object_service)]
+ActionServiceDep = Annotated[ActionService, Depends(get_action_service)]
 ImportServiceDep = Annotated[ImportService, Depends(get_import_service)]
 RequiredRevision = Annotated[int, Depends(require_if_match)]
 OptionalRevision = Annotated[int | None, Depends(optional_if_match)]

@@ -178,6 +178,52 @@ class ActionTypeListResponse(ApiModel):
     action_types: list[ActionTypeIndexResponse]
 
 
+class ActionTargetResponse(ApiModel):
+    id: uuid.UUID
+    object_type: str
+    primary_key: str
+    title: str
+    revision: int
+
+
+class ActionParameterResponse(ApiModel):
+    name: str
+    display_name: str
+    description: str | None = None
+    required: bool
+    multiple: bool
+    data_type: dict[str, Any]
+    parameter_schema: dict[str, Any] = Field(alias="schema")
+
+
+class ActionContractResponse(ApiModel):
+    action_type: str
+    display_name: str
+    description: str | None = None
+    version: int
+    target_parameter: str | None = None
+    target_object_type: str | None = None
+    parameter_schema: dict[str, Any]
+    parameters: list[ActionParameterResponse]
+    rules: list[dict[str, Any]]
+    submission_criteria: list[dict[str, Any]]
+    side_effects: list[dict[str, Any]]
+    permissions: dict[str, Any]
+    requires_approval: bool
+    approval: dict[str, Any] | None = None
+    risk_tier: str | None = None
+
+
+class ActionTestRequest(ApiModel):
+    parameters: dict[str, Any] = Field(default_factory=dict)
+
+
+class ActionPreviewResponse(ActionContractResponse):
+    valid: bool = True
+    target: ActionTargetResponse | None = None
+    input: dict[str, Any]
+
+
 class ObjectCreateRequest(ApiModel):
     data: dict[str, Any] = Field(default_factory=dict)
 

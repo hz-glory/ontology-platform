@@ -10,7 +10,7 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | E3：动作运行时核心（待开始）；认证/成员仍延后                       |
+| 当前里程碑   | E3：动作运行时核心（进行中，T1 已完成）；认证/成员仍延后              |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | 工作区     | 本文件提交后应保持 clean                                |
@@ -194,7 +194,7 @@
 
 ### 当前暂停点
 
-- E2-T5 已完成并验收；E2 对象数据核心整体交付。等待用户确认后再进入 E3（动作运行时核心），不自动开始。
+- E2-T5 已完成并验收；E2 对象数据核心整体交付。当前进入 E3（动作运行时核心）。
 - D5 决策：E2 验收以真实 API + PostgreSQL 为主，Web E2E 使用无头 Chrome 走真实表单交互；并发编辑用线程 + 项目行锁验证，不用 mock。
 - D5 决策：验收临时库在用完后删除；demo 库只保留 `SMOKE-O-1/2/3` 三条可见 Order，E2E 与归档对象均不可见。
 - D5 注意：`next dev` 运行期间不要执行 `next build`，否则 `.next` 缓存会被覆盖，导致客户端 chunk 404 和 hydration 失效；验收前确认页面已 hydrate。
@@ -310,14 +310,14 @@ npm run build
 | -- | -------------------------------- | ---------- |
 | E0 | M0 骨架、CI、Compose、迁移、健康检查         | 完成         |
 | E1 | 本体建模核心：pack、草稿、校验、diff、发布、版本、设计器 | 完成并验收      |
-| E2 | 对象数据核心：对象/关系实例、手工录入、CSV、对象浏览器    | **当前**      |
-| E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等  | 待定         |
+| E2 | 对象数据核心：对象/关系实例、手工录入、CSV、对象浏览器    | 完成并验收      |
+| E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等  | **当前**      |
 | E4 | 认证、租户、成员、组、Onboarding（原 M1）      | 延后         |
 | E5 | 审批箱、高风险自批限制                      | 延后         |
 | E6 | REST OpenAPI、API Key、MCP runtime | 延后         |
 | E7 | FDE support、Helm、监控、备份、压测        | 延后         |
 
-当前推进 E2；每完成一个任务后暂停复盘，不自动跨里程碑。
+当前推进 E3；每完成一个任务后暂停复盘，不自动跨里程碑。
 
 ### 3.2 暂缓的认证范围
 
@@ -605,7 +605,74 @@ PRD 对应：4.5–4.7、5.7–5.8、7.3。目标：
 - 演示库清理：E2E 与失败重试产生的 `E2E-*` 对象全部归档，仅保留 `SMOKE-O-1/2/3` 可见数据。
 - E2 验收项（并发编辑、幂等重试、跨租户、归档隐藏、CSV 部分成功、关系计数、Web E2E、迁移、seed、README/PROGRESS）全部通过。
 
-## 6. 下次继续的确切步骤
+## 6. E3 动作运行时核心（进行中）
+
+PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
+
+> 动作可从 Web / REST 执行；参数、目标、权限、提交条件、审批、规则、审计、outbox、幂等在一个事务语义内完成；同一幂等键只产生一条 execution。
+
+### 6.1 任务拆分
+
+- [x] **E3-T1：执行持久化 + 动作契约 / 预览**
+  - `0005_action_executions`：`action_executions`、`action_approvals`、`action_approval_votes`。
+  - 新增 `ActionExecution` / `ActionApproval` / `ActionApprovalVote` 模型与执行状态枚举。
+  - `ActionService`：读取当前 published Action Type，按参数与 shared type 生成 JSON Schema，校验参数，解析唯一 `objectRef` 目标，执行角色权限检查，识别审批要求。
+  - `test` 模式：只校验与预览，不写 execution、不写业务数据。
+  - `begin_execution` 持久化骨架：待执行/待审批、幂等键、`action.requested` 审计；业务规则执行留给 T2。
+  - REST：`GET /projects/{id}/actions/{action_type}/contract`、`POST /projects/{id}/actions/{action_type}/test`。
+  - 测试：JSON Schema/目标解析单测、路由单测、真实 PostgreSQL 契约/预览/幂等/审批快照测试。
+- [ ] **E3-T2：动作执行核心**
+  - `POST /projects/{id}/actions/{action_type}/execute` + `Idempotency-Key`。
+  - 参数级 CEL/regex 校验、提交条件 CEL、失败返回字段路径与失败表达式。
+  - `createObject` / `modifyObject` / `deleteObject` / `createLink` / `deleteLink` 规则按顺序执行，单事务完成。
+  - 每个被修改对象写 before/after 审计；`action.succeeded` / `action.failed`；失败回滚业务写入但保留 execution。
+  - 系统数据录入动作继续走 `ObjectService`，不新建第二套入口。
+- [ ] **E3-T3：副作用与审批运行时**
+  - `sideEffects` 每条生成且仅生成一条 outbox 事件，模板化 idempotency key。
+  - `pending_approval` 分支：approve / reject / cancel、quorum、自批限制、行锁与状态机，审批通过后只执行一次。
+  - 审批 UI 留给 E5；E3 只提供运行时与 API。
+- [ ] **E3-T4：执行日志与 Web 动作入口**
+  - `GET /projects/{id}/actions/executions`（筛选/分页）+ `GET .../executions/{id}`。
+  - Web 动作目录、对象详情动作表单、test/preview、执行结果与 execution 日志/详情。
+- [ ] **E3-T5：E3 验收与收口**
+  - 幂等、参数错误、CEL 失败、权限、事务回滚、sideEffect outbox、审批一次执行、执行日志。
+  - 迁移往返、seed、真实 PostgreSQL、Web E2E、README/PROGRESS。
+
+### 6.2 E3-T1 关键决策
+
+1. **只持久化 execution，不提前写业务数据**
+   - `begin_execution` 创建 `pending` 或 `pending_approval` 记录并提交；T2 才在独立事务里执行规则。
+   - 这样规则失败时业务写入可完全回滚，而 execution 仍保留 `failed` + error，符合 PRD 4.5/5.9。
+2. **幂等键落在 `action_executions`**
+   - 业务动作使用 `(tenant_id, project_id, action_type, idempotency_key)` 唯一约束；系统数据录入继续使用 `idempotency_keys`，两者不混用。
+   - 相同 key + 相同请求哈希返回原 execution（即使目标后来归档）；不同哈希返回 `ACTION_ALREADY_EXECUTED`。
+3. **动作配置快照**
+   - execution 保存 `action_version` 与 `action_config`，避免后续发布改变历史执行的规则解释。
+4. **目标解析**
+   - 恰好一个非 `multiple` 的 `objectRef` 参数是目标；没有 `objectRef` 是全局动作；多个 `objectRef` 返回 `ACTION_TARGET_AMBIGUOUS`。
+   - `objectRef` 参数必须是 `{objectType, primaryKey}`；objectType 必须与声明一致，对象必须存在且未归档，否则 `OBJECT_NOT_FOUND`。
+5. **权限**
+   - 平台角色先要求 operator+；`owner/admin` 视为项目管理员，可直接执行。
+   - 其他角色必须命中 `permissions.execute.roles`。租户组绑定在 E4 完成后生效；E3 在预览中返回 `requiredGroups`，但暂不强制。
+6. **审批判定**
+   - `governance.autonomy.requiresHumanApproval=true` 时，T1 只创建 `pending_approval` execution 与 approval 快照（角色/组/quorum/timeout），不执行规则。
+7. **test 模式**
+   - 返回目标摘要、规范化参数、参数 JSON Schema、规则/条件/副作用摘要、审批要求；不写 execution、审计或业务数据。
+
+### 6.3 E3-T1 验证记录（2026-10-29）
+
+- 新增 `packages/db/odp_db/action_service.py`：契约生成、JSON Schema 参数校验、目标解析、权限检查、审批快照、`test_action`、`begin_execution`。
+- 新增 `apps/api/odp_api/routers/actions.py`：
+  - `GET /api/v1/projects/{project_id}/actions/{action_type}/contract`
+  - `POST /api/v1/projects/{project_id}/actions/{action_type}/test`
+- 新增迁移 `0005_action_executions`（`action_executions` / `action_approvals` / `action_approval_votes`），已应用到 `odp_test`。
+- 全量 `make check`（`ODP_TEST_DATABASE_URL` 指向 PostgreSQL）通过 **155 passed**；ruff、mypy、schema validation 通过。
+- 全新临时库 `odp_e3_t1`：`upgrade head → alembic check → downgrade 0004 → upgrade head` 往返成功；临时库已删除。
+- 真实 PostgreSQL `tests/test_action_service_pg.py` 6 项通过：契约/预览无写入、参数/目标/权限错误、`AssignSupplier` 双 `objectRef` 拒绝、`pending_approval` 持久化与幂等重放、同 key 不同请求冲突、失败不留 execution、跨租户隔离。
+- 线上 API 重启后确认两个路由进入 OpenAPI；`ApproveRefund` 契约正常返回，`AssignSupplier` 返回 `400 ACTION_TARGET_AMBIGUOUS`。
+- 迁移 head 为 `0005_action_executions`；`alembic check` 无漂移。
+
+## 7. 下次继续的确切步骤
 
 一次只做一项；每项完成、验证、提交后再进入下一项。下一项是 **E3（动作运行时核心）**；以下 E1/E2 记录保留作为历史。
 
@@ -687,7 +754,7 @@ PRD 对应：4.5–4.7、5.7–5.8、7.3。目标：
 
 > E1 已完成并验收通过，可视化图谱补充已交付。当前暂停等待用户验收与复盘；未收到明确指令前不进入 E2。
 
-## 7. 环境恢复提示
+## 8. 环境恢复提示
 
 ### Python
 
@@ -746,7 +813,7 @@ npm run typecheck
 npm run build
 ```
 
-## 8. 已知注意点
+## 9. 已知注意点
 
 - 本机 `brew` 在 Intel macOS 上安装 `postgresql@16 node@22` 很慢且最终被中止；不要依赖 brew 完成验证。
 - `schema/validate.py` 现在是 `odp_core.ontology` 的 CLI；必须用 `uv run python schema/validate.py`（或安装 `odp-core` 后运行）。
@@ -766,7 +833,7 @@ npm run build
 - 零售 pack 的 `AssignSupplier` 有两个 `objectRef` 参数。T5 决策：保留模板和现有 schema，模板安装返回 `ACTION_TARGET_AMBIGUOUS` warning，索引中的 `target_object_type` 暂为 null；显式 target 或多目标动作语义留待后续处理。
 - `audit_events` 的 append-only trigger 会阻止租户硬删除时的级联删除；MVP 暂不支持租户硬删除，启用前需要先定义审计保留/法务保留策略。
 
-## 9. 当前待办勾选
+## 10. 当前待办勾选
 
 ### E0 已完成
 
@@ -803,10 +870,17 @@ npm run build
 - [x] E2-T4 Web 对象浏览器与手工表单
 - [x] E2-T5 E2 验收与收口（`tests/test_e2_acceptance_pg.py`、Web E2E、全新库迁移/seed）
 
+### E3 动作运行时核心（进行中）
+
+- [x] E3-T1 执行持久化 + 动作契约/预览（迁移 `0005_action_executions`）
+- [ ] E3-T2 动作执行核心：执行 API、CEL、规则、审计、幂等
+- [ ] E3-T3 副作用 outbox + 审批运行时
+- [ ] E3-T4 执行日志 + Web 动作入口
+- [ ] E3-T5 E3 验收与收口
+
 ### 延后（不是取消）
 
-- [ ] E3 动作运行时核心
 - [ ] E4 认证、租户、成员、Onboarding
-- [ ] E5 审批
+- [ ] E5 审批箱 UI / 高风险自批限制
 - [ ] E6 REST OpenAPI / API Key / MCP runtime
 - [ ] E7 FDE / Helm / 监控 / 备份
