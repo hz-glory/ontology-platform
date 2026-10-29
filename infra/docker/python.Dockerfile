@@ -29,7 +29,9 @@ ENV PYTHONUNBUFFERED=1 \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --create-home --shell /usr/sbin/nologin odp
+    && useradd --create-home --shell /usr/sbin/nologin odp \
+    && mkdir -p /var/lib/odp/imports \
+    && chown -R odp:odp /var/lib/odp
 
 WORKDIR /app
 

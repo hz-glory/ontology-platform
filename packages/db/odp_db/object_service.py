@@ -309,7 +309,7 @@ def _like_pattern(query: str) -> str:
     return f"%{escaped}%"
 
 
-def _property_map(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def property_map(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
     properties = config.get("properties")
     if not isinstance(properties, list):
         return {}
@@ -320,6 +320,12 @@ def _property_map(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
     }
 
 
+def _property_map(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Backward-compatible private alias used by existing object-service code."""
+
+    return property_map(config)
+
+
 def _form_visible(property_config: dict[str, Any]) -> bool:
     projections = property_config.get("projections")
     if not isinstance(projections, dict):
@@ -327,7 +333,20 @@ def _form_visible(property_config: dict[str, Any]) -> bool:
     return projections.get("form", True) is not False
 
 
-def _title_for(config: dict[str, Any], data: dict[str, Any], primary_key: str) -> str:
+def shared_types_for(version: OntologyVersion) -> dict[str, dict[str, Any]]:
+    spec = version.schema_json.get("spec")
+    spec = spec if isinstance(spec, dict) else {}
+    items = spec.get("sharedPropertyTypes")
+    if not isinstance(items, list):
+        return {}
+    return {
+        item["apiName"]: item
+        for item in items
+        if isinstance(item, dict) and isinstance(item.get("apiName"), str)
+    }
+
+
+def title_for(config: dict[str, Any], data: dict[str, Any], primary_key: str) -> str:
     title_key = config.get("titleKey") or config.get("primaryKey")
     value = data.get(title_key) if isinstance(title_key, str) else None
     if value is None or value == "":
@@ -337,6 +356,12 @@ def _title_for(config: dict[str, Any], data: dict[str, Any], primary_key: str) -
     else:
         text = str(value)
     return text[:512]
+
+
+def _title_for(config: dict[str, Any], data: dict[str, Any], primary_key: str) -> str:
+    """Backward-compatible private alias used by tests and older callers."""
+
+    return title_for(config, data, primary_key)
 
 
 def _issue(path: str, code: str, message: str) -> ObjectValidationIssue:
@@ -512,11 +537,14 @@ def build_object_data(
     supplied: dict[str, Any],
     *,
     existing: dict[str, Any] | None = None,
+    allow_form_hidden: bool = False,
 ) -> tuple[dict[str, Any], list[ObjectValidationIssue]]:
     """Merge defaults and validate object data.
 
     ``existing`` is provided for a partial update: supplied fields are merged
     over the current data and the merged document is validated as a whole.
+    ``allow_form_hidden`` lets CSV imports write properties that are not shown
+    in generated forms (for example arrays and non-shared structs).
     """
 
     properties = _property_map(config)
@@ -532,7 +560,7 @@ def build_object_data(
                     _issue(f"data.{name}", "UNKNOWN_PROPERTY", f"unknown property: {name}")
                 )
                 continue
-            if not _form_visible(property_config):
+            if not allow_form_hidden and not _form_visible(property_config):
                 issues.append(
                     _issue(
                         f"data.{name}",
@@ -555,7 +583,7 @@ def build_object_data(
                     _issue(f"data.{name}", "UNKNOWN_PROPERTY", f"unknown property: {name}")
                 )
                 continue
-            if not _form_visible(property_config):
+            if not allow_form_hidden and not _form_visible(property_config):
                 issues.append(
                     _issue(
                         f"data.{name}",
@@ -786,7 +814,7 @@ class ObjectService:
                 project_id=project.id,
                 object_type=object_type,
                 primary_key=primary_key,
-                title=_title_for(type_index.config_json, validated, primary_key),
+                title=title_for(type_index.config_json, validated, primary_key),
                 data=validated,
                 revision=1,
                 created_at=now,
@@ -870,7 +898,7 @@ class ObjectService:
             )
             now = datetime.now(UTC)
             record.data = validated
-            record.title = _title_for(type_index.config_json, validated, validated_key)
+            record.title = title_for(type_index.config_json, validated, validated_key)
             record.revision += 1
             record.updated_at = now
             self.session.flush()
@@ -1027,16 +1055,7 @@ class ObjectService:
 
     @staticmethod
     def _shared_types(version: OntologyVersion) -> dict[str, dict[str, Any]]:
-        spec = version.schema_json.get("spec")
-        spec = spec if isinstance(spec, dict) else {}
-        items = spec.get("sharedPropertyTypes")
-        if not isinstance(items, list):
-            return {}
-        return {
-            item["apiName"]: item
-            for item in items
-            if isinstance(item, dict) and isinstance(item.get("apiName"), str)
-        }
+        return shared_types_for(version)
 
     def _active_record(
         self, project_id: uuid.UUID, object_type: str, primary_key: str

@@ -1,7 +1,8 @@
 """PostgreSQL-backed worker loop.
 
-M0 provides the queue mechanics only. Import, outbox, and cleanup handlers are
-added with their respective milestones.
+The queue is shared by all background work. CSV import and relationship
+materialization handlers are registered here; outbox delivery and cleanup
+handlers arrive with their respective milestones.
 """
 
 from __future__ import annotations
@@ -19,13 +20,22 @@ from sqlalchemy.orm import Session
 
 from odp_core.logging import configure_logging
 from odp_core.settings import get_settings
+from odp_db.import_service import (
+    materialize_links_job,
+    purge_expired_job,
+    run_import_job,
+)
 from odp_db.models import JobQueue
 from odp_db.session import SessionLocal
 
 logger = logging.getLogger(__name__)
 
 Handler = Callable[[dict[str, Any]], None]
-HANDLERS: dict[str, Handler] = {}
+HANDLERS: dict[str, Handler] = {
+    "import_csv": run_import_job,
+    "materialize_links": materialize_links_job,
+    "purge_expired": purge_expired_job,
+}
 
 
 def _worker_id() -> str:

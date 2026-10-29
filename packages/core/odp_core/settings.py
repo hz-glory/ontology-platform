@@ -71,6 +71,14 @@ class Settings(BaseSettings):
 
     max_projects_per_tenant: int = Field(default=10, ge=1, le=100)
 
+    # CSV imports. Files are written through the storage adapter; the local
+    # adapter is used until the S3/MinIO adapter is wired for a deployed stack.
+    import_storage_dir: str = "var/imports"
+    import_max_bytes: int = Field(default=100 * 1024 * 1024, gt=0)
+    import_max_rows: int = Field(default=100_000, gt=0)
+    import_page_size: int = Field(default=1000, ge=1, le=10_000)
+    import_retention_days: int = Field(default=7, gt=0)
+
     worker_poll_interval: float = 1.0
     worker_max_attempts: int = 8
     worker_id: str = "worker-local"

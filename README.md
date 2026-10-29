@@ -10,7 +10,7 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**E1 complete and accepted; E2 object data in progress (T1–T2 delivered)** —
+**E1 complete and accepted; E2 object data in progress (T1–T3 delivered)** —
 repository, local runtime, migrations, health checks, and CI are in place. The
 ontology core includes validation, diff, versioned drafts, publish/rollback,
 template install, seed data, the REST API, Web pages for objects, links, actions,
@@ -22,6 +22,9 @@ instances, manual object entry/update/archive APIs, optimistic revisions,
 idempotency, audit, and outbox writes. E2-T2 adds instance-aware publish guards
 that block destructive schema changes when object/link instances exist, including
 archived objects, and surface the problems as structured validation issues.
+E2-T3 adds CSV preview and asynchronous import with insert/upsert, row-level
+error reports, cancellation, seven-day file retention, and foreign-key
+relationship materialization.
 Object forms cover basics, properties, primary/title keys, new object types,
 and interface assignment; link forms cover
 from/to, cardinality, foreign keys, many-to-many joins, and reference checks;
@@ -38,10 +41,10 @@ Current implementation status and the next-session handoff are tracked in
 |---|---|
 | Python runtime | FastAPI API, worker loop, MCP service shell |
 | Web | Next.js 15 App Router shell, service status page, ontology browser, visual ontology map, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer |
-| Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` + `0003_object_instances` |
+| Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` + `0003_object_instances` + `0004_csv_imports` |
 | Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, ontology browser, visual ontology map, YAML draft editing loop, Web version rollback, full T9 form designer, instance-aware destructive publish guards |
-| Objects | Persisted object/link instances, manual create/update/archive, field validation, title recomputation, soft archive, revisions, idempotency, audit, outbox; archived instances still protect published schema |
-| API | `/api/v1` ontology draft/version/template/index endpoints, object list/detail/create/update/archive/link endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
+| Objects | Persisted object/link instances, manual create/update/archive, CSV preview/async import, insert/upsert, row-level error reports, cancellation, retention purge, foreign-key relationship materialization, field validation, title recomputation, soft archive, revisions, idempotency, audit, outbox; archived instances still protect published schema |
+| API | `/api/v1` ontology draft/version/template/index endpoints, object list/detail/create/update/archive/link endpoints, CSV preview/list/detail/cancel/error-download endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
 | Local stack | Docker Compose + `make dev` |
 | Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
 | CI | Ruff, mypy, pytest, migrations, schema validation, web build, Docker build |
@@ -145,7 +148,7 @@ Implemented:
 - Environment-backed settings and structured JSON logs.
 - Tenant/project/job queue tables.
 - Ontology version, published query index, and append-only audit tables.
-- Worker queue claim/fail/retry loop (no handlers yet).
+- Worker queue claim/fail/retry loop with `import_csv`, `materialize_links`, and `purge_expired` handlers.
 - Health and readiness endpoints.
 - Next.js shell with live API health, ontology pages, a read-only visual ontology map, a YAML draft editor, version rollback, and object/link/action/shared-property/interface form designers.
 - Visual ontology map: published object types as nodes, link types as directed edges, search and highlight, zoom/pan, and detail panels for object properties, interfaces, related actions, and relationship mappings.
@@ -158,14 +161,16 @@ Implemented:
 - Object instance persistence with tenant/project scoping, active-primary-key uniqueness, soft archive, and optimistic `revision`.
 - Manual object entry through `system:create/update/archive:<ObjectType>` semantics: field validation from published schema, title recomputation, unique-property checks, `If-Match`, `Idempotency-Key`, audit, outbox, and idempotent retry.
 - Object list/search/pagination, object detail, and outgoing/incoming relationship reads by link type.
+- CSV import: multipart upload, ten-row preview with inferred mapping, insert/upsert, per-row validation errors with line/row/column/raw value, partial success, cancellation, downloadable error CSV, seven-day retention purge, and idempotent foreign-key link materialization.
 - Dev-only tenant/project context lookup for the no-login Web pages.
 - CI and local/docker run paths.
 
 Deliberately not implemented yet:
 
 - Registration, login, sessions, invitations.
-- CSV import, relationship materialization, and the Web object browser/manual forms.
+- Web object browser/manual forms (E2-T4).
 - Action runtime, approvals, and outbox delivery/query APIs.
+- S3/MinIO-backed import storage adapter; the service uses a local filesystem adapter behind the same interface.
 - Real MCP protocol handling. `POST /mcp` returns `501 MCP_NOT_IMPLEMENTED`.
 
 ## Security notes
@@ -180,10 +185,10 @@ Deliberately not implemented yet:
 
 ## Next milestone
 
-E1 is complete and accepted. E2-T1 object persistence/manual-entry APIs and
-E2-T2 instance-aware publish validation are implemented and verified. The next E2
-slice is CSV import and relationship materialization, followed by the Web object
-browser. Docker image builds remain a CI/environment check because this machine
-has no Docker CLI/daemon.
+E1 is complete and accepted. E2-T1 object persistence/manual-entry APIs,
+E2-T2 instance-aware publish validation, and E2-T3 CSV import/relationship
+materialization are implemented and verified. The next E2 slice is the Web
+object browser and manual forms, followed by E2 acceptance. Docker image builds
+remain a CI/environment check because this machine has no Docker CLI/daemon.
 Authentication is deferred and must be completed before any real customer
 deployment. See `docs/PROGRESS.md` for the current order.

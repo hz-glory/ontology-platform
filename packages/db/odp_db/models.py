@@ -319,6 +319,123 @@ class ObjectLink(TimestampMixin, Base):
     to_object: Mapped[ObjectRecord] = relationship(foreign_keys=[to_object_id])
 
 
+class ImportJob(TimestampMixin, Base):
+    """A queued or completed CSV import task."""
+
+    __tablename__ = "import_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'succeeded', 'partial', 'failed', 'cancelled')",
+            name="ck_import_jobs_status",
+        ),
+        CheckConstraint("mode IN ('insert', 'upsert')", name="ck_import_jobs_mode"),
+        CheckConstraint("file_size >= 0", name="ck_import_jobs_file_size"),
+        CheckConstraint("row_count >= 0", name="ck_import_jobs_row_count"),
+        Index(
+            "ix_import_jobs_tenant_project_created",
+            "tenant_id",
+            "project_id",
+            "created_at",
+        ),
+        Index("ix_import_jobs_project_status", "project_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    object_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="queued", server_default="queued"
+    )
+    mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="insert", server_default="insert"
+    )
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    file_size: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    file_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    row_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    mapping: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    options: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    stats: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    queue_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("job_queue.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    requested_by_subject: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    requested_by_actor_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    requested_by_actor_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    file_purged_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    error: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+
+
+class ImportJobError(TimestampMixin, Base):
+    """One row-level import error from the original CSV file."""
+
+    __tablename__ = "import_job_errors"
+    __table_args__ = (
+        CheckConstraint("row_number >= 1", name="ck_import_job_errors_row_positive"),
+        Index(
+            "ix_import_job_errors_job_row",
+            "import_job_id",
+            "row_number",
+            "id",
+        ),
+        Index("ix_import_job_errors_project", "project_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    import_job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("import_jobs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    row_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    line_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    column_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    property_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    code: Mapped[str] = mapped_column(String(80), nullable=False)
+    message: Mapped[str] = mapped_column(String(1024), nullable=False)
+    raw_value: Mapped[str | None] = mapped_column(String(4096), nullable=True)
+
+
 class IdempotencyKey(TimestampMixin, Base):
     """Completed write keyed by the client's Idempotency-Key header."""
 

@@ -12,7 +12,7 @@
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑   | E2：对象数据核心（进行中；认证/成员仍延后）                         |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
-| E2 状态   | T1 对象实例 + 手工录入 API、T2 实例感知发布检查完成；下一项为 CSV 导入      |
+| E2 状态   | T1 对象实例 + 手工录入 API、T2 实例感知发布检查、T3 CSV 导入与关系物化已完成；下一项为 Web 对象浏览器      |
 | 工作区     | 本文件提交后应保持 clean                                |
 
 
@@ -162,10 +162,26 @@
   - 归档对象仍计数；动作被 compensation 引用时禁止删除。
   - `validate_draft` 与 `publish` 共用检查，返回 stage=`data_compatibility` 的结构化 `ValidationIssue`；失败整体回滚。
   - 新增 6 个纯规则测试、4 个真实 PostgreSQL 发布/放行测试和 1 个 API 集成测试；`make check` 真实 PostgreSQL 109 passed，`alembic check` 无漂移。
+- **E2-T3：CSV 导入与关系物化**
+  - 新增迁移 `0004_csv_imports` 与模型：`import_jobs`、`import_job_errors`；记录文件元数据、映射、统计、取消、7 天保留与 `file_purged_at`。
+  - 新增 `odp_core.csv_import` 纯内核：UTF-8/BOM、逗号分隔、重复/空表头、行号与原始物理行号、10 万行上限、列映射建议/校验、标量 JSON 类型转换、原始值保留。
+  - 新增 `odp_core.storage`：`ObjectStorage` 接口 + `LocalObjectStorage`（原子写入、路径逃逸防护）；S3/MinIO 适配器留待部署阶段替换。
+  - 新增 `odp_db.import_service.ImportService`：
+    - multipart 上传 → object type → 映射 → 预览 10 行 → insert/upsert → 异步 `import_csv` job；创建即返回 202。
+    - 行级错误含 rowNumber / lineNumber / column / property / code / message / rawValue；支持部分成功、错误 CSV 下载、取消 queued/running job。
+    - upsert 以主键匹配；空单元格表示保留原值；insert 模式空值按缺失必填处理；按 titleKey 重算 title。
+    - 每行同事务写 `object.imported` 审计（before/after）与 outbox；导入任务自身写 `import.queued/started/completed` 审计。
+    - foreignKey 关系物化支持 from/to 两侧，删除后重建保证幂等；one_to_one 冲突跳过；many_to_many join 类型暂不物化。
+    - `purge_expired` 清理完成后超过 7 天的上传文件，仅清文件、保留 job 与错误历史。
+  - 新增 REST：`POST/GET /projects/{id}/imports`、`POST .../imports/preview`、`GET .../imports/{id}`、`POST .../imports/{id}/cancel`、`GET .../imports/{id}/errors.csv`。
+  - Worker 注册 `import_csv`、`materialize_links`、`purge_expired` 三个 handler；补充 `odp_worker.__main__`，使 `python -m odp_worker` 与 Docker Compose command 能真正启动 worker。
+  - 本地 Docker/开发存储：`IMPORT_STORAGE_DIR`、上传/行数/分页/保留配置；Compose 增加共享 `odp-imports` volume。
+  - 测试：CSV 解析/映射单测、无 DB API 路由单测、真实 PostgreSQL service 测试（部分成功、upsert、默认值、关系双向幂等、取消、跨租户、保留/purge）和 multipart API 端到端测试。
 
 ### 当前暂停点
 
-- E2-T2 已完成并验证；等待用户确认后继续 E2-T3（CSV 导入与关系物化），不自动开始。
+- E2-T3 已完成并验证；等待用户确认后继续 E2-T4（Web 对象浏览器与手工表单），不自动开始。
+- T3 决策：导入文件先走本地存储适配器，S3/MinIO 适配器在部署阶段替换；接口不变。7 天保留从任务完成时刻起算，`purge_expired` 由每日调度入队，当前里程碑只提供 handler 与服务方法。
 - T5 决策：保留 retail pack 的 `AssignSupplier` 双 `objectRef` 参数；模板安装产生 `ACTION_TARGET_AMBIGUOUS` warning，索引里的 `target_object_type` 暂为 null。多目标动作的显式 target 语义留待后续处理。
 - T7 决策：真实登录前，Web 通过 dev-only context endpoint 将 `tenant/project` slug 解析为 UUID；E4 接入会话后替换该依赖。
 - T8 决策：校验/Diff/发布都会先保存当前 YAML；冲突只提示重新加载，不自动合并。丢弃保留 T4 API 语义（删除 draft），Web 随后从最新 published 版本导入重建 draft。
@@ -410,7 +426,7 @@ PRD 对应：4.5–4.7、5.7–5.8、7.3。目标：
   - 删除被其他动作用作 compensation 的动作时阻止发布，避免悬空引用。
   - `validate_draft` 与 `publish` 共用同一套发布兼容性检查，返回 stage=`data_compatibility` 的结构化 `ValidationIssue`，路径精确到 ObjectType/LinkType/ActionType。
   - 仍允许无实例类型的自由演进；实例数量通过 `InstanceInventory` 注入，不进入 ontology kernel。
-- [ ] **E2-T3：CSV 导入与关系物化**
+- [x] **E2-T3：CSV 导入与关系物化**
   - 上传 → object type → 字段映射 → 预览 → insert/upsert → 异步 job。
   - 行级错误报告、部分成功、取消、`object.imported` 审计、upsert 重算 title。
   - 按 reference/foreignKey 物化 `object_links`；关系重建幂等。
@@ -478,9 +494,45 @@ PRD 对应：4.5–4.7、5.7–5.8、7.3。目标：
 - 发布守卫纯规则测试单独运行 6 passed；无 `ODP_TEST_DATABASE_URL` 时 PostgreSQL 集成测试按预期 skip。
 - `alembic check`：无模型漂移；本任务未改变数据库 schema。
 
+### 5.6 E2-T3 关键决策
+
+1. **存储先本地、接口先稳定**
+   - `ObjectStorage` 只暴露 `put/get/delete`，导入服务只依赖该协议。
+   - 当前 `LocalObjectStorage` 落在 `IMPORT_STORAGE_DIR`（默认 `var/imports`），Docker 使用共享 `odp-imports` volume；S3/MinIO 适配器后续替换，不改变 API 或 job。
+2. **预览与执行共用解析规则**
+   - `odp_core.csv_import` 不依赖数据库/HTTP；预览和 worker 使用同一套表头、行号、映射、类型转换逻辑。
+   - 预览只返回前 10 行，并返回自动建议映射；提交时仍重新解析和校验，避免预览后文件被替换。
+3. **行级部分成功**
+   - 每个数据行独立 savepoint；行失败写入 `import_job_errors`，成功行继续提交。
+   - 状态：至少一行成功且有失败 → `partial`；全部失败 → `failed`；全部成功 → `succeeded`。
+   - 错误报告保留原始物理行号（含被跳过的空行和带引号换行），可直接对照原 CSV。
+4. **upsert 语义**
+   - 以主键匹配 active 对象；主键本身不可在 upsert 中改变。
+   - 空单元格在 upsert 中表示“保留现有值”；insert 中表示缺失，必填校验照常执行。
+   - 与手工录入共享 `build_object_data`，仅通过 `allow_form_hidden=True` 允许 CSV 写入 `projections.form: false`、array/struct 等表单不渲染字段。
+5. **关系物化**
+   - 只处理带 `foreignKey` 的 link type；根据导入类型位于 `from` 或 `to` 选择匹配方向。
+   - 先删除导入对象锚定的旧关系再重建，重复导入保持幂等；one_to_one 冲突计入 `linksSkipped`。
+   - `many_to_many`/join 类型暂不自动物化，避免与 join 配置的双向语义冲突。
+6. **保留与清理**
+   - 上传文件默认保留 7 天，保留时钟从任务完成时刻起算。
+   - `purge_expired` 只删除文件并写 `file_purged_at`，job 与行级错误保留，错误报告仍可下载。
+   - 当前仓库没有常驻调度器；每日入队由部署侧调度或后续运维任务负责。
+
+### 5.7 E2-T3 验证记录
+
+- 纯内核：`tests/test_csv_import.py` 覆盖 BOM、重复/空表头、超行数、带引号换行行号、映射建议、必填/主键映射、类型转换与错误列。
+- API 路由：`tests/test_api_imports.py` 覆盖 multipart 预览、202 创建、非法 mapping JSON、取消失败冲突、错误 CSV 头、OpenAPI 路由注册。
+- 真实 PostgreSQL service：`tests/test_import_service_pg.py` 覆盖部分成功与行号、upsert title/revision/审计 before-after、空单元格保留、关系双向物化与重复导入幂等、queued 取消、mapping 校验、跨租户、文件元数据与 purge。
+- 真实 PostgreSQL API：`tests/test_api_imports_pg.py` 覆盖 multipart 预览 → 202 创建 → 执行 → 详情/错误下载 → 跨项目 404，以及 queued 取消和非 CSV 拒绝。
+- 迁移：`0004_csv_imports` 应用成功，`alembic check` 无漂移；带 PG env 全量测试通过。
+- 集成测试使用独立 `odp_test` 数据库，避免常驻 worker 消费测试创建的队列任务；`odp` 仍用于 API/worker 运行时。
+- `ruff` / `mypy` 通过；`npm` 侧本任务未改动。
+- Docker 仅静态验证：Compose 增加 `odp-imports` 共享 volume，镜像预创建 `/var/lib/odp/imports`。
+
 ## 6. 下次继续的确切步骤
 
-一次只做一项；每项完成、验证、提交后再进入下一项。下一项是 **E2-T3**；以下 E1 记录保留作为历史。
+一次只做一项；每项完成、验证、提交后再进入下一项。下一项是 **E2-T4**；以下 E1 记录保留作为历史。
 
 - [x] **T1：Ontology kernel**
   - 新建 `packages/core/odp_core/ontology/`：
@@ -591,6 +643,15 @@ uv run alembic -c packages/db/alembic.ini upgrade head
 uv run python scripts/seed.py
 ```
 
+集成测试使用单独的数据库（例如 `odp_test`），避免正在运行的 worker 消费测试创建的导入任务：
+
+```bash
+createdb -h /private/tmp/odp-pgdata odp_test   # 或通过 SQLAlchemy 执行 CREATE DATABASE
+export ODP_TEST_DATABASE_URL='postgresql+psycopg://odp:odp@/odp_test?host=/private/tmp/odp-pgdata'
+DATABASE_URL="$ODP_TEST_DATABASE_URL" uv run alembic -c packages/db/alembic.ini upgrade head
+uv run pytest
+```
+
 停止：
 
 ```bash
@@ -663,7 +724,7 @@ npm run build
 - [x] 对象列表/搜索/分页、详情、link 出入边 REST API
 - [x] 单元/API/真实 PostgreSQL 测试；迁移往返与 `alembic check`
 - [x] E2-T2 发布时实例感知破坏性变更检查
-- [ ] E2-T3 CSV 导入与关系物化
+- [x] E2-T3 CSV 导入与关系物化（迁移 `0004_csv_imports`）
 - [ ] E2-T4 Web 对象浏览器与手工表单
 - [ ] E2-T5 E2 验收与收口
 

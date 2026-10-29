@@ -33,6 +33,7 @@ tmp/
 # Local data
 postgres-data/
 minio-data/
+var/
 
 # TypeScript incremental build
 *.tsbuildinfo

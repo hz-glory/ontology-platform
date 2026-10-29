@@ -225,3 +225,69 @@ class ObjectLinkListResponse(ApiModel):
     total: int
     limit: int
     offset: int
+
+
+class ImportPreviewIssue(ApiModel):
+    code: str
+    message: str
+    column: str | None = None
+    property: str | None = None
+
+
+class ImportPreviewRowResponse(ApiModel):
+    row_number: int
+    line_number: int
+    values: dict[str, Any]
+    issues: list[ImportPreviewIssue]
+
+
+class ImportPreviewResponse(ApiModel):
+    columns: list[str]
+    total_rows: int
+    mapping: dict[str, str]
+    suggested_mapping: dict[str, str]
+    rows: list[ImportPreviewRowResponse]
+
+
+class ImportErrorResponse(ApiModel):
+    id: uuid.UUID
+    row_number: int
+    line_number: int | None = None
+    column: str | None = None
+    property: str | None = None
+    code: str
+    message: str
+    raw_value: str | None = None
+    created_at: datetime
+
+
+class ImportJobResponse(ApiModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    object_type: str
+    status: str
+    mode: str
+    filename: str
+    file_size: int
+    row_count: int
+    mapping: dict[str, str]
+    options: dict[str, Any]
+    stats: dict[str, Any]
+    error: str | None = None
+    requested_by: str | None = None
+    cancel_requested_at: datetime | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    expires_at: datetime
+    file_purged_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+    errors: list[ImportErrorResponse] = Field(default_factory=list)
+    error_count: int = 0
+
+
+class ImportJobListResponse(ApiModel):
+    items: list[ImportJobResponse]
+    total: int
+    limit: int
+    offset: int
