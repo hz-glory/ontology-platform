@@ -10,7 +10,7 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**E1 complete and accepted; E2 object data in progress (T1–T4 delivered)** —
+**E1 and E2 complete and accepted (E2 T1–T5 delivered)** —
 repository, local runtime, migrations, health checks, and CI are in place. The
 ontology core includes validation, diff, versioned drafts, publish/rollback,
 template install, seed data, the REST API, Web pages for objects, links, actions,
@@ -27,7 +27,10 @@ error reports, cancellation, seven-day file retention, and foreign-key
 relationship materialization. E2-T4 adds the Web object data browser with
 shareable search/filter/sort/pagination state, generated create/edit forms,
 archive and revision-conflict handling, relationship counts, available-action
-contracts, and object audit timelines.
+contracts, and object audit timelines. E2-T5 adds the end-to-end acceptance
+suite (concurrent edits, idempotent retries, tenant isolation, archive hiding,
+CSV partial success, relationship counts) and verifies the Web flow in a real
+browser.
 Object forms cover basics, properties, primary/title keys, new object types,
 and interface assignment; link forms cover
 from/to, cardinality, foreign keys, many-to-many joins, and reference checks;
@@ -167,6 +170,7 @@ Implemented:
 - Object data Web browser: title key plus up to five configurable columns, fuzzy search, typed filters (`eq/neq/in/contains/gt/lt`, max five), sorting (max two), pagination, empty states, and shareable URL state.
 - Object detail Web page: grouped properties, outgoing/incoming links grouped by link type with counts, available action contracts, object audit timeline, edit and archive entry points.
 - Generated object create/edit forms from the published schema: `projections.form=false` fields hidden, complex types edited as JSON, high/critical object types hide Web write entry points, and writes use system data-entry actions with `Idempotency-Key`/`If-Match`.
+- E2 acceptance suite (`tests/test_e2_acceptance_pg.py`): concurrent edit winner/loser, idempotent retry and payload conflict, tenant isolation, archive hiding, CSV partial success with error report, relationship direction/counts, and filter/sort.
 - CSV import: multipart upload, ten-row preview with inferred mapping, insert/upsert, per-row validation errors with line/row/column/raw value, partial success, cancellation, downloadable error CSV, seven-day retention purge, and idempotent foreign-key link materialization.
 - Dev-only tenant/project context lookup for the no-login Web pages.
 - CI and local/docker run paths.
@@ -190,10 +194,10 @@ Deliberately not implemented yet:
 
 ## Next milestone
 
-E1 is complete and accepted. E2-T1 object persistence/manual-entry APIs,
+E1 and E2 are complete and accepted. E2-T1 object persistence/manual-entry APIs,
 E2-T2 instance-aware publish validation, E2-T3 CSV import/relationship
-materialization, and E2-T4 Web object browser/manual forms are implemented and
-verified. The next E2 slice is E2 acceptance and close-out. Docker image builds
-remain a CI/environment check because this machine has no Docker CLI/daemon.
-Authentication is deferred and must be completed before any real customer
-deployment. See `docs/PROGRESS.md` for the current order.
+materialization, E2-T4 Web object browser/manual forms, and E2-T5 acceptance are
+implemented and verified. The next milestone is E3 action runtime. Docker image
+builds remain a CI/environment check because this machine has no Docker
+CLI/daemon. Authentication is deferred and must be completed before any real
+customer deployment. See `docs/PROGRESS.md` for the current order.

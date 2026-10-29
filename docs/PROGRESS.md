@@ -10,9 +10,9 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | E2：对象数据核心（进行中；认证/成员仍延后）                         |
+| 当前里程碑   | E3：动作运行时核心（待开始）；认证/成员仍延后                       |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
-| E2 状态   | T1 对象实例 + 手工录入 API、T2 实例感知发布检查、T3 CSV 导入与关系物化、T4 Web 对象浏览器与手工表单已完成；下一项为 E2 验收 |
+| E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | 工作区     | 本文件提交后应保持 clean                                |
 
 
@@ -185,10 +185,19 @@
   - 详情展示分组属性、出边/入边按 Link Type 分组计数、可用动作契约、最近 50 条审计；编辑/归档通过系统数据录入 action，冲突显示 `VERSION_CONFLICT` 和当前 revision。
   - 表单由 published schema 生成；`projections.form=false` 不渲染，复杂 struct/array/shared 类型使用 JSON 输入；high/critical 对象隐藏 Web 写入口。
   - 当前不提供 CSV 导入 Web 页面，空状态明确指向 E2-T3 REST 导入端点；动作运行时仍未接入，详情只展示“E3 可用”的动作契约。
+- **T5 完成：E2 验收与收口**
+  - 新增 `tests/test_e2_acceptance_pg.py`，通过真实 API + PostgreSQL 覆盖：并发编辑单胜出、幂等重试与 payload 冲突、跨租户隔离、归档后列表/详情/审计隐藏、CSV 部分成功与错误报告、关系物化方向与计数、筛选排序。
+  - 全新临时库 `odp_e2_accept` 完成 `upgrade head → check → downgrade base → upgrade head` 往返，seed 连续执行两次幂等；52 个 PostgreSQL 集成/验收测试在全新库通过。
+  - headless Chrome 完成 Web E2E：新建 → 详情 → 并发冲突提示 → 重新加载保存 → 归档隐藏 → 列表筛选 → 重置；无控制台错误。
+  - 发现并修复验收环境问题：T4 期间在生产 `next build` 后未重启 `next dev`，导致客户端 chunk 404、页面未 hydrate；清理 `.next` 并重启 dev server 后恢复正常。这不是代码缺陷，但已作为验收步骤记录。
+  - 全量 `make check` 通过 140 passed；`ruff`/`mypy`/schema validation 通过；`alembic check` 无漂移；Docker 仍只做静态检查（本机无 CLI/daemon）。
 
 ### 当前暂停点
 
-- E2-T4 已完成并验证；等待用户确认后继续 E2-T5（E2 验收与收口），不自动开始。
+- E2-T5 已完成并验收；E2 对象数据核心整体交付。等待用户确认后再进入 E3（动作运行时核心），不自动开始。
+- D5 决策：E2 验收以真实 API + PostgreSQL 为主，Web E2E 使用无头 Chrome 走真实表单交互；并发编辑用线程 + 项目行锁验证，不用 mock。
+- D5 决策：验收临时库在用完后删除；demo 库只保留 `SMOKE-O-1/2/3` 三条可见 Order，E2E 与归档对象均不可见。
+- D5 注意：`next dev` 运行期间不要执行 `next build`，否则 `.next` 缓存会被覆盖，导致客户端 chunk 404 和 hydration 失效；验收前确认页面已 hydrate。
 - T4 决策：筛选/排序语法使用重复 query 参数，便于 URL 分享和 curl 复现；服务端只接受 published schema 中存在的属性，复杂类型拒绝不支持的 operator。
 - T4 决策：对象详情的关系数量逐 Link Type 查询（`limit=5` 预览 + `total`），避免新增聚合端点；自引用 Link Type 同时出现在出边和入边。
 - T4 决策：Web 写操作走 server action，Idempotency-Key 在浏览器生成；update/archive 携带页面读取到的 revision，冲突只提示重新加载，不自动合并。
@@ -421,7 +430,7 @@ PRD 对应：4.1–4.4、5.4、5.5、5.6、7.3、11.2 Phase 3。
 
 **T10 验收结果（2026-10-28）**：上述 E1 验收项全部通过。真实 PostgreSQL 使用临时库 `odp_accept`，迁移全新升级/降级往返、`alembic check`、seed 幂等和 13 个集成测试通过；API 覆盖非法 pack、revision 冲突、索引与审计、导出内容；Web + headless Chrome 覆盖 validate → diff → publish v2 → 回滚 v1 → 再发布 v3，并验证 editor 回滚后的内容恢复。唯一未实际执行的是 Docker 镜像构建：本机没有 Docker CLI/daemon，只做了 Compose/Dockerfile 静态检查，CI 仍保留真实构建。
 
-## 5. E2 对象数据核心（进行中）
+## 5. E2 对象数据核心（已完成并验收）
 
 PRD 对应：4.5–4.7、5.7–5.8、7.3。目标：
 
@@ -447,7 +456,7 @@ PRD 对应：4.5–4.7、5.7–5.8、7.3。目标：
   - 列表（标题键 + 最多 5 列）、搜索、筛选、排序、分页、空状态。
   - 详情（属性、出入边、可用动作、审计时间线）、新建/编辑/归档、冲突提示。
   - 表单由 published schema 生成；`form: false` 不渲染；high/critical 隐藏写入口。
-- [ ] **E2-T5：E2 验收与收口**
+- [x] **E2-T5：E2 验收与收口**
   - 并发编辑、幂等重试、跨租户、归档后列表隐藏、CSV 部分成功、关系计数、Web E2E。
   - README/PROGRESS、迁移、seed、Docker 静态检查收口。
 
@@ -582,9 +591,23 @@ PRD 对应：4.5–4.7、5.7–5.8、7.3。目标：
 - 本地演示库保留 `SMOKE-O-1/2/3` 三条 Order 数据用于手工验收；归档对象 `SMOKE-DEL-1` 默认列表不可见。
 - Docker 静态检查未新增内容；当前机器仍无 Docker CLI/daemon，镜像构建继续由 CI 验证。
 
+### 5.10 E2-T5 验收记录（2026-10-29）
+
+- 验收测试：新增 `tests/test_e2_acceptance_pg.py`，以真实 FastAPI + PostgreSQL 覆盖 3 条主链路：
+  1. 创建 → 同 key 重试同结果 → 不同 payload 返回 `ACTION_ALREADY_EXECUTED`；stale `If-Match` 返回 `VERSION_CONFLICT`；双线程同 revision 并发更新恰好一胜一冲突；归档后列表/详情/审计不可见。
+  2. 跨租户：其他 principal 读取/写入返回 `PROJECT_NOT_FOUND`，本租户数据不受影响。
+  3. CSV：预览校验 → 部分成功（2 成功 / 1 失败）→ 错误 CSV 下载 → 关系按 `OrderSupplier` 双向物化 → 出/入边计数与筛选排序 → `object.imported` 审计。
+- 全量 `make check`（`ODP_TEST_DATABASE_URL` 指向 PostgreSQL）通过 **140 passed**；`ruff`、`mypy`、schema validation 通过。
+- 全新临时库 `odp_e2_accept`：`upgrade head → alembic check → downgrade base → upgrade head` 往返成功；seed 连续执行两次，第二次输出 `already published`；52 个 PostgreSQL 集成/验收测试在该全新库通过。验收后临时库已删除。
+- Web E2E（headless Chrome + CDP，真实表单交互）：新建 Order → 详情 revision 1 与审计 → 打开编辑后由 API 抢先写入 → 提交显示 `VERSION_CONFLICT`/当前 revision/重新加载 → 重载后保存成功 revision 3 → 归档后列表隐藏 → 列表按 `status:eq:draft` 筛选只显示草稿 → 重置恢复。全程无控制台错误。
+- 验收过程中发现：T4 期间在 `next dev` 运行中执行了 `next build`，覆盖 `.next` 导致客户端 chunk 404、页面未 hydrate；清理 `.next` 并重启 dev server 后恢复。已记录为环境注意事项，非代码缺陷。
+- 迁移 head 保持 `0004_csv_imports`；`alembic check` 无漂移。Docker 仍仅静态检查：Compose 服务 `api/migrate/worker/mcp/web/postgres/minio/mailhog`、`odp-imports/odp-minio/odp-postgres` 卷与 `infra/docker/python.Dockerfile`、`apps/web/Dockerfile` 均存在且可解析；本机无 Docker CLI/daemon，镜像构建继续由 CI 验证。
+- 演示库清理：E2E 与失败重试产生的 `E2E-*` 对象全部归档，仅保留 `SMOKE-O-1/2/3` 可见数据。
+- E2 验收项（并发编辑、幂等重试、跨租户、归档隐藏、CSV 部分成功、关系计数、Web E2E、迁移、seed、README/PROGRESS）全部通过。
+
 ## 6. 下次继续的确切步骤
 
-一次只做一项；每项完成、验证、提交后再进入下一项。下一项是 **E2-T5**；以下 E1 记录保留作为历史。
+一次只做一项；每项完成、验证、提交后再进入下一项。下一项是 **E3（动作运行时核心）**；以下 E1/E2 记录保留作为历史。
 
 - [x] **T1：Ontology kernel**
   - 新建 `packages/core/odp_core/ontology/`：
@@ -769,7 +792,7 @@ npm run build
 - [x] T9d Web 共享属性/接口表单 + T9 收口
 - [x] T10 E1 端到端验收与提交
 
-### E2 对象数据核心（当前）
+### E2 对象数据核心（已完成并验收）
 
 - [x] E2-T1 对象实例持久化 + 手工录入 API（迁移 `0003_object_instances`）
 - [x] 对象 create/update/archive、revision、软归档、title、字段校验、幂等、审计、outbox
@@ -778,7 +801,7 @@ npm run build
 - [x] E2-T2 发布时实例感知破坏性变更检查
 - [x] E2-T3 CSV 导入与关系物化（迁移 `0004_csv_imports`）
 - [x] E2-T4 Web 对象浏览器与手工表单
-- [ ] E2-T5 E2 验收与收口
+- [x] E2-T5 E2 验收与收口（`tests/test_e2_acceptance_pg.py`、Web E2E、全新库迁移/seed）
 
 ### 延后（不是取消）
 
