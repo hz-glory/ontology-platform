@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import os
 import uuid
@@ -425,9 +426,7 @@ def test_api_object_manual_entry_flow(api_context: ApiContext) -> None:
     )
     assert stale.status_code == 409
     assert stale.json()["error"]["code"] == "VERSION_CONFLICT"
-    assert stale.json()["error"]["details"] == [
-        {"expectedRevision": 1, "actualRevision": 2}
-    ]
+    assert stale.json()["error"]["details"] == [{"expectedRevision": 1, "actualRevision": 2}]
 
     archived = api_context.client.delete(
         f"{base}/O-1",
@@ -443,3 +442,60 @@ def test_api_object_manual_entry_flow(api_context: ApiContext) -> None:
     listed_after_archive = api_context.client.get(base)
     assert listed_after_archive.status_code == 200
     assert listed_after_archive.json()["total"] == 0
+
+
+def test_publish_api_blocks_destructive_change_with_instances(
+    api_context: ApiContext,
+) -> None:
+    _publish_installed_template(api_context)
+
+    created = api_context.client.post(
+        f"/api/v1/projects/{api_context.project_id}/objects/Order",
+        headers={"Idempotency-Key": "guard-api-order"},
+        json={
+            "data": {
+                "orderId": "O-GUARD",
+                "orderNumber": "ORD-GUARD",
+                "status": "draft",
+                "totalAmount": {"amount": "10.00", "currency": "CNY"},
+                "createdAt": "2026-10-29T10:00:00Z",
+            }
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    draft = api_context.client.get(f"/api/v1/projects/{api_context.project_id}/ontology/draft")
+    assert draft.status_code == 200, draft.text
+    revision = draft.json()["revision"]
+    pack = copy.deepcopy(draft.json()["schema"])
+    order = next(item for item in pack["spec"]["objectTypes"] if item["apiName"] == "Order")
+    order["properties"] = [
+        item for item in order["properties"] if item["apiName"] != "promisedDeliveryDate"
+    ]
+
+    saved = api_context.client.put(
+        f"/api/v1/projects/{api_context.project_id}/ontology/draft",
+        headers={"If-Match": f'"{revision}"'},
+        json=pack,
+    )
+    assert saved.status_code == 200, saved.text
+    saved_revision = saved.json()["revision"]
+
+    validation = api_context.client.post(
+        f"/api/v1/projects/{api_context.project_id}/ontology/draft/validate"
+    )
+    assert validation.status_code == 200, validation.text
+    errors = validation.json()["errors"]
+    match = [issue for issue in errors if issue["code"] == "PROPERTY_REMOVED_WITH_INSTANCES"]
+    assert len(match) == 1
+    assert match[0]["path"] == "ObjectType.Order.properties.promisedDeliveryDate"
+    assert match[0]["stage"] == "data_compatibility"
+
+    publish = api_context.client.post(
+        f"/api/v1/projects/{api_context.project_id}/ontology/draft/publish",
+        headers={"If-Match": f'"{saved_revision}"'},
+    )
+    assert publish.status_code == 422, publish.text
+    error = publish.json()["error"]
+    assert error["code"] == "ONTOLOGY_INVALID"
+    assert any(detail["code"] == "PROPERTY_REMOVED_WITH_INSTANCES" for detail in error["details"])

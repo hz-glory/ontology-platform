@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-10-28
+> 最后更新：2026-10-29
 
 ## 1. 当前状态
 
@@ -12,7 +12,7 @@
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑   | E2：对象数据核心（进行中；认证/成员仍延后）                         |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
-| E2 状态   | T1 对象实例持久化 + 手工录入 API 完成；下一项为实例感知发布检查            |
+| E2 状态   | T1 对象实例 + 手工录入 API、T2 实例感知发布检查完成；下一项为 CSV 导入      |
 | 工作区     | 本文件提交后应保持 clean                                |
 
 
@@ -155,11 +155,17 @@
   - 新增 REST API：对象列表/搜索/分页、详情、创建、PATCH、归档、按 link type 查出入边；`ETag` 返回 revision。
   - 新增单元、API、真实 PostgreSQL 集成测试；`make check` 98 passed / 20 skipped（无 PG env），带 PG env 98 passed。
   - 迁移 `0002 → 0003 → 0002 → 0003` 往返和 `alembic check` 通过；本机 pgserver 不带 pg_trgm，迁移自动退化为 btree title 索引，Docker PostgreSQL 仍创建 GIN trigram 索引。
-  - 尚未实现：发布时实例感知破坏性变更检查、CSV 导入、关系物化、Web 对象浏览器/表单、outbox 投递与查询 API。
+  - T1 当时的后续项：CSV 导入、关系物化、Web 对象浏览器/表单、outbox 投递与查询 API；发布检查已在 T2 补齐。
+- **E2-T2：发布时实例感知破坏性变更检查**
+  - 新增 `odp_db.publish_guard` 与 `InstanceInventory`：从 `objects` / `object_links` 注入项目实例计数，不污染 ontology kernel。
+  - 有实例时阻止删除属性、修改属性类型/主键、删除对象/关系类型；新增或改为必填的属性必须提供非 `null` 默认值。
+  - 归档对象仍计数；动作被 compensation 引用时禁止删除。
+  - `validate_draft` 与 `publish` 共用检查，返回 stage=`data_compatibility` 的结构化 `ValidationIssue`；失败整体回滚。
+  - 新增 6 个纯规则测试、4 个真实 PostgreSQL 发布/放行测试和 1 个 API 集成测试；`make check` 真实 PostgreSQL 109 passed，`alembic check` 无漂移。
 
 ### 当前暂停点
 
-- E2-T1 已完成并验证；等待用户确认后继续 E2-T2（发布时实例感知破坏性变更检查），不自动开始。
+- E2-T2 已完成并验证；等待用户确认后继续 E2-T3（CSV 导入与关系物化），不自动开始。
 - T5 决策：保留 retail pack 的 `AssignSupplier` 双 `objectRef` 参数；模板安装产生 `ACTION_TARGET_AMBIGUOUS` warning，索引里的 `target_object_type` 暂为 null。多目标动作的显式 target 语义留待后续处理。
 - T7 决策：真实登录前，Web 通过 dev-only context endpoint 将 `tenant/project` slug 解析为 UUID；E4 接入会话后替换该依赖。
 - T8 决策：校验/Diff/发布都会先保存当前 YAML；冲突只提示重新加载，不自动合并。丢弃保留 T4 API 语义（删除 draft），Web 随后从最新 published 版本导入重建 draft。
@@ -399,10 +405,11 @@ PRD 对应：4.5–4.7、5.7–5.8、7.3。目标：
   - `ObjectService`：create/update/archive、list/detail、link 出入边、字段校验、title 重算、唯一约束、幂等、审计、outbox。
   - REST：`GET/POST /projects/{id}/objects/{objectType}`、`GET/PATCH/DELETE .../{primaryKey}`、`GET .../{primaryKey}/links/{linkType}`。
   - 测试：字段校验单测、API 路由单测、真实 PostgreSQL service/API 集成测试。
-- [ ] **E2-T2：发布时实例感知破坏性变更检查**
-  - 删除属性、修改属性类型/主键、删除对象类型/关系/动作、增加无默认值必填属性时，按对象实例和关系实例数量阻止发布。
-  - 发布校验返回结构化 `ValidationIssue`，Web 能定位到资源。
-  - 仍允许无实例类型的自由演进；不把实例数量塞进 ontology kernel，而在 publish 服务中注入计数。
+- [x] **E2-T2：发布时实例感知破坏性变更检查**
+  - 删除属性、修改属性类型/主键、删除对象类型/关系、增加无默认值必填属性时，按对象实例和关系实例数量阻止发布。
+  - 删除被其他动作用作 compensation 的动作时阻止发布，避免悬空引用。
+  - `validate_draft` 与 `publish` 共用同一套发布兼容性检查，返回 stage=`data_compatibility` 的结构化 `ValidationIssue`，路径精确到 ObjectType/LinkType/ActionType。
+  - 仍允许无实例类型的自由演进；实例数量通过 `InstanceInventory` 注入，不进入 ontology kernel。
 - [ ] **E2-T3：CSV 导入与关系物化**
   - 上传 → object type → 字段映射 → 预览 → insert/upsert → 异步 job。
   - 行级错误报告、部分成功、取消、`object.imported` 审计、upsert 重算 title。
@@ -446,9 +453,34 @@ PRD 对应：4.5–4.7、5.7–5.8、7.3。目标：
 - 覆盖：创建/部分更新/归档、title 重算、必填/类型/enum/shared/objectRef、主键重复、unique 属性重复、revision 冲突、幂等重放、幂等 key 复用冲突、high-risk 角色收紧、API Key 写拒绝、跨租户隔离、搜索分页、出入边关系读取。
 - 运行时 smoke：在 demo 项目用 `SMOKE-1` 完成 create → list/search → PATCH → DELETE；归档后默认列表为 0。审计与 outbox 各留下 `object.created` / `object.updated` / `object.archived` 三条记录，作为 append-only 写入证据。
 
+### 5.4 E2-T2 关键决策
+
+1. **发布兼容性独立于 schema/semantic 校验**
+   - 新增 `odp_db.publish_guard`，输入 latest published pack、draft pack 和 `InstanceInventory`。
+   - `validate_draft` 与 `publish` 都执行同一检查；发布失败仍整体回滚，不留下半发布状态。
+   - 新增 `ValidationStage.DATA_COMPATIBILITY`，错误码稳定为 `OBJECT_TYPE_HAS_INSTANCES`、`PROPERTY_REMOVED_WITH_INSTANCES`、`PROPERTY_TYPE_CHANGE_WITH_INSTANCES`、`PRIMARY_KEY_CHANGE_WITH_INSTANCES`、`REQUIRED_PROPERTY_WITHOUT_DEFAULT`、`LINK_TYPE_HAS_INSTANCES`、`ACTION_TYPE_REFERENCED`。
+2. **归档实例仍参与保护**
+   - 统计对象实例时不按 `deleted_at` 过滤，避免归档数据在新 schema 下无法解释或恢复。
+   - 关系实例按 `object_links.link_type` 全量统计；删除关系实例后才允许删除 Link Type。
+3. **破坏性规则边界**
+   - 对象类型有实例时：禁止删属性、改属性 `dataType`、改主键。
+   - 新增强制属性或把已有属性改为必填时，必须提供非 `null` 默认值，否则阻止发布。
+   - 对象/关系类型无实例时仍可自由演进；引用完整性继续由原 semantic validator 负责。
+   - 动作没有实例，但若被其他动作的 `governance.compensation.action` 引用，删除时阻止发布。
+
+### 5.5 E2-T2 验证记录
+
+- 新增 `tests/test_publish_guard.py`：覆盖有/无实例的属性删除、属性类型、主键、必填属性默认值、对象/关系类型删除和 compensation 引用。
+- 新增真实 PostgreSQL 测试：归档对象仍计数、无实例类型可自由演进、必填属性先阻止后补默认值放行、关系实例存在时阻止删除 Link Type、清理关系实例后同 draft 可发布。
+- 新增 API 集成测试：创建对象后删除 draft 属性，`POST /draft/validate` 返回 `PROPERTY_REMOVED_WITH_INSTANCES`/`data_compatibility`/精确 path，发布返回 `422 ONTOLOGY_INVALID` 与同错误详情。
+- 运行时 smoke：临时 tenant/project 通过 live API 安装模板、发布 v1、创建 Order，再删除属性；validate 返回预期错误，publish 返回 422，临时数据已清理。
+- `make check`：ruff、mypy、pytest、schema 全部通过；真实 PostgreSQL 109 passed。
+- 发布守卫纯规则测试单独运行 6 passed；无 `ODP_TEST_DATABASE_URL` 时 PostgreSQL 集成测试按预期 skip。
+- `alembic check`：无模型漂移；本任务未改变数据库 schema。
+
 ## 6. 下次继续的确切步骤
 
-一次只做一项；每项完成、验证、提交后再进入下一项。下一项是 **E2-T2**；以下 E1 记录保留作为历史。
+一次只做一项；每项完成、验证、提交后再进入下一项。下一项是 **E2-T3**；以下 E1 记录保留作为历史。
 
 - [x] **T1：Ontology kernel**
   - 新建 `packages/core/odp_core/ontology/`：
@@ -630,7 +662,7 @@ npm run build
 - [x] 对象 create/update/archive、revision、软归档、title、字段校验、幂等、审计、outbox
 - [x] 对象列表/搜索/分页、详情、link 出入边 REST API
 - [x] 单元/API/真实 PostgreSQL 测试；迁移往返与 `alembic check`
-- [ ] E2-T2 发布时实例感知破坏性变更检查
+- [x] E2-T2 发布时实例感知破坏性变更检查
 - [ ] E2-T3 CSV 导入与关系物化
 - [ ] E2-T4 Web 对象浏览器与手工表单
 - [ ] E2-T5 E2 验收与收口

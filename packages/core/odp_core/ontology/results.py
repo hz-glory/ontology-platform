@@ -17,6 +17,7 @@ class ValidationStage(StrEnum):
     PACK_SEMANTIC = "pack_semantic"
     OVERLAY_SCHEMA = "overlay_schema"
     OVERLAY_SEMANTIC = "overlay_semantic"
+    DATA_COMPATIBILITY = "data_compatibility"
 
 
 @dataclass(frozen=True, slots=True)

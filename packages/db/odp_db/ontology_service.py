@@ -47,10 +47,13 @@ from odp_db.models import (
     ActionTypeIndex,
     AuditEvent,
     LinkTypeIndex,
+    ObjectLink,
+    ObjectRecord,
     ObjectTypeIndex,
     OntologyVersion,
     Project,
 )
+from odp_db.publish_guard import InstanceInventory, validate_publish_compatibility
 
 
 class OntologyServiceError(Exception):
@@ -430,7 +433,17 @@ class OntologyService:
         draft = self._draft(project_id)
         if draft is None:
             raise DraftNotFound(project_id)
-        return self.validate_pack(draft.schema_json)
+        validation = self.validate_pack(draft.schema_json)
+        published = self._latest_published(project_id)
+        if published is not None:
+            validation = validation.merge(
+                validate_publish_compatibility(
+                    published.schema_json,
+                    draft.schema_json,
+                    self._instance_inventory(project_id),
+                )
+            )
+        return validation
 
     def diff_draft(self, project_id: uuid.UUID, principal: Principal) -> OntologyDiff:
         require_role(principal, MEMBER_ROLES)
@@ -738,10 +751,18 @@ class OntologyService:
             self._check_revision(draft, expected_revision)
 
             validation = self.validate_pack(draft.schema_json)
+            previous = self._latest_published(project.id)
+            if previous is not None:
+                validation = validation.merge(
+                    validate_publish_compatibility(
+                        previous.schema_json,
+                        draft.schema_json,
+                        self._instance_inventory(project.id),
+                    )
+                )
             if not validation.ok:
                 raise OntologyInvalid(validation)
 
-            previous = self._latest_published(project.id)
             diff = diff_packs(
                 previous.schema_json if previous is not None else {},
                 draft.schema_json,
@@ -923,6 +944,24 @@ class OntologyService:
             )
             .order_by(OntologyVersion.version.desc())
             .limit(1)
+        )
+
+    def _instance_inventory(self, project_id: uuid.UUID) -> InstanceInventory:
+        """Count every instance, including archived objects, for publish guards."""
+
+        object_rows = self.session.execute(
+            select(ObjectRecord.object_type, func.count())
+            .where(ObjectRecord.project_id == project_id)
+            .group_by(ObjectRecord.object_type)
+        )
+        link_rows = self.session.execute(
+            select(ObjectLink.link_type, func.count())
+            .where(ObjectLink.project_id == project_id)
+            .group_by(ObjectLink.link_type)
+        )
+        return InstanceInventory(
+            objects={str(name): int(count) for name, count in object_rows},
+            links={str(name): int(count) for name, count in link_rows},
         )
 
     def _next_version(self, project_id: uuid.UUID) -> int:

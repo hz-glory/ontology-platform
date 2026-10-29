@@ -10,7 +10,7 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**E1 complete and accepted; E2 object data in progress (T1 delivered)** —
+**E1 complete and accepted; E2 object data in progress (T1–T2 delivered)** —
 repository, local runtime, migrations, health checks, and CI are in place. The
 ontology core includes validation, diff, versioned drafts, publish/rollback,
 template install, seed data, the REST API, Web pages for objects, links, actions,
@@ -19,7 +19,9 @@ a YAML draft editor with validate, diff, publish, discard, and revision-conflict
 handling, plus a form-based designer for object types, link types, action types,
 shared properties, and interfaces. E2-T1 adds persisted object and relationship
 instances, manual object entry/update/archive APIs, optimistic revisions,
-idempotency, audit, and outbox writes.
+idempotency, audit, and outbox writes. E2-T2 adds instance-aware publish guards
+that block destructive schema changes when object/link instances exist, including
+archived objects, and surface the problems as structured validation issues.
 Object forms cover basics, properties, primary/title keys, new object types,
 and interface assignment; link forms cover
 from/to, cardinality, foreign keys, many-to-many joins, and reference checks;
@@ -37,8 +39,8 @@ Current implementation status and the next-session handoff are tracked in
 | Python runtime | FastAPI API, worker loop, MCP service shell |
 | Web | Next.js 15 App Router shell, service status page, ontology browser, visual ontology map, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer |
 | Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` + `0003_object_instances` |
-| Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, ontology browser, visual ontology map, YAML draft editing loop, Web version rollback, full T9 form designer |
-| Objects | Persisted object/link instances, manual create/update/archive, field validation, title recomputation, soft archive, revisions, idempotency, audit, outbox |
+| Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, ontology browser, visual ontology map, YAML draft editing loop, Web version rollback, full T9 form designer, instance-aware destructive publish guards |
+| Objects | Persisted object/link instances, manual create/update/archive, field validation, title recomputation, soft archive, revisions, idempotency, audit, outbox; archived instances still protect published schema |
 | API | `/api/v1` ontology draft/version/template/index endpoints, object list/detail/create/update/archive/link endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
 | Local stack | Docker Compose + `make dev` |
 | Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
@@ -162,7 +164,7 @@ Implemented:
 Deliberately not implemented yet:
 
 - Registration, login, sessions, invitations.
-- Instance-aware publish guards, CSV import, relationship materialization, and the Web object browser/manual forms.
+- CSV import, relationship materialization, and the Web object browser/manual forms.
 - Action runtime, approvals, and outbox delivery/query APIs.
 - Real MCP protocol handling. `POST /mcp` returns `501 MCP_NOT_IMPLEMENTED`.
 
@@ -178,9 +180,10 @@ Deliberately not implemented yet:
 
 ## Next milestone
 
-E1 is complete and accepted. E2-T1 object persistence and the manual-entry API
-are implemented and verified. The next E2 slice is instance-aware publish
-validation, followed by CSV import and the Web object browser. Docker image builds
-remain a CI/environment check because this machine has no Docker CLI/daemon.
+E1 is complete and accepted. E2-T1 object persistence/manual-entry APIs and
+E2-T2 instance-aware publish validation are implemented and verified. The next E2
+slice is CSV import and relationship materialization, followed by the Web object
+browser. Docker image builds remain a CI/environment check because this machine
+has no Docker CLI/daemon.
 Authentication is deferred and must be completed before any real customer
 deployment. See `docs/PROGRESS.md` for the current order.

@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import copy
 import os
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import create_engine, func, inspect, select, text
+from sqlalchemy import create_engine, delete, func, inspect, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -33,7 +35,7 @@ from odp_db.object_service import (
     ObjectService,
     ObjectValidationFailed,
 )
-from odp_db.ontology_service import OntologyService
+from odp_db.ontology_service import OntologyInvalid, OntologyService
 
 DATABASE_URL = os.environ.get("ODP_TEST_DATABASE_URL")
 PACK_PATH = (
@@ -610,3 +612,251 @@ def test_object_links_outgoing_and_incoming(project_context: ProjectContext) -> 
         assert incoming.total == 1
         assert incoming.links[0].direction == "incoming"
         assert incoming.links[0].object.primary_key == "O-1"
+
+
+def _order_object(
+    project_context: ProjectContext,
+    primary_key: str,
+    number: str,
+    *,
+    deleted_at: datetime | None = None,
+) -> ObjectRecord:
+    return ObjectRecord(
+        tenant_id=project_context.tenant_id,
+        project_id=project_context.project_id,
+        object_type="Order",
+        primary_key=primary_key,
+        title=number,
+        data=_order_data(primary_key, number),
+        revision=1,
+        deleted_at=deleted_at,
+    )
+
+
+def _draft_pack(project_id: uuid.UUID, principal: Principal) -> tuple[dict[str, Any], int]:
+    with _session() as session:
+        draft = OntologyService(session).get_draft(project_id, principal)
+        return copy.deepcopy(draft.schema_json), draft.revision
+
+
+def test_publish_guard_counts_archived_objects(project_context: ProjectContext) -> None:
+    with _session() as session:
+        session.add_all(
+            [
+                _order_object(project_context, "O-1", "ORD-1001"),
+                _order_object(
+                    project_context,
+                    "O-2",
+                    "ORD-1002",
+                    deleted_at=datetime.now(UTC),
+                ),
+            ]
+        )
+        session.commit()
+
+    pack, revision = _draft_pack(project_context.project_id, project_context.principal)
+    order = next(item for item in pack["spec"]["objectTypes"] if item["apiName"] == "Order")
+    order["properties"] = [
+        item for item in order["properties"] if item["apiName"] != "promisedDeliveryDate"
+    ]
+
+    with _session() as session:
+        service = OntologyService(session)
+        stored = service.put_draft(
+            project_context.project_id,
+            pack,
+            revision,
+            project_context.principal,
+        )
+        validation = service.validate_draft(
+            project_context.project_id,
+            project_context.principal,
+        )
+        removed = [
+            issue for issue in validation.errors if issue.code == "PROPERTY_REMOVED_WITH_INSTANCES"
+        ]
+        assert len(removed) == 1
+        assert removed[0].path == "ObjectType.Order.properties.promisedDeliveryDate"
+        assert "2 object instances" in removed[0].message
+        assert removed[0].stage == "data_compatibility"
+
+        with pytest.raises(OntologyInvalid) as exc_info:
+            service.publish(
+                project_context.project_id,
+                stored.revision,
+                project_context.principal,
+            )
+        assert any(
+            error.code == "PROPERTY_REMOVED_WITH_INSTANCES"
+            for error in exc_info.value.validation.errors
+        )
+
+
+def test_publish_guard_allows_changes_when_type_has_no_instances(
+    project_context: ProjectContext,
+) -> None:
+    pack, revision = _draft_pack(project_context.project_id, project_context.principal)
+    order = next(item for item in pack["spec"]["objectTypes"] if item["apiName"] == "Order")
+    order["primaryKey"] = "orderNumber"
+    order["properties"] = [
+        item for item in order["properties"] if item["apiName"] != "promisedDeliveryDate"
+    ]
+
+    with _session() as session:
+        service = OntologyService(session)
+        stored = service.put_draft(
+            project_context.project_id,
+            pack,
+            revision,
+            project_context.principal,
+        )
+        validation = service.validate_draft(
+            project_context.project_id,
+            project_context.principal,
+        )
+        assert validation.ok
+        published = service.publish(
+            project_context.project_id,
+            stored.revision,
+            project_context.principal,
+        )
+        assert published.published.version == 2
+
+
+def test_publish_guard_requires_default_for_new_required_property(
+    project_context: ProjectContext,
+) -> None:
+    with _session() as session:
+        session.add(_order_object(project_context, "O-1", "ORD-1001"))
+        session.commit()
+
+    pack, revision = _draft_pack(project_context.project_id, project_context.principal)
+    order = next(item for item in pack["spec"]["objectTypes"] if item["apiName"] == "Order")
+    order["properties"].append(
+        {
+            "apiName": "priority",
+            "displayName": "Priority",
+            "dataType": {"type": "string"},
+            "required": True,
+        }
+    )
+
+    with _session() as session:
+        service = OntologyService(session)
+        stored = service.put_draft(
+            project_context.project_id,
+            pack,
+            revision,
+            project_context.principal,
+        )
+        with pytest.raises(OntologyInvalid) as exc_info:
+            service.publish(
+                project_context.project_id,
+                stored.revision,
+                project_context.principal,
+            )
+        assert any(
+            error.code == "REQUIRED_PROPERTY_WITHOUT_DEFAULT"
+            for error in exc_info.value.validation.errors
+        )
+
+        with_default = copy.deepcopy(stored.schema_json)
+        priority = next(
+            item
+            for item in next(
+                item for item in with_default["spec"]["objectTypes"] if item["apiName"] == "Order"
+            )["properties"]
+            if item["apiName"] == "priority"
+        )
+        priority["default"] = "normal"
+        updated = service.put_draft(
+            project_context.project_id,
+            with_default,
+            stored.revision,
+            project_context.principal,
+        )
+        published = service.publish(
+            project_context.project_id,
+            updated.revision,
+            project_context.principal,
+        )
+        assert published.published.version == 2
+
+
+def test_publish_guard_blocks_link_type_removal_until_links_are_deleted(
+    project_context: ProjectContext,
+) -> None:
+    with _session() as session:
+        object_service = ObjectService(session)
+        order = object_service.create_object(
+            project_context.project_id,
+            "Order",
+            _order_data(),
+            project_context.principal,
+            idempotency_key="guard-order",
+        )
+        supplier = object_service.create_object(
+            project_context.project_id,
+            "Supplier",
+            _supplier_data(),
+            project_context.principal,
+            idempotency_key="guard-supplier",
+        )
+
+    with _session() as session:
+        session.add(
+            ObjectLink(
+                tenant_id=project_context.tenant_id,
+                project_id=project_context.project_id,
+                link_type="OrderSupplier",
+                from_object_id=order.id,
+                to_object_id=supplier.id,
+            )
+        )
+        session.commit()
+
+    pack, revision = _draft_pack(project_context.project_id, project_context.principal)
+    pack["spec"]["linkTypes"] = [
+        item for item in pack["spec"]["linkTypes"] if item["apiName"] != "OrderSupplier"
+    ]
+
+    with _session() as session:
+        service = OntologyService(session)
+        stored = service.put_draft(
+            project_context.project_id,
+            pack,
+            revision,
+            project_context.principal,
+        )
+        stored_revision = stored.revision
+        validation = service.validate_draft(
+            project_context.project_id,
+            project_context.principal,
+        )
+        assert [issue.code for issue in validation.errors] == ["LINK_TYPE_HAS_INSTANCES"]
+        assert validation.errors[0].path == "LinkType.OrderSupplier"
+
+        with pytest.raises(OntologyInvalid):
+            service.publish(
+                project_context.project_id,
+                stored_revision,
+                project_context.principal,
+            )
+
+    with _session() as session:
+        session.execute(
+            delete(ObjectLink).where(
+                ObjectLink.project_id == project_context.project_id,
+                ObjectLink.link_type == "OrderSupplier",
+            )
+        )
+        session.commit()
+
+    with _session() as session:
+        service = OntologyService(session)
+        published = service.publish(
+            project_context.project_id,
+            stored_revision,
+            project_context.principal,
+        )
+        assert published.published.version == 2
