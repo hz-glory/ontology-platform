@@ -12,7 +12,7 @@
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
 | 当前里程碑   | E2：对象数据核心（进行中；认证/成员仍延后）                         |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
-| E2 状态   | T1 对象实例 + 手工录入 API、T2 实例感知发布检查、T3 CSV 导入与关系物化已完成；下一项为 Web 对象浏览器      |
+| E2 状态   | T1 对象实例 + 手工录入 API、T2 实例感知发布检查、T3 CSV 导入与关系物化、T4 Web 对象浏览器与手工表单已完成；下一项为 E2 验收 |
 | 工作区     | 本文件提交后应保持 clean                                |
 
 
@@ -177,10 +177,23 @@
   - Worker 注册 `import_csv`、`materialize_links`、`purge_expired` 三个 handler；补充 `odp_worker.__main__`，使 `python -m odp_worker` 与 Docker Compose command 能真正启动 worker。
   - 本地 Docker/开发存储：`IMPORT_STORAGE_DIR`、上传/行数/分页/保留配置；Compose 增加共享 `odp-imports` volume。
   - 测试：CSV 解析/映射单测、无 DB API 路由单测、真实 PostgreSQL service 测试（部分成功、upsert、默认值、关系双向幂等、取消、跨租户、保留/purge）和 multipart API 端到端测试。
+- **T4 完成：Web 对象浏览器与手工表单**
+  - 对象列表 API 增加重复 `filter`（`property:operator:value`，最多 5 个）与 `sort`（`property:asc|desc`，最多 2 个），保留 `q` 模糊搜索；按属性类型做数值/时间/布尔 cast，未知字段或非法值在 SQL 前返回 `INVALID_FILTER`。
+  - 新增对象审计读取 `GET .../objects/{objectType}/{primaryKey}/audit`，返回最近 50 条 append-only 事件；link 读取增加 `direction=outgoing|incoming`。
+  - Web 新增 `/ontology/data`、`/data/[objectType]`、`/data/[objectType]/new`、`/[primaryKey]`、`/[primaryKey]/edit`；导航新增“数据”，原“对象”改为“对象类型”。
+  - 列表支持标题键 + 最多 5 个配置列、列显隐、搜索、筛选、排序、分页、空状态；`q/filter/sort/cols/limit/offset` 全量进入 URL，筛选条件可分享；非法筛选显示 `INVALID_FILTER` 引导页。
+  - 详情展示分组属性、出边/入边按 Link Type 分组计数、可用动作契约、最近 50 条审计；编辑/归档通过系统数据录入 action，冲突显示 `VERSION_CONFLICT` 和当前 revision。
+  - 表单由 published schema 生成；`projections.form=false` 不渲染，复杂 struct/array/shared 类型使用 JSON 输入；high/critical 对象隐藏 Web 写入口。
+  - 当前不提供 CSV 导入 Web 页面，空状态明确指向 E2-T3 REST 导入端点；动作运行时仍未接入，详情只展示“E3 可用”的动作契约。
 
 ### 当前暂停点
 
-- E2-T3 已完成并验证；等待用户确认后继续 E2-T4（Web 对象浏览器与手工表单），不自动开始。
+- E2-T4 已完成并验证；等待用户确认后继续 E2-T5（E2 验收与收口），不自动开始。
+- T4 决策：筛选/排序语法使用重复 query 参数，便于 URL 分享和 curl 复现；服务端只接受 published schema 中存在的属性，复杂类型拒绝不支持的 operator。
+- T4 决策：对象详情的关系数量逐 Link Type 查询（`limit=5` 预览 + `total`），避免新增聚合端点；自引用 Link Type 同时出现在出边和入边。
+- T4 决策：Web 写操作走 server action，Idempotency-Key 在浏览器生成；update/archive 携带页面读取到的 revision，冲突只提示重新加载，不自动合并。
+- T4 决策：列显隐、筛选、排序全部写回 URL；空 `cols=` 表示用户主动隐藏所有配置列，不会回退到默认列。
+- T4 决策：high/critical 只隐藏 Web 入口，API 仍按 builder+ 角色允许受控写入；角色/会话接入 E4 后再统一裁决。
 - T3 决策：导入文件先走本地存储适配器，S3/MinIO 适配器在部署阶段替换；接口不变。7 天保留从任务完成时刻起算，`purge_expired` 由每日调度入队，当前里程碑只提供 handler 与服务方法。
 - T5 决策：保留 retail pack 的 `AssignSupplier` 双 `objectRef` 参数；模板安装产生 `ACTION_TARGET_AMBIGUOUS` warning，索引里的 `target_object_type` 暂为 null。多目标动作的显式 target 语义留待后续处理。
 - T7 决策：真实登录前，Web 通过 dev-only context endpoint 将 `tenant/project` slug 解析为 UUID；E4 接入会话后替换该依赖。
@@ -430,7 +443,7 @@ PRD 对应：4.5–4.7、5.7–5.8、7.3。目标：
   - 上传 → object type → 字段映射 → 预览 → insert/upsert → 异步 job。
   - 行级错误报告、部分成功、取消、`object.imported` 审计、upsert 重算 title。
   - 按 reference/foreignKey 物化 `object_links`；关系重建幂等。
-- [ ] **E2-T4：Web 对象浏览器与手工表单**
+- [x] **E2-T4：Web 对象浏览器与手工表单**
   - 列表（标题键 + 最多 5 列）、搜索、筛选、排序、分页、空状态。
   - 详情（属性、出入边、可用动作、审计时间线）、新建/编辑/归档、冲突提示。
   - 表单由 published schema 生成；`form: false` 不渲染；high/critical 隐藏写入口。
@@ -530,9 +543,48 @@ PRD 对应：4.5–4.7、5.7–5.8、7.3。目标：
 - `ruff` / `mypy` 通过；`npm` 侧本任务未改动。
 - Docker 仅静态验证：Compose 增加 `odp-imports` 共享 volume，镜像预创建 `/var/lib/odp/imports`。
 
+### 5.8 E2-T4 关键决策
+
+1. **筛选与排序协议**
+   - `GET /objects/{objectType}` 接受重复 `filter=property:operator:value`，operator 为 `eq/neq/in/contains/gt/lt`，最多 5 条。
+   - 接受重复 `sort=property:asc|desc`，最多 2 条；未指定时按 `updated_at desc, primary_key asc` 稳定排序。
+   - 属性必须存在于 latest published object type；数值、日期、时间、布尔按属性类型 cast，文本使用 JSONB `->>`，`contains` 使用转义后的 ILIKE。
+   - 未知属性、非法 operator、非法数字/日期、超过条数上限都在执行 SQL 前抛 `INVALID_FILTER` (400)。
+   - `neq` 对缺失/JSON null 属性也返回 true，避免“不等于”遗漏空值对象。
+2. **对象审计读取**
+   - `GET /projects/{projectId}/objects/{objectType}/{primaryKey}/audit?limit=50` 读取 `audit_events` 中 `resource_type=object` 且 `resource_id=object.id` 的事件。
+   - 仍要求 published schema 与 active 对象；归档对象详情本身 404，审计通过历史记录保留。
+   - 返回 `eventType/actorType/before/after/metadata/createdAt`，按 `created_at desc, id desc`。
+3. **关系方向**
+   - link 读取新增 `direction=outgoing|incoming`；未指定时保留原来的双向合并语义。
+   - 详情页按 Link Type 分组，每组独立查询 `limit=5` 预览和 `total` 数量；自引用 Link Type 同时展示出边与入边。
+4. **Web 路由与 URL 状态**
+   - 新增 `/ontology/data` 入口、`/data/[objectType]` 列表、`/new` 新建、`/[primaryKey]` 详情、`/[primaryKey]/edit` 编辑。
+   - 列表的 `q/filter/sort/cols/limit/offset` 全部进入 URL；空 `cols=` 表示用户主动隐藏所有配置列。
+   - 非法筛选不抛全局错误页，而是渲染 `INVALID_FILTER` 引导页并提供清除筛选链接。
+5. **生成表单与写入**
+   - 表单字段来自 published `objectType.config.properties`，`projections.form=false` 不渲染；主键在编辑时只读且不提交。
+   - 复杂 `struct/array/shared/json/objectSet` 使用 JSON textarea；enum/boolean/date/timestamp/time 使用对应控件。
+   - create/update/archive 全部走 server action → 系统数据录入 API；Idempotency-Key 在浏览器生成，update/archive 携带详情页读取的 revision。
+   - `VERSION_CONFLICT` 只提示当前 revision 并让用户重新加载，不自动合并。
+6. **风险层级与动作**
+   - high/critical 对象隐藏 Web 新建/编辑/归档入口，只保留只读浏览；API 仍按 builder+ 角色允许受控写入，等 E4 会话接入后统一裁决。
+   - 详情页展示目标对象类型的动作契约，但标记“E3 可用”，不提供执行入口。
+   - CSV 导入已有 REST 能力，本任务不做导入 Web 页面；空状态直接给出 `POST /api/v1/projects/{id}/imports` 指引。
+
+### 5.9 E2-T4 验证记录
+
+- 后端单测/集成：`tests/test_api_objects.py` 覆盖 filter/sort 转发、非法 filter、link direction、audit 路由和 OpenAPI；`tests/test_object_service_pg.py` 覆盖 eq/neq/in/contains/temporal、排序、未知字段、5/2 上限、非法时间、审计顺序/limit/404、link direction。
+- 真实 PostgreSQL：带 `ODP_TEST_DATABASE_URL` 的全量 `make check` 通过 137 passed；`ruff` / `mypy` / schema validation 通过；`alembic check` 无漂移。
+- Web：`npm --prefix apps/web run lint`、`typecheck`、`build` 全部通过；构建包含 `/data`、`/data/[objectType]`、`/new`、`/[primaryKey]`、`/[primaryKey]/edit` 五组动态路由。
+- 运行时 API：live create/filter/sort/audit 通过；非法 `filter=nope:eq:x` 返回 400 `INVALID_FILTER`；stale `If-Match` 返回 409 `VERSION_CONFLICT` 且 details 带 expected/actual revision；归档后默认列表不显示。
+- 运行时 Web：`/data`、`/data/Order`、带筛选/排序/列参数列表、`/new`、详情、编辑页均返回 200；非法筛选页显示 `INVALID_FILTER` 引导；详情页显示属性分组、出/入边、动作面板和审计时间线。
+- 本地演示库保留 `SMOKE-O-1/2/3` 三条 Order 数据用于手工验收；归档对象 `SMOKE-DEL-1` 默认列表不可见。
+- Docker 静态检查未新增内容；当前机器仍无 Docker CLI/daemon，镜像构建继续由 CI 验证。
+
 ## 6. 下次继续的确切步骤
 
-一次只做一项；每项完成、验证、提交后再进入下一项。下一项是 **E2-T4**；以下 E1 记录保留作为历史。
+一次只做一项；每项完成、验证、提交后再进入下一项。下一项是 **E2-T5**；以下 E1 记录保留作为历史。
 
 - [x] **T1：Ontology kernel**
   - 新建 `packages/core/odp_core/ontology/`：
@@ -725,7 +777,7 @@ npm run build
 - [x] 单元/API/真实 PostgreSQL 测试；迁移往返与 `alembic check`
 - [x] E2-T2 发布时实例感知破坏性变更检查
 - [x] E2-T3 CSV 导入与关系物化（迁移 `0004_csv_imports`）
-- [ ] E2-T4 Web 对象浏览器与手工表单
+- [x] E2-T4 Web 对象浏览器与手工表单
 - [ ] E2-T5 E2 验收与收口
 
 ### 延后（不是取消）

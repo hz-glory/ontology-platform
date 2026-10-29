@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
@@ -15,6 +15,8 @@ from odp_api.dependencies import (
 )
 from odp_api.errors import ERROR_RESPONSES
 from odp_api.schemas import (
+    ObjectAuditEventResponse,
+    ObjectAuditListResponse,
     ObjectCreateRequest,
     ObjectLinkListResponse,
     ObjectLinkResponse,
@@ -23,7 +25,13 @@ from odp_api.schemas import (
     ObjectSummaryResponse,
     ObjectUpdateRequest,
 )
-from odp_db.object_service import ObjectLinkView, ObjectView
+from odp_db.object_service import (
+    ObjectAuditView,
+    ObjectFilter,
+    ObjectLinkView,
+    ObjectSort,
+    ObjectView,
+)
 
 router = APIRouter(
     prefix="/api/v1",
@@ -44,7 +52,11 @@ def list_objects_endpoint(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     query: Annotated[str | None, Query(alias="q", max_length=200)] = None,
+    filter_params: Annotated[list[str] | None, Query(alias="filter")] = None,
+    sort_params: Annotated[list[str] | None, Query(alias="sort")] = None,
 ) -> ObjectListResponse:
+    filters = tuple(ObjectFilter.parse(item) for item in filter_params or [])
+    sorts = tuple(ObjectSort.parse(item) for item in sort_params or [])
     page = service.list_objects(
         project_id,
         object_type,
@@ -52,6 +64,8 @@ def list_objects_endpoint(
         limit=limit,
         offset=offset,
         query=query,
+        filters=filters,
+        sorts=sorts,
     )
     return ObjectListResponse(
         items=[_object_response(item) for item in page.items],
@@ -170,6 +184,7 @@ def list_object_links_endpoint(
     service: ObjectServiceDep,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    direction: Annotated[Literal["outgoing", "incoming"] | None, Query()] = None,
 ) -> ObjectLinkListResponse:
     page = service.list_links(
         project_id,
@@ -179,6 +194,7 @@ def list_object_links_endpoint(
         principal,
         limit=limit,
         offset=offset,
+        direction=direction,
     )
     return ObjectLinkListResponse(
         links=[_link_response(item) for item in page.links],
@@ -186,6 +202,28 @@ def list_object_links_endpoint(
         limit=page.limit,
         offset=page.offset,
     )
+
+
+@router.get(
+    "/projects/{project_id}/objects/{object_type}/{primary_key}/audit",
+    response_model=ObjectAuditListResponse,
+)
+def list_object_audit_endpoint(
+    project_id: UUID,
+    object_type: str,
+    primary_key: str,
+    principal: PrincipalDep,
+    service: ObjectServiceDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> ObjectAuditListResponse:
+    events = service.list_object_audit(
+        project_id,
+        object_type,
+        primary_key,
+        principal,
+        limit=limit,
+    )
+    return ObjectAuditListResponse(events=[_audit_response(item) for item in events])
 
 
 def _object_response(view: ObjectView) -> ObjectResponse:
@@ -214,6 +252,19 @@ def _link_response(item: ObjectLinkView) -> ObjectLinkResponse:
             title=item.object.title,
             revision=item.object.revision,
         ),
+    )
+
+
+def _audit_response(item: ObjectAuditView) -> ObjectAuditEventResponse:
+    return ObjectAuditEventResponse(
+        id=item.id,
+        event_type=item.event_type,
+        actor_type=item.actor_type,
+        actor_id=item.actor_id,
+        before=item.before,
+        after=item.after,
+        metadata=item.event_metadata,
+        created_at=item.created_at,
     )
 
 

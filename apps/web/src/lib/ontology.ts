@@ -5,6 +5,7 @@ import {
   fetchDevContext,
   fetchLinkTypes,
   fetchObjectTypes,
+  fetchVersion,
   fetchVersions,
   isApiError,
 } from "@/lib/api";
@@ -14,6 +15,7 @@ import type {
   ObjectTypeIndex,
   VersionSummary,
 } from "@/lib/api";
+import type { SharedPropertyType } from "@/lib/object-data";
 
 export const SEED_TENANT_SLUG = "acme";
 export const SEED_PROJECT_SLUG = "retail-supply-chain";
@@ -35,6 +37,23 @@ export const getActionTypes = cache(async (projectId: string): Promise<ActionTyp
 export const getVersions = cache(async (projectId: string): Promise<VersionSummary[]> => {
   return (await fetchVersions(projectId)).versions;
 });
+
+export const getPublishedSharedPropertyTypes = cache(
+  async (projectId: string): Promise<SharedPropertyType[]> => {
+    const versions = await getVersions(projectId);
+    const published = versions.find((version) => version.status === "published");
+    if (!published) {
+      return [];
+    }
+    const detail = await fetchVersion(projectId, published.version);
+    const spec = detail.schema?.spec;
+    if (!spec || typeof spec !== "object") {
+      return [];
+    }
+    const shared = (spec as { sharedPropertyTypes?: unknown }).sharedPropertyTypes;
+    return Array.isArray(shared) ? (shared as SharedPropertyType[]) : [];
+  },
+);
 
 export function ontologyBasePath(tenantSlug: string, projectSlug: string): string {
   return `/w/${encodeURIComponent(tenantSlug)}/p/${encodeURIComponent(projectSlug)}/ontology`;

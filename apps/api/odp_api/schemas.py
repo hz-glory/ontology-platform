@@ -227,6 +227,21 @@ class ObjectLinkListResponse(ApiModel):
     offset: int
 
 
+class ObjectAuditEventResponse(ApiModel):
+    id: uuid.UUID
+    event_type: str
+    actor_type: str
+    actor_id: uuid.UUID | None = None
+    before: dict[str, Any] | None = None
+    after: dict[str, Any] | None = None
+    metadata: dict[str, Any] | None = None
+    created_at: datetime
+
+
+class ObjectAuditListResponse(ApiModel):
+    events: list[ObjectAuditEventResponse]
+
+
 class ImportPreviewIssue(ApiModel):
     code: str
     message: str

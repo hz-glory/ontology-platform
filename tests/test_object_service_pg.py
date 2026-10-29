@@ -29,10 +29,13 @@ from odp_db.models import (
 from odp_db.object_service import (
     HumanSessionRequired,
     IdempotencyConflict,
+    InvalidObjectQuery,
     ObjectAlreadyExists,
+    ObjectFilter,
     ObjectNotFound,
     ObjectRevisionConflict,
     ObjectService,
+    ObjectSort,
     ObjectValidationFailed,
 )
 from odp_db.ontology_service import OntologyInvalid, OntologyService
@@ -559,6 +562,151 @@ def test_list_search_and_cross_tenant_isolation(project_context: ProjectContext)
             service.get_object(project_context.project_id, "Order", "O-0", outsider)
 
 
+def test_list_filters_sort_and_invalid_filter(project_context: ProjectContext) -> None:
+    with _session() as session:
+        service = ObjectService(session)
+        for index, status in enumerate(["draft", "submitted", "draft"]):
+            data = _order_data(f"O-{index}", f"ORD-{1000 + index}")
+            data["status"] = status
+            service.create_object(
+                project_context.project_id,
+                "Order",
+                data,
+                project_context.principal,
+                idempotency_key=f"filter-{index}",
+            )
+
+        draft = service.list_objects(
+            project_context.project_id,
+            "Order",
+            project_context.principal,
+            filters=(ObjectFilter("status", "eq", "draft"),),
+            sorts=(ObjectSort("orderNumber", "asc"),),
+        )
+        assert draft.total == 2
+        assert [item.primary_key for item in draft.items] == ["O-0", "O-2"]
+
+        not_submitted = service.list_objects(
+            project_context.project_id,
+            "Order",
+            project_context.principal,
+            filters=(ObjectFilter("status", "neq", "submitted"),),
+        )
+        assert not_submitted.total == 2
+
+        submitted = service.list_objects(
+            project_context.project_id,
+            "Order",
+            project_context.principal,
+            filters=(ObjectFilter("status", "in", "submitted,fulfilled"),),
+        )
+        assert submitted.total == 1
+        assert submitted.items[0].primary_key == "O-1"
+
+        contains = service.list_objects(
+            project_context.project_id,
+            "Order",
+            project_context.principal,
+            filters=(ObjectFilter("orderNumber", "contains", "1002"),),
+        )
+        assert contains.total == 1
+
+        newer = service.list_objects(
+            project_context.project_id,
+            "Order",
+            project_context.principal,
+            filters=(ObjectFilter("createdAt", "gt", "2026-10-28T00:00:00Z"),),
+        )
+        assert newer.total == 3
+
+        with pytest.raises(InvalidObjectQuery):
+            service.list_objects(
+                project_context.project_id,
+                "Order",
+                project_context.principal,
+                filters=(ObjectFilter("doesNotExist", "eq", "x"),),
+            )
+
+        with pytest.raises(InvalidObjectQuery):
+            service.list_objects(
+                project_context.project_id,
+                "Order",
+                project_context.principal,
+                filters=tuple(ObjectFilter("status", "eq", "draft") for _ in range(6)),
+            )
+
+        with pytest.raises(InvalidObjectQuery):
+            service.list_objects(
+                project_context.project_id,
+                "Order",
+                project_context.principal,
+                sorts=tuple(ObjectSort("orderNumber", "asc") for _ in range(3)),
+            )
+
+        with pytest.raises(InvalidObjectQuery):
+            service.list_objects(
+                project_context.project_id,
+                "Order",
+                project_context.principal,
+                filters=(ObjectFilter("createdAt", "gt", "not-a-date"),),
+            )
+
+
+def test_list_object_audit(project_context: ProjectContext) -> None:
+    with _session() as session:
+        service = ObjectService(session)
+        created = service.create_object(
+            project_context.project_id,
+            "Order",
+            _order_data(),
+            project_context.principal,
+            idempotency_key="audit-create",
+        )
+        service.update_object(
+            project_context.project_id,
+            "Order",
+            "O-1",
+            {"status": "submitted"},
+            created.revision,
+            project_context.principal,
+            idempotency_key="audit-update",
+        )
+
+    with _session() as session:
+        service = ObjectService(session)
+        events = service.list_object_audit(
+            project_context.project_id,
+            "Order",
+            "O-1",
+            project_context.principal,
+        )
+        assert [event.event_type for event in events] == ["object.updated", "object.created"]
+        assert events[0].before is not None
+        assert events[0].after is not None
+        assert events[0].event_metadata is not None
+        assert events[0].event_metadata["primaryKey"] == "O-1"
+
+        limited = service.list_object_audit(
+            project_context.project_id,
+            "Order",
+            "O-1",
+            project_context.principal,
+            limit=1,
+        )
+        assert len(limited) == 1
+        assert limited[0].event_type == "object.updated"
+
+    with _session() as session:
+        service = ObjectService(session)
+        with pytest.raises(ObjectNotFound):
+            service.list_object_audit(
+                project_context.project_id,
+                "Order",
+                "missing",
+                project_context.principal,
+            )
+
+
 def test_object_links_outgoing_and_incoming(project_context: ProjectContext) -> None:
     with _session() as session:
         service = ObjectService(session)
@@ -612,6 +760,26 @@ def test_object_links_outgoing_and_incoming(project_context: ProjectContext) -> 
         assert incoming.total == 1
         assert incoming.links[0].direction == "incoming"
         assert incoming.links[0].object.primary_key == "O-1"
+
+        outgoing_only = service.list_links(
+            project_context.project_id,
+            "Order",
+            "O-1",
+            "OrderSupplier",
+            project_context.principal,
+            direction="incoming",
+        )
+        assert outgoing_only.total == 0
+
+        incoming_only = service.list_links(
+            project_context.project_id,
+            "Supplier",
+            "S-1",
+            "OrderSupplier",
+            project_context.principal,
+            direction="outgoing",
+        )
+        assert incoming_only.total == 0
 
 
 def _order_object(

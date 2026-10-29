@@ -40,6 +40,12 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
 
   const quickLinks = [
     {
+      href: `${basePath}/data`,
+      title: "对象数据",
+      count: objectCount,
+      description: "浏览对象实例，搜索、筛选、排序并手工新建。",
+    },
+    {
       href: `${basePath}/objects`,
       title: "对象类型",
       count: objectCount,
@@ -208,7 +214,7 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
         />
       </section>
 
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         {quickLinks.map((item) => (
           <Link
             key={item.href}

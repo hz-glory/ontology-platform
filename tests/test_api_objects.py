@@ -14,10 +14,13 @@ from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
 from odp_db.object_service import (
     HumanSessionRequired,
+    ObjectAuditView,
+    ObjectFilter,
     ObjectLinkPage,
     ObjectLinkView,
     ObjectPage,
     ObjectRevisionConflict,
+    ObjectSort,
     ObjectSummary,
     ObjectView,
 )
@@ -163,7 +166,7 @@ def test_archive_rejects_non_human_principal(client: TestClient) -> None:
     assert response.json()["error"]["code"] == "HUMAN_SESSION_REQUIRED"
 
 
-def test_list_objects_forwards_pagination_and_search(client: TestClient) -> None:
+def test_list_objects_forwards_pagination_search_filters_and_sort(client: TestClient) -> None:
     captured: dict[str, Any] = {}
     item = _view()
 
@@ -178,14 +181,92 @@ def test_list_objects_forwards_pagination_and_search(client: TestClient) -> None
 
     response = client.get(
         f"/api/v1/projects/{uuid.uuid4()}/objects/Order",
-        params={"limit": 10, "offset": 5, "q": "ORD"},
+        params=[
+            ("limit", "10"),
+            ("offset", "5"),
+            ("q", "ORD"),
+            ("filter", "status:eq:draft"),
+            ("sort", "orderNumber:asc"),
+        ],
     )
 
     assert response.status_code == 200
     payload = response.json()
     assert payload["total"] == 1
     assert payload["items"][0]["title"] == "ORD-1001"
-    assert captured["kwargs"] == {"limit": 10, "offset": 5, "query": "ORD"}
+    assert captured["kwargs"] == {
+        "limit": 10,
+        "offset": 5,
+        "query": "ORD",
+        "filters": (ObjectFilter("status", "eq", "draft"),),
+        "sorts": (ObjectSort("orderNumber", "asc"),),
+    }
+
+
+def test_list_objects_rejects_malformed_filter(client: TestClient) -> None:
+    app.dependency_overrides[get_principal] = lambda: _principal(Role.VIEWER)
+    app.dependency_overrides[get_object_service] = lambda: object()
+
+    response = client.get(
+        f"/api/v1/projects/{uuid.uuid4()}/objects/Order",
+        params={"filter": "status-draft"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_FILTER"
+
+
+def test_list_links_forwards_direction(client: TestClient) -> None:
+    captured: dict[str, Any] = {}
+
+    class FakeService:
+        def list_links(self, *args: Any, **kwargs: Any) -> ObjectLinkPage:
+            captured["kwargs"] = kwargs
+            return ObjectLinkPage(links=(), total=0, limit=50, offset=0)
+
+    app.dependency_overrides[get_principal] = lambda: _principal(Role.VIEWER)
+    app.dependency_overrides[get_object_service] = lambda: FakeService()
+
+    response = client.get(
+        f"/api/v1/projects/{uuid.uuid4()}/objects/Order/O-1/links/OrderSupplier",
+        params={"direction": "incoming"},
+    )
+
+    assert response.status_code == 200
+    assert captured["kwargs"]["direction"] == "incoming"
+
+
+def test_list_object_audit_returns_timeline(client: TestClient) -> None:
+    now = datetime(2026, 10, 28, 10, 0, tzinfo=UTC)
+    event = ObjectAuditView(
+        id=uuid.uuid4(),
+        event_type="object.updated",
+        actor_type="development",
+        actor_id=uuid.uuid4(),
+        before={"status": "draft"},
+        after={"status": "submitted"},
+        event_metadata={"objectType": "Order", "primaryKey": "O-1"},
+        created_at=now,
+    )
+
+    class FakeService:
+        def list_object_audit(self, *args: Any, **kwargs: Any) -> tuple[ObjectAuditView, ...]:
+            assert kwargs == {"limit": 50}
+            return (event,)
+
+    app.dependency_overrides[get_principal] = lambda: _principal(Role.VIEWER)
+    app.dependency_overrides[get_object_service] = lambda: FakeService()
+
+    response = client.get(
+        f"/api/v1/projects/{uuid.uuid4()}/objects/Order/O-1/audit",
+    )
+
+    assert response.status_code == 200
+    payload = response.json()["events"][0]
+    assert payload["eventType"] == "object.updated"
+    assert payload["actorType"] == "development"
+    assert payload["metadata"]["primaryKey"] == "O-1"
+    assert payload["before"]["status"] == "draft"
 
 
 def test_list_links_returns_direction_and_summary(client: TestClient) -> None:
@@ -229,3 +310,4 @@ def test_openapi_lists_object_routes(client: TestClient) -> None:
         "/api/v1/projects/{project_id}/objects/{object_type}/{primary_key}/links/{link_type}"
         in paths
     )
+    assert "/api/v1/projects/{project_id}/objects/{object_type}/{primary_key}/audit" in paths

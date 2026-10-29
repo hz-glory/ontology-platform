@@ -81,6 +81,11 @@ export type DataType = {
   objectType?: string;
   sharedPropertyType?: string;
   values?: string[];
+  fields?: Record<string, DataType>;
+  itemType?: DataType;
+  precision?: number;
+  scale?: number;
+  format?: string;
 };
 
 export type ObjectProperty = {
@@ -92,6 +97,11 @@ export type ObjectProperty = {
   unique?: boolean;
   sensitive?: boolean;
   classification?: string;
+  default?: unknown;
+  projections?: {
+    form?: boolean;
+    [key: string]: unknown;
+  };
 };
 
 export type ObjectTypeConfig = {
@@ -210,6 +220,70 @@ export type ActionTypeIndex = {
   apiName: string;
   targetObjectType: string | null;
   config: ActionTypeConfig;
+};
+
+export type ObjectEntry = {
+  id: string;
+  objectType: string;
+  primaryKey: string;
+  title: string;
+  data: Record<string, unknown>;
+  revision: number;
+  deletedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ObjectSummary = {
+  id: string;
+  objectType: string;
+  primaryKey: string;
+  title: string;
+  revision: number;
+};
+
+export type ObjectLink = {
+  linkId: string;
+  linkType: string;
+  direction: "outgoing" | "incoming";
+  object: ObjectSummary;
+};
+
+export type ObjectAuditEvent = {
+  id: string;
+  eventType: string;
+  actorType: string;
+  actorId: string | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+};
+
+export type ObjectListResponse = {
+  items: ObjectEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type ObjectLinkListResponse = {
+  links: ObjectLink[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type ObjectAuditListResponse = {
+  events: ObjectAuditEvent[];
+};
+
+export type ObjectListOptions = {
+  query?: string;
+  filters?: string[];
+  sorts?: string[];
+  limit?: number;
+  offset?: number;
 };
 
 export type VersionSummary = {
@@ -353,6 +427,147 @@ export async function fetchLinkTypes(projectId: string): Promise<LinkTypeListRes
 export async function fetchActionTypes(projectId: string): Promise<ActionTypeListResponse> {
   return requestJson<ActionTypeListResponse>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/action-types`,
+  );
+}
+
+export async function fetchObjectEntries(
+  projectId: string,
+  objectType: string,
+  options: ObjectListOptions = {},
+): Promise<ObjectListResponse> {
+  const params = new URLSearchParams();
+  if (options.query) {
+    params.set("q", options.query);
+  }
+  for (const filter of options.filters ?? []) {
+    params.append("filter", filter);
+  }
+  for (const sort of options.sorts ?? []) {
+    params.append("sort", sort);
+  }
+  params.set("limit", String(options.limit ?? 50));
+  params.set("offset", String(options.offset ?? 0));
+
+  return requestJson<ObjectListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/objects/${encodeURIComponent(
+      objectType,
+    )}?${params.toString()}`,
+  );
+}
+
+export async function fetchObjectEntry(
+  projectId: string,
+  objectType: string,
+  primaryKey: string,
+): Promise<ObjectEntry> {
+  return requestJson<ObjectEntry>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/objects/${encodeURIComponent(
+      objectType,
+    )}/${encodeURIComponent(primaryKey)}`,
+  );
+}
+
+export async function fetchObjectLinks(
+  projectId: string,
+  objectType: string,
+  primaryKey: string,
+  linkType: string,
+  options: {
+    limit?: number;
+    offset?: number;
+    direction?: "outgoing" | "incoming";
+  } = {},
+): Promise<ObjectLinkListResponse> {
+  const params = new URLSearchParams();
+  params.set("limit", String(options.limit ?? 50));
+  params.set("offset", String(options.offset ?? 0));
+  if (options.direction) {
+    params.set("direction", options.direction);
+  }
+
+  return requestJson<ObjectLinkListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/objects/${encodeURIComponent(
+      objectType,
+    )}/${encodeURIComponent(primaryKey)}/links/${encodeURIComponent(
+      linkType,
+    )}?${params.toString()}`,
+  );
+}
+
+export async function fetchObjectAudit(
+  projectId: string,
+  objectType: string,
+  primaryKey: string,
+  limit = 50,
+): Promise<ObjectAuditListResponse> {
+  return requestJson<ObjectAuditListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/objects/${encodeURIComponent(
+      objectType,
+    )}/${encodeURIComponent(primaryKey)}/audit?limit=${limit}`,
+  );
+}
+
+export async function createObjectEntry(
+  projectId: string,
+  objectType: string,
+  data: Record<string, unknown>,
+  idempotencyKey: string,
+): Promise<ObjectEntry> {
+  return requestJson<ObjectEntry>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/objects/${encodeURIComponent(objectType)}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+      body: JSON.stringify({ data }),
+    },
+  );
+}
+
+export async function updateObjectEntry(
+  projectId: string,
+  objectType: string,
+  primaryKey: string,
+  data: Record<string, unknown>,
+  revision: number,
+  idempotencyKey: string,
+): Promise<ObjectEntry> {
+  return requestJson<ObjectEntry>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/objects/${encodeURIComponent(
+      objectType,
+    )}/${encodeURIComponent(primaryKey)}`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "If-Match": `"${revision}"`,
+        "Idempotency-Key": idempotencyKey,
+      },
+      body: JSON.stringify({ data }),
+    },
+  );
+}
+
+export async function archiveObjectEntry(
+  projectId: string,
+  objectType: string,
+  primaryKey: string,
+  revision: number,
+  idempotencyKey: string,
+): Promise<ObjectEntry> {
+  return requestJson<ObjectEntry>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/objects/${encodeURIComponent(
+      objectType,
+    )}/${encodeURIComponent(primaryKey)}`,
+    {
+      method: "DELETE",
+      headers: {
+        "If-Match": `"${revision}"`,
+        "Idempotency-Key": idempotencyKey,
+      },
+    },
   );
 }
 

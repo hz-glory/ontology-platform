@@ -7,13 +7,14 @@ import hashlib
 import json
 import re
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Boolean, Date, DateTime, Numeric, Time, cast, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -149,6 +150,50 @@ class InvalidObjectQuery(ObjectServiceError):
     status_code = 400
 
 
+_FILTER_OPERATORS = frozenset({"eq", "neq", "in", "contains", "gt", "lt"})
+_SORT_DIRECTIONS = frozenset({"asc", "desc"})
+_MAX_FILTERS = 5
+_MAX_SORTS = 2
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectFilter:
+    """A validated property filter passed to :meth:`ObjectService.list_objects`."""
+
+    property: str
+    operator: str
+    value: str
+
+    @classmethod
+    def parse(cls, raw: str) -> ObjectFilter:
+        parts = raw.split(":", 2)
+        if len(parts) != 3 or not parts[0] or parts[1] not in _FILTER_OPERATORS:
+            raise InvalidObjectQuery(
+                "filter must use property:operator:value with operator "
+                "eq, neq, in, contains, gt, or lt",
+                details=[{"filter": raw}],
+            )
+        return cls(property=parts[0], operator=parts[1], value=parts[2])
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectSort:
+    """A validated property sort passed to :meth:`ObjectService.list_objects`."""
+
+    property: str
+    direction: str
+
+    @classmethod
+    def parse(cls, raw: str) -> ObjectSort:
+        parts = raw.split(":", 1)
+        if len(parts) != 2 or not parts[0] or parts[1] not in _SORT_DIRECTIONS:
+            raise InvalidObjectQuery(
+                "sort must use property:asc or property:desc",
+                details=[{"sort": raw}],
+            )
+        return cls(property=parts[0], direction=parts[1])
+
+
 @dataclass(frozen=True, slots=True)
 class ObjectValidationIssue:
     path: str
@@ -241,6 +286,18 @@ class ObjectLinkView:
 
 
 @dataclass(frozen=True, slots=True)
+class ObjectAuditView:
+    id: uuid.UUID
+    event_type: str
+    actor_type: str
+    actor_id: uuid.UUID | None
+    before: dict[str, Any] | None
+    after: dict[str, Any] | None
+    event_metadata: dict[str, Any] | None
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class ObjectPage:
     items: tuple[ObjectView, ...]
     total: int
@@ -307,6 +364,170 @@ def _request_hash(
 def _like_pattern(query: str) -> str:
     escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
+
+
+def resolve_data_type(
+    data_type: dict[str, Any] | None,
+    shared_types: dict[str, dict[str, Any]],
+    *,
+    depth: int = 0,
+) -> dict[str, Any]:
+    """Resolve shared property references to their concrete data type."""
+
+    if not isinstance(data_type, dict) or depth > 20:
+        return {}
+    if data_type.get("type") != "shared":
+        return data_type
+    shared_name = data_type.get("sharedPropertyType")
+    shared = shared_types.get(shared_name) if isinstance(shared_name, str) else None
+    shared_type = shared.get("dataType") if isinstance(shared, dict) else None
+    return resolve_data_type(shared_type, shared_types, depth=depth + 1)
+
+
+_COMPLEX_TYPE_NAMES = frozenset({"array", "struct", "json", "objectSet", "attachment", "geopoint"})
+_TEMPORAL_TYPE_NAMES = frozenset({"date", "timestamp", "time"})
+_NUMERIC_TYPE_NAMES = frozenset({"integer", "long", "double", "decimal"})
+_TEXT_TYPE_NAMES = frozenset({"string", "duration", "enum", "objectRef"})
+
+
+def _filter_expression(
+    data_type: dict[str, Any],
+    operator: str,
+    value: str,
+    field: str,
+) -> Any:
+    """Build a type-aware JSONB comparison for one filter."""
+
+    type_name = data_type.get("type")
+    if not isinstance(type_name, str) or type_name in _COMPLEX_TYPE_NAMES or type_name == "shared":
+        raise InvalidObjectQuery(
+            "filtering is not supported for this property type",
+            details=[{"field": field, "dataType": type_name}],
+        )
+
+    text = ObjectRecord.data[field].astext
+    if operator == "contains":
+        if type_name not in _TEXT_TYPE_NAMES:
+            raise InvalidObjectQuery(
+                "contains is only supported for text properties",
+                details=[{"field": field, "operator": operator}],
+            )
+        return text.ilike(_like_pattern(value), escape="\\")
+
+    if operator == "in":
+        values = [item.strip() for item in value.split(",")]
+        if not values or any(item == "" for item in values):
+            raise InvalidObjectQuery(
+                "in filter requires a comma-separated list",
+                details=[{"field": field}],
+            )
+        if type_name in _NUMERIC_TYPE_NAMES:
+            return cast(text, Numeric).in_([_parse_number(item, field) for item in values])
+        if type_name in _TEMPORAL_TYPE_NAMES:
+            return cast(text, _temporal_sql_type(type_name)).in_(
+                [_parse_temporal(type_name, item, field) for item in values]
+            )
+        if type_name == "boolean":
+            return cast(text, Boolean).in_([_parse_boolean(item, field) for item in values])
+        return text.in_(values)
+
+    if operator in {"eq", "neq"}:
+        if type_name in _NUMERIC_TYPE_NAMES:
+            compare_left: Any = cast(text, Numeric)
+            compare_right: Any = _parse_number(value, field)
+        elif type_name in _TEMPORAL_TYPE_NAMES:
+            compare_left = cast(text, _temporal_sql_type(type_name))
+            compare_right = _parse_temporal(type_name, value, field)
+        elif type_name == "boolean":
+            compare_left = cast(text, Boolean)
+            compare_right = _parse_boolean(value, field)
+        else:
+            compare_left = text
+            compare_right = value
+        comparison = (
+            compare_left != compare_right if operator == "neq" else compare_left == compare_right
+        )
+        if operator == "neq":
+            return or_(text.is_(None), comparison)
+        return comparison
+
+    if operator in {"gt", "lt"}:
+        if type_name in _NUMERIC_TYPE_NAMES:
+            left: Any = cast(text, Numeric)
+            right: Any = _parse_number(value, field)
+        elif type_name in _TEMPORAL_TYPE_NAMES:
+            left = cast(text, _temporal_sql_type(type_name))
+            right = _parse_temporal(type_name, value, field)
+        elif type_name in _TEXT_TYPE_NAMES:
+            left = text
+            right = value
+        else:
+            raise InvalidObjectQuery(
+                "gt/lt is only supported for text, numeric, or temporal properties",
+                details=[{"field": field, "operator": operator}],
+            )
+        return left > right if operator == "gt" else left < right
+
+    raise InvalidObjectQuery(
+        "unsupported filter operator",
+        details=[{"field": field, "operator": operator}],
+    )
+
+
+def _sort_expression(data_type: dict[str, Any], field: str) -> Any:
+    type_name = data_type.get("type")
+    text = ObjectRecord.data[field].astext
+    if type_name in _NUMERIC_TYPE_NAMES:
+        return cast(text, Numeric)
+    if type_name in _TEMPORAL_TYPE_NAMES:
+        return cast(text, _temporal_sql_type(type_name))
+    if type_name == "boolean":
+        return cast(text, Boolean)
+    return text
+
+
+def _temporal_sql_type(type_name: str) -> Any:
+    if type_name == "date":
+        return Date
+    if type_name == "timestamp":
+        return DateTime(timezone=True)
+    return Time
+
+
+def _parse_number(value: str, field: str) -> Decimal:
+    try:
+        return Decimal(value)
+    except (InvalidOperation, ValueError) as exc:
+        raise InvalidObjectQuery(
+            "filter value is not a valid number",
+            details=[{"field": field, "value": value}],
+        ) from exc
+
+
+def _parse_temporal(type_name: str, value: str, field: str) -> Any:
+    try:
+        if type_name == "date":
+            return date.fromisoformat(value)
+        if type_name == "timestamp":
+            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return time.fromisoformat(value)
+    except ValueError as exc:
+        raise InvalidObjectQuery(
+            "filter value is not a valid date or time",
+            details=[{"field": field, "value": value}],
+        ) from exc
+
+
+def _parse_boolean(value: str, field: str) -> bool:
+    normalized = value.strip().lower()
+    if normalized in {"true", "1"}:
+        return True
+    if normalized in {"false", "0"}:
+        return False
+    raise InvalidObjectQuery(
+        "filter value is not a valid boolean",
+        details=[{"field": field, "value": value}],
+    )
 
 
 def property_map(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -662,32 +883,77 @@ class ObjectService:
         limit: int = 50,
         offset: int = 0,
         query: str | None = None,
+        filters: Sequence[ObjectFilter] = (),
+        sorts: Sequence[ObjectSort] = (),
     ) -> ObjectPage:
         self._validate_page(limit, offset)
         require_role(principal, MEMBER_ROLES)
         project = self._project(project_id, principal)
         version = self._require_published(project)
-        self._object_type_index(version, object_type)
+        type_index = self._object_type_index(version, object_type)
+        shared_types = self._shared_types(version)
+        properties = _property_map(type_index.config_json)
 
-        filters = [
+        if len(filters) > _MAX_FILTERS:
+            raise InvalidObjectQuery(
+                f"at most {_MAX_FILTERS} filters are allowed",
+                details=[{"count": len(filters)}],
+            )
+        if len(sorts) > _MAX_SORTS:
+            raise InvalidObjectQuery(
+                f"at most {_MAX_SORTS} sorts are allowed",
+                details=[{"count": len(sorts)}],
+            )
+
+        query_filters: list[Any] = [
             ObjectRecord.project_id == project.id,
             ObjectRecord.object_type == object_type,
             ObjectRecord.deleted_at.is_(None),
         ]
         if query:
             pattern = _like_pattern(query.strip())
-            filters.append(
+            query_filters.append(
                 or_(
                     ObjectRecord.title.ilike(pattern, escape="\\"),
                     ObjectRecord.primary_key.ilike(pattern, escape="\\"),
                 )
             )
 
-        total = self.session.scalar(select(func.count()).select_from(ObjectRecord).where(*filters))
+        for item in filters:
+            property_config = properties.get(item.property)
+            if property_config is None:
+                raise InvalidObjectQuery(
+                    f"unknown filter property: {item.property}",
+                    details=[{"field": item.property}],
+                )
+            data_type = resolve_data_type(property_config.get("dataType"), shared_types)
+            query_filters.append(
+                _filter_expression(data_type, item.operator, item.value, item.property)
+            )
+
+        order_by: list[Any] = []
+        for sort_item in sorts:
+            property_config = properties.get(sort_item.property)
+            if property_config is None:
+                raise InvalidObjectQuery(
+                    f"unknown sort property: {sort_item.property}",
+                    details=[{"field": sort_item.property}],
+                )
+            data_type = resolve_data_type(property_config.get("dataType"), shared_types)
+            expression = _sort_expression(data_type, sort_item.property)
+            ordered = expression.asc() if sort_item.direction == "asc" else expression.desc()
+            order_by.append(ordered.nulls_last())
+        if not order_by:
+            order_by.append(ObjectRecord.updated_at.desc())
+        order_by.extend([ObjectRecord.updated_at.desc(), ObjectRecord.primary_key.asc()])
+
+        total = self.session.scalar(
+            select(func.count()).select_from(ObjectRecord).where(*query_filters)
+        )
         rows = self.session.scalars(
             select(ObjectRecord)
-            .where(*filters)
-            .order_by(ObjectRecord.updated_at.desc(), ObjectRecord.primary_key.asc())
+            .where(*query_filters)
+            .order_by(*order_by)
             .limit(limit)
             .offset(offset)
         )
@@ -722,6 +988,7 @@ class ObjectService:
         *,
         limit: int = 50,
         offset: int = 0,
+        direction: Literal["outgoing", "incoming"] | None = None,
     ) -> ObjectLinkPage:
         self._validate_page(limit, offset)
         require_role(principal, MEMBER_ROLES)
@@ -735,7 +1002,7 @@ class ObjectService:
         incoming = link_index.to_type == object_type
         items: list[ObjectLinkView] = []
 
-        if outgoing:
+        if outgoing and direction in {None, "outgoing"}:
             items.extend(
                 self._link_rows(
                     project.id,
@@ -745,7 +1012,7 @@ class ObjectService:
                     "outgoing",
                 )
             )
-        if incoming:
+        if incoming and direction in {None, "incoming"}:
             items.extend(
                 self._link_rows(
                     project.id,
@@ -763,6 +1030,47 @@ class ObjectService:
             total=total,
             limit=limit,
             offset=offset,
+        )
+
+    def list_object_audit(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        primary_key: str,
+        principal: Principal,
+        *,
+        limit: int = 50,
+    ) -> tuple[ObjectAuditView, ...]:
+        if limit < 1 or limit > 200:
+            raise InvalidObjectQuery("limit must be between 1 and 200")
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+        version = self._require_published(project)
+        self._object_type_index(version, object_type)
+        record = self._active_record(project.id, object_type, primary_key)
+
+        rows = self.session.scalars(
+            select(AuditEvent)
+            .where(
+                AuditEvent.project_id == project.id,
+                AuditEvent.resource_type == "object",
+                AuditEvent.resource_id == str(record.id),
+            )
+            .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+            .limit(limit)
+        )
+        return tuple(
+            ObjectAuditView(
+                id=row.id,
+                event_type=row.event_type,
+                actor_type=row.actor_type,
+                actor_id=row.actor_id,
+                before=copy.deepcopy(row.before),
+                after=copy.deepcopy(row.after),
+                event_metadata=copy.deepcopy(row.event_metadata),
+                created_at=_to_utc_required(row.created_at),
+            )
+            for row in rows
         )
 
     # ------------------------------------------------------------------
