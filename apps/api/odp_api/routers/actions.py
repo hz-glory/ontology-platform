@@ -7,10 +7,16 @@ from uuid import UUID
 
 from fastapi import APIRouter
 
-from odp_api.dependencies import ActionServiceDep, PrincipalDep
+from odp_api.dependencies import (
+    ActionServiceDep,
+    IdempotencyKeyDep,
+    PrincipalDep,
+)
 from odp_api.errors import ERROR_RESPONSES
 from odp_api.schemas import (
     ActionContractResponse,
+    ActionExecuteRequest,
+    ActionExecutionResponse,
     ActionPreviewResponse,
     ActionTargetResponse,
     ActionTestRequest,
@@ -49,15 +55,35 @@ def test_action_endpoint(
     principal: PrincipalDep,
     service: ActionServiceDep,
 ) -> ActionPreviewResponse:
-    preview = service.test_action(
-        project_id, action_type, body.parameters, principal
-    )
+    preview = service.test_action(project_id, action_type, body.parameters, principal)
     return ActionPreviewResponse(
         **_contract_payload(preview.contract),
         valid=True,
         target=_target_response(preview.target),
         input=preview.parameters,
     )
+
+
+@router.post(
+    "/projects/{project_id}/actions/{action_type}/execute",
+    response_model=ActionExecutionResponse,
+)
+def execute_action_endpoint(
+    project_id: UUID,
+    action_type: str,
+    body: ActionExecuteRequest,
+    idempotency_key: IdempotencyKeyDep,
+    principal: PrincipalDep,
+    service: ActionServiceDep,
+) -> ActionExecutionResponse:
+    execution = service.execute(
+        project_id,
+        action_type,
+        body.parameters,
+        principal,
+        idempotency_key=idempotency_key,
+    )
+    return ActionExecutionResponse(**execution.to_dict())
 
 
 def _contract_payload(contract: ActionContract) -> dict[str, Any]:
@@ -78,6 +104,7 @@ def _contract_payload(contract: ActionContract) -> dict[str, Any]:
                 "multiple": parameter.multiple,
                 "data_type": parameter.data_type,
                 "schema": parameter.schema,
+                "validation": parameter.validation,
             }
             for parameter in contract.parameters
         ],

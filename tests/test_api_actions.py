@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -13,6 +14,8 @@ from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
 from odp_db.action_service import (
     ActionContract,
+    ActionCriterionFailed,
+    ActionExecutionView,
     ActionParameterView,
     ActionPreview,
     ActionTargetView,
@@ -99,9 +102,7 @@ def test_contract_endpoint_returns_parameters_and_approval(client: TestClient) -
     app.dependency_overrides[get_principal] = _principal
     app.dependency_overrides[get_action_service] = lambda: FakeService()
 
-    response = client.get(
-        f"/api/v1/projects/{project_id}/actions/ApproveRefund/contract"
-    )
+    response = client.get(f"/api/v1/projects/{project_id}/actions/ApproveRefund/contract")
 
     assert response.status_code == 200, response.text
     payload = response.json()
@@ -209,8 +210,136 @@ def test_test_endpoint_maps_validation_issues(client: TestClient) -> None:
     ]
 
 
+def _execution() -> ActionExecutionView:
+    target = ActionTargetView(
+        id=uuid.uuid4(),
+        object_type="Refund",
+        primary_key="RF-1",
+        title="REF-1001",
+        revision=2,
+    )
+    now = datetime(2026, 10, 29, 12, 0, tzinfo=UTC)
+    return ActionExecutionView(
+        id=uuid.uuid4(),
+        action_type="ApproveRefund",
+        action_version=3,
+        status="succeeded",
+        target=target,
+        parameters={
+            "refund": {"objectType": "Refund", "primaryKey": "RF-1"},
+            "reason": "approved",
+        },
+        result={"rules": [{"index": 0, "type": "modifyObject"}]},
+        error=None,
+        audit_event_ids=(str(uuid.uuid4()), str(uuid.uuid4())),
+        approval=None,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def test_execute_endpoint_returns_execution_and_forwards_idempotency_key(
+    client: TestClient,
+) -> None:
+    project_id = uuid.uuid4()
+    execution = _execution()
+    calls: dict[str, Any] = {}
+
+    class FakeService:
+        def execute(
+            self,
+            requested_project_id: uuid.UUID,
+            action_type: str,
+            parameters: dict[str, Any],
+            principal: Principal,
+            *,
+            idempotency_key: str,
+        ) -> ActionExecutionView:
+            calls.update(
+                project_id=requested_project_id,
+                action_type=action_type,
+                parameters=parameters,
+                principal=principal,
+                idempotency_key=idempotency_key,
+            )
+            return execution
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+
+    response = client.post(
+        f"/api/v1/projects/{project_id}/actions/ApproveRefund/execute",
+        headers={"Idempotency-Key": "refund-exec-1"},
+        json={
+            "parameters": {
+                "refund": {"objectType": "Refund", "primaryKey": "RF-1"},
+                "reason": "approved",
+            }
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["id"] == str(execution.id)
+    assert payload["actionType"] == "ApproveRefund"
+    assert payload["actionVersion"] == 3
+    assert payload["status"] == "succeeded"
+    assert payload["target"]["primaryKey"] == "RF-1"
+    assert payload["result"]["rules"][0]["type"] == "modifyObject"
+    assert payload["auditEventIds"] == list(execution.audit_event_ids)
+    assert calls["project_id"] == project_id
+    assert calls["action_type"] == "ApproveRefund"
+    assert calls["parameters"]["reason"] == "approved"
+    assert calls["idempotency_key"] == "refund-exec-1"
+
+
+def test_execute_endpoint_requires_idempotency_key(client: TestClient) -> None:
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: pytest.fail(
+        "service must not be called without an Idempotency-Key"
+    )
+
+    response = client.post(
+        f"/api/v1/projects/{uuid.uuid4()}/actions/ApproveRefund/execute",
+        json={"parameters": {}},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "IDEMPOTENCY_KEY_REQUIRED"
+
+
+def test_execute_endpoint_maps_domain_failure(client: TestClient) -> None:
+    class FakeService:
+        def execute(self, *args: Any, **kwargs: Any) -> ActionExecutionView:
+            raise ActionCriterionFailed(
+                [
+                    {
+                        "path": "submissionCriteria[0]",
+                        "expression": "refund.status == 'pending'",
+                        "message": "只有待审批退款可以审批",
+                        "severity": "error",
+                    }
+                ]
+            )
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+
+    response = client.post(
+        f"/api/v1/projects/{uuid.uuid4()}/actions/ApproveRefund/execute",
+        headers={"Idempotency-Key": "refund-exec-2"},
+        json={"parameters": {}},
+    )
+
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "ACTION_CRITERION_FAILED"
+    assert error["details"][0]["path"] == "submissionCriteria[0]"
+
+
 def test_action_routes_are_in_openapi(client: TestClient) -> None:
     openapi = client.get("/openapi.json").json()
     paths = openapi["paths"]
     assert "/api/v1/projects/{project_id}/actions/{action_type}/contract" in paths
     assert "/api/v1/projects/{project_id}/actions/{action_type}/test" in paths
+    assert "/api/v1/projects/{project_id}/actions/{action_type}/execute" in paths

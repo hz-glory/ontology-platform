@@ -10,15 +10,17 @@ import uuid
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from odp_core.auth import Principal, require_role
+from odp_core.cel import CelError, evaluate_cel
 from odp_core.enums import (
     MANAGER_ROLES,
     MEMBER_ROLES,
@@ -27,17 +29,28 @@ from odp_core.enums import (
     OntologyVersionStatus,
     ProjectStatus,
 )
+from odp_core.ids import uuid7
 from odp_db.models import (
     ActionApproval,
     ActionExecution,
     ActionTypeIndex,
     AuditEvent,
+    LinkTypeIndex,
+    ObjectLink,
     ObjectRecord,
     ObjectTypeIndex,
     OntologyVersion,
     Project,
 )
-from odp_db.object_service import shared_types_for
+from odp_db.object_service import (
+    ObjectValidationFailed,
+    ObjectValidationIssue,
+    ObjectView,
+    build_object_data,
+    property_map,
+    shared_types_for,
+    title_for,
+)
 from odp_db.ontology_service import (
     ActionTypeNotFound,
     ObjectTypeNotFound,
@@ -140,6 +153,43 @@ class ActionProjectArchived(ActionServiceError):
         )
 
 
+class ActionCriterionFailed(ActionServiceError):
+    code = "ACTION_CRITERION_FAILED"
+    status_code = 422
+
+    def __init__(self, issues: Sequence[dict[str, Any]]) -> None:
+        super().__init__(
+            "action submission criteria were not met",
+            details=list(issues),
+        )
+        self.issues = tuple(issues)
+
+
+class ActionRuleNotSupported(ActionServiceError):
+    code = "ACTION_RULE_NOT_SUPPORTED"
+    status_code = 422
+
+    def __init__(self, index: int, rule_type: str) -> None:
+        super().__init__(
+            "action contains an unsupported rule primitive",
+            details=[{"path": f"rules[{index}]", "ruleType": rule_type}],
+        )
+
+
+class ActionRuleFailed(ActionValidationFailed):
+    def __init__(self, index: int, rule_type: str, message: str) -> None:
+        super().__init__(
+            [
+                ActionValidationIssue(
+                    path=f"rules[{index}]",
+                    code="INVALID_RULE",
+                    message=message,
+                )
+            ]
+        )
+        self.rule_type = rule_type
+
+
 @dataclass(frozen=True, slots=True)
 class ActionValidationIssue:
     path: str
@@ -187,6 +237,7 @@ class ActionParameterView:
     multiple: bool
     data_type: dict[str, Any]
     schema: dict[str, Any]
+    validation: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -197,6 +248,7 @@ class ActionParameterView:
             "multiple": self.multiple,
             "dataType": copy.deepcopy(self.data_type),
             "schema": copy.deepcopy(self.schema),
+            "validation": copy.deepcopy(self.validation),
         }
 
 
@@ -317,8 +369,8 @@ class ActionExecutionView:
             "error": copy.deepcopy(self.error),
             "auditEventIds": list(self.audit_event_ids),
             "approval": self.approval.to_dict() if self.approval is not None else None,
-            "createdAt": self.created_at.isoformat(),
-            "updatedAt": self.updated_at.isoformat(),
+            "createdAt": _utc(self.created_at).isoformat(),
+            "updatedAt": _utc(self.updated_at).isoformat(),
         }
 
 
@@ -392,6 +444,11 @@ def parameter_views(
                 schema=copy.deepcopy(parameter_schema)
                 if isinstance(parameter_schema, dict)
                 else {},
+                validation=(
+                    copy.deepcopy(parameter["validation"])
+                    if isinstance(parameter.get("validation"), dict)
+                    else None
+                ),
             )
         )
     return tuple(views)
@@ -505,7 +562,19 @@ class ActionService:
         if issues:
             raise ActionValidationFailed(issues)
         self._check_permission(principal, contract)
-        target = self._resolve_target(project.id, contract, validated)
+        version = self._require_published(project)
+        target_record = self._target_record(project.id, contract, validated)
+        target = ActionTargetView.from_record(target_record) if target_record is not None else None
+        context = self._cel_context(
+            project,
+            version,
+            contract,
+            validated,
+            target_record,
+            principal,
+            action_id=None,
+        )
+        self._validate_parameter_rules(contract, validated, context)
         return ActionPreview(contract=contract, target=target, parameters=validated)
 
     # ------------------------------------------------------------------
@@ -530,16 +599,12 @@ class ActionService:
             index = self._action_type_index(version, action_type)
             contract = self._contract(version, index)
 
-            validated, issues = validate_parameters(
-                contract.parameter_schema, dict(parameters)
-            )
+            validated, issues = validate_parameters(contract.parameter_schema, dict(parameters))
             if issues:
                 raise ActionValidationFailed(issues)
             self._check_permission(principal, contract)
 
-            existing = self._find_execution(
-                project.id, action_type, idempotency_key
-            )
+            existing = self._find_execution(project.id, action_type, idempotency_key)
             if existing is not None:
                 if existing.request_hash != request_hash:
                     raise ActionExecutionConflict(action_type, idempotency_key)
@@ -575,15 +640,11 @@ class ActionService:
                 self.session.flush()
             except IntegrityError:
                 self.session.rollback()
-                existing = self._find_execution(
-                    project.id, action_type, idempotency_key
-                )
+                existing = self._find_execution(project.id, action_type, idempotency_key)
                 if existing is None:
                     raise
                 if existing.request_hash != request_hash:
-                    raise ActionExecutionConflict(
-                        action_type, idempotency_key
-                    ) from None
+                    raise ActionExecutionConflict(action_type, idempotency_key) from None
                 return self._execution_view(existing)
 
             approval: ActionApproval | None = None
@@ -603,13 +664,50 @@ class ActionService:
                 self.session.add(approval)
                 self.session.flush()
 
-            audit = self._requested_audit(
-                project, principal, execution, target, idempotency_key
-            )
+            audit = self._requested_audit(project, principal, execution, target, idempotency_key)
             self.session.add(audit)
             self.session.flush()
             execution.audit_event_ids = [str(audit.id)]
             return self._execution_view(execution, approval=approval)
+
+    def execute(
+        self,
+        project_id: uuid.UUID,
+        action_type: str,
+        parameters: Mapping[str, Any],
+        principal: Principal,
+        *,
+        idempotency_key: str,
+    ) -> ActionExecutionView:
+        """Execute an action once, returning the original outcome on replay.
+
+        The execution row is created first. Only one caller can move it from
+        ``pending`` to ``running``; business writes, object audits, the success
+        audit, and the final status then commit together. A failure rolls the
+        business transaction back and records ``failed`` in a new transaction.
+        """
+
+        started = self.begin_execution(
+            project_id,
+            action_type,
+            parameters,
+            principal,
+            idempotency_key=idempotency_key,
+        )
+        if started.status != ActionExecutionStatus.PENDING.value:
+            return started
+
+        execution = self._claim_execution(started.id)
+        if execution is None:
+            return self._execution_view_by_id(started.id)
+
+        try:
+            self._run_execution(execution, principal)
+        except Exception as exc:
+            self.session.rollback()
+            self._fail_execution(execution.id, exc)
+            raise
+        return self._execution_view_by_id(execution.id)
 
     # ------------------------------------------------------------------
     # Internals
@@ -623,6 +721,883 @@ class ActionService:
         except Exception:
             self.session.rollback()
             raise
+
+    def _claim_execution(self, execution_id: uuid.UUID) -> ActionExecution | None:
+        now = datetime.now(UTC)
+        result = self.session.execute(
+            update(ActionExecution)
+            .where(
+                ActionExecution.id == execution_id,
+                ActionExecution.status == ActionExecutionStatus.PENDING.value,
+            )
+            .values(
+                status=ActionExecutionStatus.RUNNING.value,
+                started_at=now,
+                updated_at=now,
+            )
+        )
+        if getattr(result, "rowcount", 0) != 1:
+            self.session.rollback()
+            return None
+        self.session.commit()
+        return self.session.get(ActionExecution, execution_id)
+
+    def _execution_view_by_id(self, execution_id: uuid.UUID) -> ActionExecutionView:
+        execution = self.session.get(ActionExecution, execution_id)
+        if execution is None:
+            raise ActionServiceError("action execution not found")
+        return self._execution_view(execution)
+
+    def _run_execution(self, execution: ActionExecution, principal: Principal) -> None:
+        project = self.session.get(Project, execution.project_id)
+        if project is None:
+            raise ProjectNotFound(execution.project_id)
+        if project.status != ProjectStatus.ACTIVE.value:
+            raise ActionProjectArchived(project.id)
+
+        version = self._require_published(project)
+        contract = self._contract_from_config(
+            version, execution.action_type, execution.action_config
+        )
+        target_record = self._target_record(project.id, contract, execution.input)
+        context = self._cel_context(
+            project,
+            version,
+            contract,
+            execution.input,
+            target_record,
+            principal,
+            action_id=execution.id,
+        )
+        self._validate_parameter_rules(contract, execution.input, context)
+        warnings = self._evaluate_criteria(contract, context)
+        result = self._execute_rules(
+            project,
+            version,
+            contract,
+            execution,
+            principal,
+            context,
+        )
+        if warnings:
+            result["warnings"] = warnings
+
+        now = datetime.now(UTC)
+        execution.started_at = execution.started_at or now
+        execution.finished_at = now
+        execution.status = ActionExecutionStatus.SUCCEEDED.value
+        execution.result = copy.deepcopy(result)
+        self.session.flush()
+
+        audit = self._execution_audit(
+            project,
+            execution,
+            event_type="action.succeeded",
+            after={"result": copy.deepcopy(result)},
+        )
+        self.session.add(audit)
+        self.session.flush()
+        execution.audit_event_ids = [*execution.audit_event_ids, str(audit.id)]
+        self.session.commit()
+
+    def _fail_execution(self, execution_id: uuid.UUID, exc: Exception) -> None:
+        execution = self.session.get(ActionExecution, execution_id)
+        if execution is None:
+            return
+        now = datetime.now(UTC)
+        if isinstance(exc, OntologyServiceError):
+            code = exc.code
+            message = exc.message
+            details = copy.deepcopy(exc.details)
+        else:
+            code = "INTERNAL_ERROR"
+            message = "action execution failed"
+            details = [{"error": str(exc)}]
+        execution.status = ActionExecutionStatus.FAILED.value
+        execution.error = {"code": code, "message": message, "details": details}
+        execution.started_at = execution.started_at or now
+        execution.finished_at = now
+        self.session.flush()
+
+        project = self.session.get(Project, execution.project_id)
+        if project is not None:
+            audit = self._execution_audit(
+                project,
+                execution,
+                event_type="action.failed",
+                after={"error": copy.deepcopy(execution.error)},
+            )
+            self.session.add(audit)
+            self.session.flush()
+            execution.audit_event_ids = [*execution.audit_event_ids, str(audit.id)]
+        self.session.commit()
+
+    def _execution_audit(
+        self,
+        project: Project,
+        execution: ActionExecution,
+        *,
+        event_type: str,
+        after: dict[str, Any],
+    ) -> AuditEvent:
+        return AuditEvent(
+            tenant_id=project.tenant_id,
+            project_id=project.id,
+            actor_type=execution.actor_type,
+            actor_id=execution.actor_id,
+            event_type=event_type,
+            resource_type="action_execution",
+            resource_id=str(execution.id),
+            before=None,
+            after=after,
+            event_metadata={
+                "actionType": execution.action_type,
+                "actionVersion": execution.action_version,
+                "idempotencyKey": execution.idempotency_key,
+            },
+        )
+
+    # ------------------------------------------------------------------
+    # CEL context and validation
+    # ------------------------------------------------------------------
+
+    def _cel_context(
+        self,
+        project: Project,
+        version: OntologyVersion,
+        contract: ActionContract,
+        parameters: Mapping[str, Any],
+        target_record: ObjectRecord | None,
+        principal: Principal,
+        *,
+        action_id: uuid.UUID | None,
+    ) -> dict[str, Any]:
+        shared_types = shared_types_for(version)
+        object_types = self._object_type_map(version)
+        context: dict[str, Any] = {
+            "user": {
+                "subject": principal.subject,
+                "actorType": principal.actor_type.value,
+                "roles": sorted(role.value for role in principal.roles),
+                "groups": list(getattr(principal, "groups", ()) or ()),
+                "tenantId": str(principal.tenant_id) if principal.tenant_id else None,
+                "actorId": str(principal.actor_id) if principal.actor_id else None,
+            },
+            "now": datetime.now(UTC),
+            "action": {
+                "id": str(action_id) if action_id is not None else "",
+                "type": contract.action_type,
+                "version": contract.version,
+            },
+        }
+        for parameter in contract.parameters:
+            value = parameters.get(parameter.name)
+            if value is None:
+                context[parameter.name] = None
+                continue
+            if parameter.multiple and isinstance(value, list):
+                context[parameter.name] = [
+                    self._cel_parameter_value(
+                        project.id,
+                        parameter.data_type,
+                        item,
+                        object_types,
+                        shared_types,
+                    )
+                    for item in value
+                ]
+            else:
+                context[parameter.name] = self._cel_parameter_value(
+                    project.id,
+                    parameter.data_type,
+                    value,
+                    object_types,
+                    shared_types,
+                )
+        if target_record is not None and contract.target_parameter is not None:
+            index = object_types.get(target_record.object_type)
+            if index is not None:
+                context[contract.target_parameter] = self._object_context(
+                    target_record, index, shared_types
+                )
+        return context
+
+    def _cel_parameter_value(
+        self,
+        project_id: uuid.UUID,
+        data_type: Mapping[str, Any],
+        value: Any,
+        object_types: Mapping[str, ObjectTypeIndex],
+        shared_types: Mapping[str, Mapping[str, Any]],
+    ) -> Any:
+        if isinstance(value, dict) and data_type.get("type") == "objectRef":
+            object_type = value.get("objectType") or data_type.get("objectType")
+            primary_key = value.get("primaryKey")
+            if isinstance(primary_key, (str, int)) and isinstance(object_type, str):
+                index = object_types.get(object_type)
+                if index is None:
+                    raise ObjectTypeNotFound(object_type)
+                record = self._active_record(project_id, object_type, str(primary_key))
+                return self._object_context(record, index, shared_types)
+        return _cel_value(value, data_type, shared_types)
+
+    def _object_context(
+        self,
+        record: ObjectRecord,
+        index: ObjectTypeIndex,
+        shared_types: Mapping[str, Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        properties = property_map(index.config_json)
+        data = {
+            name: _cel_value(
+                value,
+                properties.get(name, {}).get("dataType")
+                if isinstance(properties.get(name), dict)
+                else {},
+                shared_types,
+            )
+            for name, value in record.data.items()
+        }
+        data.update(
+            {
+                "id": str(record.id),
+                "objectType": record.object_type,
+                "primaryKey": record.primary_key,
+                "title": record.title,
+                "revision": record.revision,
+            }
+        )
+        return data
+
+    def _validate_parameter_rules(
+        self,
+        contract: ActionContract,
+        parameters: Mapping[str, Any],
+        context: Mapping[str, Any],
+    ) -> None:
+        issues: list[ActionValidationIssue] = []
+        for parameter in contract.parameters:
+            validation = parameter.validation
+            if not isinstance(validation, dict):
+                continue
+            engine = validation.get("engine")
+            expression = validation.get("expression")
+            if not isinstance(expression, str) or not expression:
+                continue
+            value = parameters.get(parameter.name)
+            if value is None:
+                continue
+            values = value if parameter.multiple and isinstance(value, list) else [value]
+            for position, item in enumerate(values):
+                path = f"parameters.{parameter.name}"
+                if parameter.multiple:
+                    path = f"{path}[{position}]"
+                if engine == "regex":
+                    try:
+                        matched = (
+                            isinstance(item, str) and re.fullmatch(expression, item) is not None
+                        )
+                    except re.error as exc:
+                        raise ActionContractInvalid(
+                            f"invalid regex validation for {parameter.name}: {exc}"
+                        ) from exc
+                    if not matched:
+                        issues.append(
+                            ActionValidationIssue(
+                                path=path,
+                                code="INVALID_FORMAT",
+                                message=str(
+                                    validation.get("message")
+                                    or f"{parameter.name} does not match the required pattern"
+                                ),
+                            )
+                        )
+                elif engine == "cel":
+                    item_context = dict(context)
+                    item_context[parameter.name] = item
+                    try:
+                        passed = bool(evaluate_cel(expression, item_context))
+                    except CelError as exc:
+                        issues.append(
+                            ActionValidationIssue(
+                                path=path,
+                                code="CEL_ERROR",
+                                message=exc.message,
+                            )
+                        )
+                        continue
+                    if not passed:
+                        issues.append(
+                            ActionValidationIssue(
+                                path=path,
+                                code="VALIDATION_FAILED",
+                                message=str(
+                                    validation.get("message")
+                                    or f"{parameter.name} failed validation"
+                                ),
+                            )
+                        )
+                else:
+                    issues.append(
+                        ActionValidationIssue(
+                            path=path,
+                            code="UNSUPPORTED_VALIDATION",
+                            message=f"unsupported validation engine: {engine}",
+                        )
+                    )
+        if issues:
+            raise ActionValidationFailed(issues)
+
+    def _evaluate_criteria(
+        self,
+        contract: ActionContract,
+        context: Mapping[str, Any],
+    ) -> list[dict[str, Any]]:
+        errors: list[dict[str, Any]] = []
+        warnings: list[dict[str, Any]] = []
+        for position, criterion in enumerate(contract.submission_criteria):
+            engine = criterion.get("engine")
+            expression = criterion.get("expression")
+            severity = criterion.get("severity", "error")
+            path = f"submissionCriteria[{position}]"
+            if engine != "cel" or not isinstance(expression, str):
+                errors.append(
+                    {
+                        "path": path,
+                        "expression": expression,
+                        "message": f"unsupported submission criterion engine: {engine}",
+                        "severity": severity,
+                    }
+                )
+                continue
+            try:
+                passed = bool(evaluate_cel(expression, dict(context)))
+            except CelError as exc:
+                issue = {
+                    "path": path,
+                    "expression": expression,
+                    "message": exc.message,
+                    "severity": severity,
+                }
+                (warnings if severity == "warning" else errors).append(issue)
+                continue
+            if not passed:
+                issue = {
+                    "path": path,
+                    "expression": expression,
+                    "message": str(criterion.get("message") or "submission criterion failed"),
+                    "severity": severity,
+                }
+                (warnings if severity == "warning" else errors).append(issue)
+        if errors:
+            raise ActionCriterionFailed(errors)
+        return warnings
+
+    # ------------------------------------------------------------------
+    # Rule execution
+    # ------------------------------------------------------------------
+
+    def _execute_rules(
+        self,
+        project: Project,
+        version: OntologyVersion,
+        contract: ActionContract,
+        execution: ActionExecution,
+        principal: Principal,
+        context: dict[str, Any],
+    ) -> dict[str, Any]:
+        shared_types = shared_types_for(version)
+        object_types = self._object_type_map(version)
+        link_types = self._link_type_map(version)
+        created: dict[str, dict[str, Any]] = {}
+        records: list[dict[str, Any]] = []
+        links: list[dict[str, Any]] = []
+        outcomes: list[dict[str, Any]] = []
+
+        for index, rule in enumerate(contract.rules):
+            rule_type = rule.get("type")
+            if rule_type == "modifyObject":
+                record = self._rule_object(
+                    rule.get("object"),
+                    context,
+                    created,
+                    project.id,
+                    object_types,
+                    index,
+                    "modifyObject",
+                )
+                assignments = self._resolve_assignments(
+                    rule.get("assignments"), context, created, index, "modifyObject"
+                )
+                type_index = object_types.get(record.object_type)
+                if type_index is None:
+                    raise ObjectTypeNotFound(record.object_type)
+                before = ObjectView.from_record(record)
+                data, issues = build_object_data(
+                    type_index.config_json,
+                    dict(shared_types),
+                    assignments,
+                    existing=record.data,
+                    allow_form_hidden=True,
+                )
+                if issues:
+                    raise ObjectValidationFailed(issues)
+                primary_key = str(data[type_index.primary_key])
+                self._check_unique(
+                    type_index,
+                    project.id,
+                    data,
+                    primary_key,
+                    exclude_id=record.id,
+                )
+                now = datetime.now(UTC)
+                record.data = data
+                record.title = title_for(type_index.config_json, data, primary_key)
+                record.revision += 1
+                record.updated_at = now
+                self.session.flush()
+                self._object_audit(
+                    project,
+                    principal,
+                    execution,
+                    "object.updated",
+                    record,
+                    before=before,
+                )
+                view = ObjectView.from_record(record).to_dict()
+                records.append(view)
+                outcomes.append(
+                    {
+                        "index": index,
+                        "type": rule_type,
+                        "objectType": record.object_type,
+                        "primaryKey": record.primary_key,
+                        "revision": record.revision,
+                    }
+                )
+            elif rule_type == "createObject":
+                object_type = rule.get("objectType")
+                if not isinstance(object_type, str):
+                    raise ActionRuleFailed(index, rule_type, "createObject requires objectType")
+                type_index = object_types.get(object_type)
+                if type_index is None:
+                    raise ObjectTypeNotFound(object_type)
+                assignments = self._resolve_assignments(
+                    rule.get("assignments"), context, created, index, "createObject"
+                )
+                data, issues = build_object_data(
+                    type_index.config_json,
+                    dict(shared_types),
+                    assignments,
+                    allow_form_hidden=True,
+                )
+                if issues:
+                    raise ObjectValidationFailed(issues)
+                primary_key = str(data[type_index.primary_key])
+                self._check_unique(type_index, project.id, data, primary_key)
+                now = datetime.now(UTC)
+                record_id: uuid.UUID | None = None
+                if rule.get("id") is not None:
+                    raw_id = self._resolve_value(
+                        rule.get("id"),
+                        context,
+                        created,
+                        index=index,
+                        rule_type=rule_type,
+                    )
+                    try:
+                        record_id = uuid.UUID(str(raw_id))
+                    except ValueError as exc:
+                        raise ActionRuleFailed(
+                            index, rule_type, "createObject id must be a UUID"
+                        ) from exc
+                record = ObjectRecord(
+                    id=record_id or uuid7(),
+                    tenant_id=project.tenant_id,
+                    project_id=project.id,
+                    object_type=object_type,
+                    primary_key=primary_key,
+                    title=title_for(type_index.config_json, data, primary_key),
+                    data=data,
+                    revision=1,
+                    created_at=now,
+                    updated_at=now,
+                )
+                self.session.add(record)
+                try:
+                    self.session.flush()
+                except IntegrityError as exc:
+                    raise ObjectValidationFailed(
+                        [
+                            ObjectValidationIssue(
+                                path=f"data.{type_index.primary_key}",
+                                code="DUPLICATE_VALUE",
+                                message="an object with this primary key already exists",
+                            )
+                        ]
+                    ) from exc
+                self._object_audit(
+                    project,
+                    principal,
+                    execution,
+                    "object.created",
+                    record,
+                    before=None,
+                )
+                created[object_type] = self._object_context(record, type_index, shared_types)
+                view = ObjectView.from_record(record).to_dict()
+                records.append(view)
+                outcomes.append(
+                    {
+                        "index": index,
+                        "type": rule_type,
+                        "objectType": record.object_type,
+                        "primaryKey": record.primary_key,
+                        "revision": record.revision,
+                    }
+                )
+            elif rule_type == "deleteObject":
+                record = self._rule_object(
+                    rule.get("object"),
+                    context,
+                    created,
+                    project.id,
+                    object_types,
+                    index,
+                    "deleteObject",
+                )
+                before = ObjectView.from_record(record)
+                now = datetime.now(UTC)
+                record.deleted_at = now
+                record.revision += 1
+                record.updated_at = now
+                self.session.flush()
+                self._object_audit(
+                    project,
+                    principal,
+                    execution,
+                    "object.archived",
+                    record,
+                    before=before,
+                )
+                view = ObjectView.from_record(record).to_dict()
+                records.append(view)
+                outcomes.append(
+                    {
+                        "index": index,
+                        "type": rule_type,
+                        "objectType": record.object_type,
+                        "primaryKey": record.primary_key,
+                        "revision": record.revision,
+                    }
+                )
+            elif rule_type in {"createLink", "deleteLink"}:
+                link_type = rule.get("linkType")
+                if not isinstance(link_type, str):
+                    raise ActionRuleFailed(index, rule_type, "link rule requires linkType")
+                link_index = link_types.get(link_type)
+                if link_index is None:
+                    raise ActionRuleFailed(index, rule_type, f"link type not found: {link_type}")
+                from_record = self._rule_object(
+                    rule.get("from"),
+                    context,
+                    created,
+                    project.id,
+                    object_types,
+                    index,
+                    rule_type,
+                    expected_type=link_index.from_type,
+                )
+                to_record = self._rule_object(
+                    rule.get("to"),
+                    context,
+                    created,
+                    project.id,
+                    object_types,
+                    index,
+                    rule_type,
+                    expected_type=link_index.to_type,
+                )
+                if from_record.object_type != link_index.from_type:
+                    raise ActionRuleFailed(
+                        index,
+                        rule_type,
+                        f"link from must be {link_index.from_type}, got {from_record.object_type}",
+                    )
+                if to_record.object_type != link_index.to_type:
+                    raise ActionRuleFailed(
+                        index,
+                        rule_type,
+                        f"link to must be {link_index.to_type}, got {to_record.object_type}",
+                    )
+                existing = self.session.scalar(
+                    select(ObjectLink).where(
+                        ObjectLink.project_id == project.id,
+                        ObjectLink.link_type == link_type,
+                        ObjectLink.from_object_id == from_record.id,
+                        ObjectLink.to_object_id == to_record.id,
+                    )
+                )
+                if rule_type == "createLink":
+                    if existing is None:
+                        self.session.add(
+                            ObjectLink(
+                                tenant_id=project.tenant_id,
+                                project_id=project.id,
+                                link_type=link_type,
+                                from_object_id=from_record.id,
+                                to_object_id=to_record.id,
+                            )
+                        )
+                        self.session.flush()
+                    links.append(
+                        {
+                            "linkType": link_type,
+                            "from": str(from_record.id),
+                            "to": str(to_record.id),
+                        }
+                    )
+                elif existing is not None:
+                    self.session.delete(existing)
+                    self.session.flush()
+                outcomes.append(
+                    {
+                        "index": index,
+                        "type": rule_type,
+                        "linkType": link_type,
+                        "from": str(from_record.id),
+                        "to": str(to_record.id),
+                    }
+                )
+            else:
+                raise ActionRuleNotSupported(index, str(rule_type))
+
+        return {"rules": outcomes, "objects": records, "links": links}
+
+    def _rule_object(
+        self,
+        expression: Any,
+        context: Mapping[str, Any],
+        created: Mapping[str, dict[str, Any]],
+        project_id: uuid.UUID,
+        object_types: Mapping[str, ObjectTypeIndex],
+        index: int,
+        rule_type: str,
+        *,
+        expected_type: str | None = None,
+    ) -> ObjectRecord:
+        value = self._resolve_value(expression, context, created, index=index, rule_type=rule_type)
+        record_id: uuid.UUID | None = None
+        primary_key: str | None = None
+        object_type = expected_type
+
+        if isinstance(value, uuid.UUID):
+            record_id = value
+        elif isinstance(value, dict):
+            raw_id = value.get("id")
+            if raw_id is not None:
+                try:
+                    record_id = uuid.UUID(str(raw_id))
+                except ValueError:
+                    record_id = None
+            raw_key = value.get("primaryKey")
+            if isinstance(raw_key, (str, int)) and not isinstance(raw_key, bool):
+                primary_key = str(raw_key)
+            raw_type = value.get("objectType")
+            if isinstance(raw_type, str):
+                object_type = raw_type
+        elif isinstance(value, (str, int)) and not isinstance(value, bool):
+            primary_key = str(value)
+
+        if record_id is not None:
+            record = self.session.get(ObjectRecord, record_id)
+        elif object_type is not None and primary_key is not None:
+            record = self.session.scalar(
+                select(ObjectRecord).where(
+                    ObjectRecord.project_id == project_id,
+                    ObjectRecord.object_type == object_type,
+                    ObjectRecord.primary_key == primary_key,
+                    ObjectRecord.deleted_at.is_(None),
+                )
+            )
+        else:
+            raise ActionRuleFailed(
+                index,
+                rule_type,
+                "rule object expression did not resolve to an object reference",
+            )
+        if record is None or record.project_id != project_id or record.deleted_at is not None:
+            raise ActionRuleFailed(
+                index,
+                rule_type,
+                "rule object expression did not resolve to an active object",
+            )
+        if expected_type is not None and record.object_type != expected_type:
+            raise ActionRuleFailed(
+                index,
+                rule_type,
+                f"expected {expected_type}, got {record.object_type}",
+            )
+        if object_types.get(record.object_type) is None:
+            raise ObjectTypeNotFound(record.object_type)
+        return record
+
+    def _resolve_assignments(
+        self,
+        assignments: Any,
+        context: Mapping[str, Any],
+        created: Mapping[str, dict[str, Any]],
+        index: int,
+        rule_type: str,
+    ) -> dict[str, Any]:
+        if not isinstance(assignments, dict):
+            raise ActionRuleFailed(index, rule_type, "rule assignments must be an object")
+        return {
+            str(name): self._resolve_value(
+                value, context, created, index=index, rule_type=rule_type
+            )
+            for name, value in assignments.items()
+        }
+
+    def _resolve_value(
+        self,
+        value: Any,
+        context: Mapping[str, Any],
+        created: Mapping[str, dict[str, Any]],
+        *,
+        index: int,
+        rule_type: str,
+    ) -> Any:
+        if isinstance(value, dict):
+            return {
+                str(name): self._resolve_value(
+                    item, context, created, index=index, rule_type=rule_type
+                )
+                for name, item in value.items()
+            }
+        if isinstance(value, list):
+            return [
+                self._resolve_value(item, context, created, index=index, rule_type=rule_type)
+                for item in value
+            ]
+        if not isinstance(value, str) or not value.startswith("$"):
+            return copy.deepcopy(value)
+
+        token = value[1:]
+        if token == "uuid":
+            return str(uuid.uuid4())
+        if token == "now":
+            now = context.get("now")
+            return _iso_timestamp(now if isinstance(now, datetime) else datetime.now(UTC))
+
+        parts = token.split(".")
+        root = parts[0]
+        if root == "created":
+            current: Any = created
+        elif root in created:
+            current = created[root]
+        elif root in context:
+            current = context[root]
+        else:
+            raise ActionRuleFailed(
+                index,
+                rule_type,
+                f"cannot resolve expression: {value}",
+            )
+        for part in parts[1:]:
+            if isinstance(current, Mapping) and part in current:
+                current = current[part]
+            elif isinstance(current, list) and part.isdigit() and int(part) < len(current):
+                current = current[int(part)]
+            else:
+                raise ActionRuleFailed(
+                    index,
+                    rule_type,
+                    f"cannot resolve expression: {value}",
+                )
+        return copy.deepcopy(current)
+
+    def _object_audit(
+        self,
+        project: Project,
+        principal: Principal,
+        execution: ActionExecution,
+        event_type: str,
+        record: ObjectRecord,
+        *,
+        before: ObjectView | None,
+    ) -> None:
+        view = ObjectView.from_record(record)
+        audit = AuditEvent(
+            tenant_id=project.tenant_id,
+            project_id=project.id,
+            actor_type=principal.actor_type.value,
+            actor_id=principal.actor_id,
+            event_type=event_type,
+            resource_type="object",
+            resource_id=str(record.id),
+            before=before.to_dict() if before is not None else None,
+            after=view.to_dict(),
+            event_metadata={
+                "objectType": record.object_type,
+                "primaryKey": record.primary_key,
+                "actionType": execution.action_type,
+                "actionExecutionId": str(execution.id),
+                "idempotencyKey": execution.idempotency_key,
+            },
+        )
+        self.session.add(audit)
+        self.session.flush()
+        execution.audit_event_ids = [*execution.audit_event_ids, str(audit.id)]
+
+    def _check_unique(
+        self,
+        type_index: ObjectTypeIndex,
+        project_id: uuid.UUID,
+        data: dict[str, Any],
+        primary_key: str,
+        *,
+        exclude_id: uuid.UUID | None = None,
+    ) -> None:
+        base = select(ObjectRecord.id).where(
+            ObjectRecord.project_id == project_id,
+            ObjectRecord.object_type == type_index.api_name,
+            ObjectRecord.deleted_at.is_(None),
+        )
+        if exclude_id is not None:
+            base = base.where(ObjectRecord.id != exclude_id)
+
+        active_key = self.session.scalar(base.where(ObjectRecord.primary_key == primary_key))
+        if active_key is not None:
+            raise ObjectValidationFailed(
+                [
+                    ObjectValidationIssue(
+                        path=f"data.{type_index.primary_key}",
+                        code="DUPLICATE_VALUE",
+                        message=f"primary key already exists: {primary_key}",
+                    )
+                ]
+            )
+        issues: list[ObjectValidationIssue] = []
+        for name, property_config in property_map(type_index.config_json).items():
+            if not property_config.get("unique"):
+                continue
+            value = data.get(name)
+            if value is None:
+                continue
+            duplicate = self.session.scalar(
+                base.where(ObjectRecord.data[name].astext == str(value)).limit(1)
+            )
+            if duplicate is not None:
+                issues.append(
+                    ObjectValidationIssue(
+                        path=f"data.{name}",
+                        code="DUPLICATE_VALUE",
+                        message=f"value already exists for unique property: {name}",
+                    )
+                )
+        if issues:
+            raise ObjectValidationFailed(issues)
 
     def _project(
         self,
@@ -687,21 +1662,58 @@ class ActionService:
         version: OntologyVersion,
         object_type: str,
     ) -> None:
-        exists = self.session.scalar(
-            select(ObjectTypeIndex.api_name).where(
-                ObjectTypeIndex.version_id == version.id,
-                ObjectTypeIndex.api_name == object_type,
+        if object_type not in self._object_type_map(version):
+            raise ObjectTypeNotFound(object_type)
+
+    def _object_type_map(
+        self,
+        version: OntologyVersion,
+    ) -> dict[str, ObjectTypeIndex]:
+        rows = self.session.scalars(
+            select(ObjectTypeIndex).where(ObjectTypeIndex.version_id == version.id)
+        )
+        return {row.api_name: row for row in rows}
+
+    def _link_type_map(
+        self,
+        version: OntologyVersion,
+    ) -> dict[str, LinkTypeIndex]:
+        rows = self.session.scalars(
+            select(LinkTypeIndex).where(LinkTypeIndex.version_id == version.id)
+        )
+        return {row.api_name: row for row in rows}
+
+    def _active_record(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        primary_key: str,
+    ) -> ObjectRecord:
+        record = self.session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == project_id,
+                ObjectRecord.object_type == object_type,
+                ObjectRecord.primary_key == primary_key,
+                ObjectRecord.deleted_at.is_(None),
             )
         )
-        if exists is None:
-            raise ObjectTypeNotFound(object_type)
+        if record is None:
+            raise ActionTargetNotFound(object_type, primary_key)
+        return record
 
     def _contract(
         self,
         version: OntologyVersion,
         index: ActionTypeIndex,
     ) -> ActionContract:
-        config = index.config_json
+        return self._contract_from_config(version, index.api_name, index.config_json)
+
+    def _contract_from_config(
+        self,
+        version: OntologyVersion,
+        action_type: str,
+        config: Mapping[str, Any],
+    ) -> ActionContract:
         shared_types = shared_types_for(version)
         schema = build_parameter_schema(config, shared_types)
         target_name, target_type = target_parameter(config)
@@ -714,12 +1726,10 @@ class ActionService:
         governance = governance if isinstance(governance, dict) else {}
         risk_tier = governance.get("riskTier")
         return ActionContract(
-            action_type=index.api_name,
-            display_name=str(config.get("displayName") or index.api_name),
+            action_type=action_type,
+            display_name=str(config.get("displayName") or action_type),
             description=(
-                str(config["description"])
-                if isinstance(config.get("description"), str)
-                else None
+                str(config["description"]) if isinstance(config.get("description"), str) else None
             ),
             version=version.version,
             target_parameter=target_name,
@@ -733,7 +1743,7 @@ class ActionService:
             requires_approval=approval is not None,
             approval=approval,
             risk_tier=risk_tier if isinstance(risk_tier, str) else None,
-            action_config=copy.deepcopy(config),
+            action_config=copy.deepcopy(dict(config)),
         )
 
     def _check_permission(self, principal: Principal, contract: ActionContract) -> None:
@@ -748,9 +1758,7 @@ class ActionService:
         principal_roles = {role.value for role in principal.roles}
         if principal_roles.intersection(required_roles):
             return
-        raise ActionPermissionDenied(
-            required_roles, required_groups, sorted(principal_roles)
-        )
+        raise ActionPermissionDenied(required_roles, required_groups, sorted(principal_roles))
 
     def _resolve_target(
         self,
@@ -758,6 +1766,15 @@ class ActionService:
         contract: ActionContract,
         parameters: Mapping[str, Any],
     ) -> ActionTargetView | None:
+        record = self._target_record(project_id, contract, parameters)
+        return ActionTargetView.from_record(record) if record is not None else None
+
+    def _target_record(
+        self,
+        project_id: uuid.UUID,
+        contract: ActionContract,
+        parameters: Mapping[str, Any],
+    ) -> ObjectRecord | None:
         if contract.target_parameter is None or contract.target_object_type is None:
             return None
         value = parameters.get(contract.target_parameter)
@@ -780,19 +1797,7 @@ class ActionService:
                     )
                 ]
             )
-        record = self.session.scalar(
-            select(ObjectRecord).where(
-                ObjectRecord.project_id == project_id,
-                ObjectRecord.object_type == contract.target_object_type,
-                ObjectRecord.primary_key == str(primary_key),
-                ObjectRecord.deleted_at.is_(None),
-            )
-        )
-        if record is None:
-            raise ActionTargetNotFound(
-                contract.target_object_type, str(primary_key)
-            )
-        return ActionTargetView.from_record(record)
+        return self._active_record(project_id, contract.target_object_type, str(primary_key))
 
     def _find_execution(
         self,
@@ -816,9 +1821,7 @@ class ActionService:
     ) -> ActionExecutionView:
         if approval is None:
             approval = self.session.scalar(
-                select(ActionApproval).where(
-                    ActionApproval.execution_id == execution.id
-                )
+                select(ActionApproval).where(ActionApproval.execution_id == execution.id)
             )
         target: ActionTargetView | None = None
         if (
@@ -844,11 +1847,7 @@ class ActionService:
             result=copy.deepcopy(execution.result),
             error=copy.deepcopy(execution.error),
             audit_event_ids=tuple(execution.audit_event_ids),
-            approval=(
-                ActionApprovalView.from_record(approval)
-                if approval is not None
-                else None
-            ),
+            approval=(ActionApprovalView.from_record(approval) if approval is not None else None),
             created_at=execution.created_at,
             updated_at=execution.updated_at,
         )
@@ -883,6 +1882,95 @@ class ActionService:
                 "idempotencyKey": idempotency_key,
             },
         )
+
+
+def _cel_value(
+    value: Any,
+    data_type: Any,
+    shared_types: Mapping[str, Mapping[str, Any]],
+    *,
+    depth: int = 0,
+) -> Any:
+    """Convert an ODP value to a CEL-friendly Python value using its data type."""
+
+    if value is None or depth > 20:
+        return copy.deepcopy(value)
+    if not isinstance(data_type, Mapping):
+        return _cel_plain(value)
+    type_name = data_type.get("type")
+    if type_name == "shared":
+        shared_name = data_type.get("sharedPropertyType")
+        shared = shared_types.get(shared_name) if isinstance(shared_name, str) else None
+        shared_type = shared.get("dataType") if isinstance(shared, dict) else None
+        return _cel_value(value, shared_type, shared_types, depth=depth + 1)
+    if type_name == "struct" and isinstance(value, dict):
+        fields = data_type.get("fields")
+        fields = fields if isinstance(fields, Mapping) else {}
+        return {
+            str(name): _cel_value(
+                item,
+                fields.get(name, {}),
+                shared_types,
+                depth=depth + 1,
+            )
+            for name, item in value.items()
+        }
+    if type_name == "array" and isinstance(value, list):
+        item_type = data_type.get("itemType")
+        return [_cel_value(item, item_type, shared_types, depth=depth + 1) for item in value]
+    if type_name == "objectSet" and isinstance(value, list):
+        return [_cel_plain(item) for item in value]
+    if type_name == "decimal":
+        return _cel_number(value)
+    if type_name == "double":
+        return _cel_number(value)
+    if type_name in {"integer", "long"}:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, int):
+            return value
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
+        try:
+            return int(str(value))
+        except ValueError:
+            return value
+    if type_name == "boolean":
+        return value
+    return _cel_plain(value)
+
+
+def _cel_plain(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(name): _cel_plain(item) for name, item in value.items()}
+    if isinstance(value, list):
+        return [_cel_plain(item) for item in value]
+    return copy.deepcopy(value)
+
+
+def _cel_number(value: Any) -> Any:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(Decimal(value))
+        except InvalidOperation:
+            return value
+    return value
+
+
+def _utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def _iso_timestamp(value: datetime) -> str:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _schema_for_data_type(
@@ -952,24 +2040,14 @@ def _schema_for_data_type(
         return {"type": "array", "items": item}
     if type_name == "shared":
         shared_name = data_type.get("sharedPropertyType")
-        shared = (
-            shared_types.get(shared_name)
-            if isinstance(shared_name, str)
-            else None
-        )
+        shared = shared_types.get(shared_name) if isinstance(shared_name, str) else None
         if shared is None or not isinstance(shared_name, str):
-            raise ActionContractInvalid(
-                f"shared property type not found: {shared_name}"
-            )
+            raise ActionContractInvalid(f"shared property type not found: {shared_name}")
         if shared_name in seen_shared:
-            raise ActionContractInvalid(
-                f"shared property type cycle detected: {shared_name}"
-            )
+            raise ActionContractInvalid(f"shared property type cycle detected: {shared_name}")
         shared_type = shared.get("dataType")
         if not isinstance(shared_type, Mapping):
-            raise ActionContractInvalid(
-                f"shared property type has no data type: {shared_name}"
-            )
+            raise ActionContractInvalid(f"shared property type has no data type: {shared_name}")
         return _schema_for_data_type(
             shared_type,
             shared_types,
@@ -1022,9 +2100,7 @@ def _approval_config(config: Mapping[str, Any]) -> dict[str, Any] | None:
     approval = approval if isinstance(approval, dict) else {}
     quorum = approval.get("quorum")
     resolved_quorum = (
-        quorum
-        if isinstance(quorum, int) and not isinstance(quorum, bool) and quorum >= 1
-        else 1
+        quorum if isinstance(quorum, int) and not isinstance(quorum, bool) and quorum >= 1 else 1
     )
     timeout = approval.get("timeout")
     return {
@@ -1044,9 +2120,7 @@ def _string_list(value: Any) -> list[str]:
 def _dict_tuple(value: Any) -> tuple[dict[str, Any], ...]:
     if not isinstance(value, list):
         return ()
-    return tuple(
-        copy.deepcopy(item) for item in value if isinstance(item, dict)
-    )
+    return tuple(copy.deepcopy(item) for item in value if isinstance(item, dict))
 
 
 def _request_hash(action_type: str, parameters: Mapping[str, Any]) -> str:

@@ -281,6 +281,11 @@ spec:
           required: true
           sensitive: true
           classification: confidential
+        - apiName: approvedAmount
+          displayName: Approved amount
+          dataType: { type: shared, sharedPropertyType: Money }
+          sensitive: true
+          classification: confidential
         - apiName: status
           displayName: Status
           dataType:

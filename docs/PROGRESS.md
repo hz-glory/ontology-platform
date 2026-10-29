@@ -621,7 +621,7 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
   - `begin_execution` 持久化骨架：待执行/待审批、幂等键、`action.requested` 审计；业务规则执行留给 T2。
   - REST：`GET /projects/{id}/actions/{action_type}/contract`、`POST /projects/{id}/actions/{action_type}/test`。
   - 测试：JSON Schema/目标解析单测、路由单测、真实 PostgreSQL 契约/预览/幂等/审批快照测试。
-- [ ] **E3-T2：动作执行核心**
+- [x] **E3-T2：动作执行核心**
   - `POST /projects/{id}/actions/{action_type}/execute` + `Idempotency-Key`。
   - 参数级 CEL/regex 校验、提交条件 CEL、失败返回字段路径与失败表达式。
   - `createObject` / `modifyObject` / `deleteObject` / `createLink` / `deleteLink` 规则按顺序执行，单事务完成。
@@ -671,6 +671,39 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 - 真实 PostgreSQL `tests/test_action_service_pg.py` 6 项通过：契约/预览无写入、参数/目标/权限错误、`AssignSupplier` 双 `objectRef` 拒绝、`pending_approval` 持久化与幂等重放、同 key 不同请求冲突、失败不留 execution、跨租户隔离。
 - 线上 API 重启后确认两个路由进入 OpenAPI；`ApproveRefund` 契约正常返回，`AssignSupplier` 返回 `400 ACTION_TARGET_AMBIGUOUS`。
 - 迁移 head 为 `0005_action_executions`；`alembic check` 无漂移。
+
+### 6.4 E3-T2 关键决策
+
+1. **CEL 运行时**
+   - 使用 `cel-python` 0.5，在 `packages/core/odp_core/cel.py` 统一编译/求值并把 Python 值转换为 CEL 类型。
+   - 上下文包含每个参数名、解析后的 `objectRef` 对象、`user`、`now`、`action`；decimal 字符串按数值比较，时间统一为 UTC。
+2. **执行事务边界**
+   - `execute` 先调用 `begin_execution`；若 execution 已不是 `pending`（重放或已失败），直接返回原视图。
+   - 原子抢占 `pending → running`（`UPDATE ... WHERE status='pending'`），并发调用只有一个执行者。
+   - 规则、对象审计、成功审计与 `succeeded` 状态一起提交；失败先回滚业务事务，再在新事务写 `failed` + `action.failed`，异常继续抛给 API。
+   - 领域失败会持久化；相同幂等键重放返回已保存的 failed 视图，不重复写业务数据。
+3. **规则语义**
+   - 支持 `modifyObject`、`createObject`、`deleteObject`、`createLink`、`deleteLink`；未知/函数规则返回 `ACTION_RULE_NOT_SUPPORTED`。
+   - `deleteObject` 为软归档；`createLink` 重复创建保持幂等，`deleteLink` 只删除已存在关系。
+   - 赋值解析支持 `$param`、`$param.path`、`$now`、`$uuid`、`$action.*`、`$created`、`$<ObjectType>`、字面量与嵌套结构。
+4. **审计**
+   - 对象写入写 `object.created` / `object.updated` / `object.archived`（含 before/after）。
+   - 执行终态写 `action.succeeded` 或 `action.failed`；`audit_event_ids` 汇总 requested、对象审计与终态审计。
+5. **参数校验**
+   - JSON Schema 校验结构后，按参数声明的 `validation` 执行 CEL 或 regex；`objectRef` 在 CEL 中解析为对象上下文。
+6. **边界说明**
+   - `sideEffects` outbox 投递与审批 approve/reject 运行时留给 E3-T3；系统数据录入动作继续走 `ObjectService`。
+
+### 6.5 E3-T2 验证记录（2026-10-29）
+
+- 新增 `packages/core/odp_core/cel.py`，并在 `ActionService` 增加 `execute`、CEL/regex 参数校验、提交条件、规则执行、对象/执行审计、失败持久化与幂等重放。
+- 新增 REST `POST /api/v1/projects/{project_id}/actions/{action_type}/execute`（要求 `Idempotency-Key`），返回 execution 视图与审计 ID。
+- 修正示例 pack：`Refund` 增加可选 `approvedAmount`（shared `Money`），与 `ApproveRefund` 规则和 PRD 示例一致；可选属性不破坏既有实例。
+- 全量 `make check`（`ODP_TEST_DATABASE_URL` 指向 PostgreSQL）通过 **162 passed**；ruff、mypy、schema validation 通过。
+- `tests/test_action_service_pg.py` 10 项通过：成功执行、对象 before/after 审计、幂等重放、幂等冲突、提交条件失败回滚与 failed 重放、权限拒绝、create/modify/delete/link 规则、参数 CEL 校验、UTC 时间。
+- `tests/test_api_actions.py` 7 项通过：execute 路由转发参数与幂等键、缺少幂等键、领域失败错误映射、OpenAPI 路由存在。
+- 迁移 head 保持 `0005_action_executions`；`alembic check` 无漂移；演示库 `/odp` 已升级到 head。
+- 线上 API 重启后对 `SH-SMOKE-1` 执行 `UpdateShipmentStatus`：`planned → in_transit` 成功，返回目标、规则结果与 3 个审计 ID；同 key 重放返回同一 execution；非法 `in_transit → planned` 返回 422 `ACTION_CRITERION_FAILED` 且对象 revision 不变，重放返回持久化 failed 视图；时间戳统一为 UTC。
 
 ## 7. 下次继续的确切步骤
 
@@ -873,7 +906,7 @@ npm run build
 ### E3 动作运行时核心（进行中）
 
 - [x] E3-T1 执行持久化 + 动作契约/预览（迁移 `0005_action_executions`）
-- [ ] E3-T2 动作执行核心：执行 API、CEL、规则、审计、幂等
+- [x] E3-T2 动作执行核心：执行 API、CEL、规则、审计、幂等
 - [ ] E3-T3 副作用 outbox + 审批运行时
 - [ ] E3-T4 执行日志 + Web 动作入口
 - [ ] E3-T5 E3 验收与收口

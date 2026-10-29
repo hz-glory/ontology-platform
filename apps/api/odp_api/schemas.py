@@ -194,6 +194,7 @@ class ActionParameterResponse(ApiModel):
     multiple: bool
     data_type: dict[str, Any]
     parameter_schema: dict[str, Any] = Field(alias="schema")
+    validation: dict[str, Any] | None = None
 
 
 class ActionContractResponse(ApiModel):
@@ -222,6 +223,35 @@ class ActionPreviewResponse(ActionContractResponse):
     valid: bool = True
     target: ActionTargetResponse | None = None
     input: dict[str, Any]
+
+
+class ActionExecuteRequest(ApiModel):
+    parameters: dict[str, Any] = Field(default_factory=dict)
+
+
+class ActionApprovalResponse(ApiModel):
+    id: uuid.UUID
+    status: str
+    required_roles: list[str]
+    required_groups: list[str]
+    quorum: int
+    approval_count: int
+    timeout: str | None = None
+
+
+class ActionExecutionResponse(ApiModel):
+    id: uuid.UUID
+    action_type: str
+    action_version: int
+    status: str
+    target: ActionTargetResponse | None = None
+    parameters: dict[str, Any]
+    result: dict[str, Any] | None = None
+    error: dict[str, Any] | None = None
+    audit_event_ids: list[str]
+    approval: ActionApprovalResponse | None = None
+    created_at: datetime
+    updated_at: datetime
 
 
 class ObjectCreateRequest(ApiModel):
