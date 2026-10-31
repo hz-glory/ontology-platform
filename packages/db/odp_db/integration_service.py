@@ -1,0 +1,2518 @@
+"""Dataset connections, object mappings, previews, and synchronized object writes."""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from sqlalchemy import (
+    MetaData,
+    Table,
+    bindparam,
+    create_engine,
+    delete,
+    func,
+    select,
+    text,
+)
+from sqlalchemy import (
+    inspect as sqlalchemy_inspect,
+)
+from sqlalchemy.engine import URL, Engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool
+
+from odp_core.auth import Principal, require_role
+from odp_core.enums import BUILDER_ROLES, MEMBER_ROLES, ProjectStatus
+from odp_core.ids import uuid7
+from odp_db.models import (
+    AuditEvent,
+    Connection,
+    Dataset,
+    DatasetColumn,
+    LinkMapping,
+    LinkTypeIndex,
+    ObjectLink,
+    ObjectMapping,
+    ObjectRecord,
+    ObjectTypeIndex,
+    OntologyVersion,
+    OutboxEvent,
+    Project,
+    PropertyMapping,
+    SyncError,
+    SyncRun,
+)
+from odp_db.object_service import (
+    ObjectValidationIssue,
+    build_object_data,
+    property_map,
+    resolve_data_type,
+    shared_types_for,
+    title_for,
+)
+from odp_db.ontology_service import (
+    ObjectTypeNotFound,
+    OntologyNotPublished,
+    OntologyServiceError,
+    ProjectArchived,
+    ProjectNotFound,
+)
+
+_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
+_SECRET_KEYS = frozenset(
+    {
+        "dsn",
+        "password",
+        "passwd",
+        "secret",
+        "token",
+        "access_token",
+        "api_key",
+        "apikey",
+    }
+)
+_TRUE_VALUES = frozenset({"1", "true", "t", "yes", "y", "on"})
+_FALSE_VALUES = frozenset({"0", "false", "f", "no", "n", "off"})
+_TRANSFORM_KINDS = frozenset(
+    {
+        "enum",
+        "string",
+        "trim",
+        "upper",
+        "lower",
+        "integer",
+        "decimal",
+        "boolean",
+        "date",
+        "timestamp",
+        "time",
+        "json",
+        "direct",
+    }
+)
+_SUPPORTED_CONNECTION_TYPES = frozenset({"postgresql"})
+_DEFAULT_MAX_ROWS = 100_000
+
+
+class IntegrationServiceError(OntologyServiceError):
+    code = "INTEGRATION_ERROR"
+    status_code = 400
+
+
+class ConnectionNotFound(IntegrationServiceError):
+    code = "CONNECTION_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, connection_id: uuid.UUID) -> None:
+        super().__init__(
+            "connection not found",
+            details=[{"connectionId": str(connection_id)}],
+        )
+
+
+class ConnectionNameConflict(IntegrationServiceError):
+    code = "CONNECTION_NAME_CONFLICT"
+    status_code = 409
+
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            "a connection with this name already exists",
+            details=[{"name": name}],
+        )
+
+
+class ConnectionTestFailed(IntegrationServiceError):
+    code = "CONNECTION_TEST_FAILED"
+    status_code = 422
+
+    def __init__(self, message: str) -> None:
+        super().__init__("connection test failed", details=[{"reason": message}])
+
+
+class DatasetNotFound(IntegrationServiceError):
+    code = "DATASET_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, dataset_id: uuid.UUID) -> None:
+        super().__init__(
+            "dataset not found",
+            details=[{"datasetId": str(dataset_id)}],
+        )
+
+
+class DatasetNameConflict(IntegrationServiceError):
+    code = "DATASET_NAME_CONFLICT"
+    status_code = 409
+
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            "a dataset with this name already exists",
+            details=[{"name": name}],
+        )
+
+
+class DatasetProfileFailed(IntegrationServiceError):
+    code = "DATASET_PROFILE_FAILED"
+    status_code = 422
+
+    def __init__(self, message: str) -> None:
+        super().__init__("dataset profiling failed", details=[{"reason": message}])
+
+
+class ObjectMappingNotFound(IntegrationServiceError):
+    code = "OBJECT_MAPPING_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, mapping_id: uuid.UUID) -> None:
+        super().__init__(
+            "object mapping not found",
+            details=[{"mappingId": str(mapping_id)}],
+        )
+
+
+class ObjectMappingConflict(IntegrationServiceError):
+    code = "OBJECT_MAPPING_CONFLICT"
+    status_code = 409
+
+    def __init__(self, object_type: str) -> None:
+        super().__init__(
+            "this object type already has a mapping",
+            details=[{"objectType": object_type}],
+        )
+
+
+class MappingInvalid(IntegrationServiceError):
+    code = "MAPPING_INVALID"
+    status_code = 422
+
+    def __init__(self, issues: list[dict[str, Any]]) -> None:
+        super().__init__("object mapping is invalid", details=issues)
+        self.issues = issues
+
+
+class SyncRunNotFound(IntegrationServiceError):
+    code = "SYNC_RUN_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, run_id: uuid.UUID) -> None:
+        super().__init__(
+            "sync run not found",
+            details=[{"runId": str(run_id)}],
+        )
+
+
+class SyncFailed(IntegrationServiceError):
+    code = "SYNC_FAILED"
+    status_code = 422
+
+    def __init__(self, run_id: uuid.UUID, message: str) -> None:
+        super().__init__(
+            "object sync failed",
+            details=[{"runId": str(run_id), "reason": message}],
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ConnectionView:
+    id: uuid.UUID
+    project_id: uuid.UUID
+    name: str
+    type: str
+    config: dict[str, Any]
+    secret_ref: str | None
+    status: str
+    last_tested_at: datetime | None
+    last_error: str | None
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def from_record(cls, record: Connection) -> ConnectionView:
+        return cls(
+            id=record.id,
+            project_id=record.project_id,
+            name=record.name,
+            type=record.type,
+            config=_redact(record.config_json),
+            secret_ref=record.secret_ref,
+            status=record.status,
+            last_tested_at=_to_utc(record.last_tested_at),
+            last_error=record.last_error,
+            created_at=_to_utc_required(record.created_at),
+            updated_at=_to_utc_required(record.updated_at),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": str(self.id),
+            "projectId": str(self.project_id),
+            "name": self.name,
+            "type": self.type,
+            "config": copy.deepcopy(self.config),
+            "secretRef": self.secret_ref,
+            "status": self.status,
+            "lastTestedAt": _isoformat(self.last_tested_at),
+            "lastError": self.last_error,
+            "createdAt": _isoformat(self.created_at),
+            "updatedAt": _isoformat(self.updated_at),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class DatasetColumnView:
+    id: uuid.UUID
+    name: str
+    data_type: str
+    nullable: bool
+    ordinal: int
+    is_primary_key: bool
+    sample_values: list[Any] | None
+    classification: str | None
+
+    @classmethod
+    def from_record(cls, record: DatasetColumn) -> DatasetColumnView:
+        return cls(
+            id=record.id,
+            name=record.name,
+            data_type=record.data_type,
+            nullable=record.nullable,
+            ordinal=record.ordinal,
+            is_primary_key=record.is_primary_key,
+            sample_values=copy.deepcopy(record.sample_values),
+            classification=record.classification,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": str(self.id),
+            "name": self.name,
+            "dataType": self.data_type,
+            "nullable": self.nullable,
+            "ordinal": self.ordinal,
+            "isPrimaryKey": self.is_primary_key,
+            "sampleValues": copy.deepcopy(self.sample_values),
+            "classification": self.classification,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class DatasetView:
+    id: uuid.UUID
+    project_id: uuid.UUID
+    connection_id: uuid.UUID
+    name: str
+    kind: str
+    physical_ref: str
+    config: dict[str, Any]
+    status: str
+    row_count: int
+    last_profiled_at: datetime | None
+    last_error: str | None
+    created_at: datetime
+    updated_at: datetime
+    columns: tuple[DatasetColumnView, ...] = ()
+
+    @classmethod
+    def from_record(
+        cls,
+        record: Dataset,
+        *,
+        columns: tuple[DatasetColumnView, ...] = (),
+    ) -> DatasetView:
+        return cls(
+            id=record.id,
+            project_id=record.project_id,
+            connection_id=record.connection_id,
+            name=record.name,
+            kind=record.kind,
+            physical_ref=record.physical_ref,
+            config=copy.deepcopy(record.config_json),
+            status=record.status,
+            row_count=record.row_count,
+            last_profiled_at=_to_utc(record.last_profiled_at),
+            last_error=record.last_error,
+            created_at=_to_utc_required(record.created_at),
+            updated_at=_to_utc_required(record.updated_at),
+            columns=columns,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": str(self.id),
+            "projectId": str(self.project_id),
+            "connectionId": str(self.connection_id),
+            "name": self.name,
+            "kind": self.kind,
+            "physicalRef": self.physical_ref,
+            "config": copy.deepcopy(self.config),
+            "status": self.status,
+            "rowCount": self.row_count,
+            "lastProfiledAt": _isoformat(self.last_profiled_at),
+            "lastError": self.last_error,
+            "createdAt": _isoformat(self.created_at),
+            "updatedAt": _isoformat(self.updated_at),
+            "columns": [column.to_dict() for column in self.columns],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class PropertyMappingView:
+    id: uuid.UUID
+    property_name: str
+    column_name: str | None
+    expression: str | None
+    transform: dict[str, Any]
+    default_value: Any | None
+
+    @classmethod
+    def from_record(cls, record: PropertyMapping) -> PropertyMappingView:
+        return cls(
+            id=record.id,
+            property_name=record.property_name,
+            column_name=record.column_name,
+            expression=record.expression,
+            transform=copy.deepcopy(record.transform_json),
+            default_value=copy.deepcopy(record.default_value),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": str(self.id),
+            "propertyName": self.property_name,
+            "columnName": self.column_name,
+            "expression": self.expression,
+            "transform": copy.deepcopy(self.transform),
+            "defaultValue": copy.deepcopy(self.default_value),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LinkMappingView:
+    id: uuid.UUID
+    link_type: str
+    from_property: str
+    to_property: str | None
+
+    @classmethod
+    def from_record(cls, record: LinkMapping) -> LinkMappingView:
+        return cls(
+            id=record.id,
+            link_type=record.link_type,
+            from_property=record.from_property,
+            to_property=record.to_property,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": str(self.id),
+            "linkType": self.link_type,
+            "fromProperty": self.from_property,
+            "toProperty": self.to_property,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectMappingView:
+    id: uuid.UUID
+    project_id: uuid.UUID
+    dataset_id: uuid.UUID
+    name: str
+    object_type: str
+    mode: str
+    key_column: str
+    watermark_column: str | None
+    tombstone_column: str | None
+    batch_size: int
+    conflict_policy: str
+    last_watermark: str | None
+    last_synced_at: datetime | None
+    last_run_id: uuid.UUID | None
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    properties: tuple[PropertyMappingView, ...] = ()
+    links: tuple[LinkMappingView, ...] = ()
+
+    @classmethod
+    def from_record(
+        cls,
+        record: ObjectMapping,
+        *,
+        properties: tuple[PropertyMappingView, ...] = (),
+        links: tuple[LinkMappingView, ...] = (),
+    ) -> ObjectMappingView:
+        return cls(
+            id=record.id,
+            project_id=record.project_id,
+            dataset_id=record.dataset_id,
+            name=record.name,
+            object_type=record.object_type,
+            mode=record.mode,
+            key_column=record.key_column,
+            watermark_column=record.watermark_column,
+            tombstone_column=record.tombstone_column,
+            batch_size=record.batch_size,
+            conflict_policy=record.conflict_policy,
+            last_watermark=record.last_watermark,
+            last_synced_at=_to_utc(record.last_synced_at),
+            last_run_id=record.last_run_id,
+            status=record.status,
+            created_at=_to_utc_required(record.created_at),
+            updated_at=_to_utc_required(record.updated_at),
+            properties=properties,
+            links=links,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": str(self.id),
+            "projectId": str(self.project_id),
+            "datasetId": str(self.dataset_id),
+            "name": self.name,
+            "objectType": self.object_type,
+            "mode": self.mode,
+            "keyColumn": self.key_column,
+            "watermarkColumn": self.watermark_column,
+            "tombstoneColumn": self.tombstone_column,
+            "batchSize": self.batch_size,
+            "conflictPolicy": self.conflict_policy,
+            "lastWatermark": self.last_watermark,
+            "lastSyncedAt": _isoformat(self.last_synced_at),
+            "lastRunId": str(self.last_run_id) if self.last_run_id else None,
+            "status": self.status,
+            "createdAt": _isoformat(self.created_at),
+            "updatedAt": _isoformat(self.updated_at),
+            "properties": [item.to_dict() for item in self.properties],
+            "links": [item.to_dict() for item in self.links],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SyncErrorView:
+    id: uuid.UUID
+    row_number: int
+    primary_key: str | None
+    column_name: str | None
+    property_name: str | None
+    code: str
+    message: str
+    raw_value: str | None
+
+    @classmethod
+    def from_record(cls, record: SyncError) -> SyncErrorView:
+        return cls(
+            id=record.id,
+            row_number=record.row_number,
+            primary_key=record.primary_key,
+            column_name=record.column_name,
+            property_name=record.property_name,
+            code=record.code,
+            message=record.message,
+            raw_value=record.raw_value,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": str(self.id),
+            "rowNumber": self.row_number,
+            "primaryKey": self.primary_key,
+            "column": self.column_name,
+            "property": self.property_name,
+            "code": self.code,
+            "message": self.message,
+            "rawValue": self.raw_value,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SyncRunView:
+    id: uuid.UUID
+    project_id: uuid.UUID
+    mapping_id: uuid.UUID
+    mode: str
+    status: str
+    watermark_before: str | None
+    watermark_after: str | None
+    stats: dict[str, Any]
+    error: str | None
+    started_at: datetime
+    finished_at: datetime | None
+    created_at: datetime
+
+    @classmethod
+    def from_record(cls, record: SyncRun) -> SyncRunView:
+        return cls(
+            id=record.id,
+            project_id=record.project_id,
+            mapping_id=record.mapping_id,
+            mode=record.mode,
+            status=record.status,
+            watermark_before=record.watermark_before,
+            watermark_after=record.watermark_after,
+            stats=copy.deepcopy(record.stats_json),
+            error=record.error,
+            started_at=_to_utc_required(record.started_at),
+            finished_at=_to_utc(record.finished_at),
+            created_at=_to_utc_required(record.created_at),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": str(self.id),
+            "projectId": str(self.project_id),
+            "mappingId": str(self.mapping_id),
+            "mode": self.mode,
+            "status": self.status,
+            "watermarkBefore": self.watermark_before,
+            "watermarkAfter": self.watermark_after,
+            "stats": copy.deepcopy(self.stats),
+            "error": self.error,
+            "startedAt": _isoformat(self.started_at),
+            "finishedAt": _isoformat(self.finished_at),
+            "createdAt": _isoformat(self.created_at),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class MappingValidationView:
+    mapping_id: uuid.UUID
+    ok: bool
+    issues: tuple[dict[str, Any], ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "mappingId": str(self.mapping_id),
+            "ok": self.ok,
+            "issues": [copy.deepcopy(issue) for issue in self.issues],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class PreviewRowView:
+    row_number: int
+    primary_key: str | None
+    data: dict[str, Any]
+    tombstone: bool
+    issues: tuple[dict[str, Any], ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rowNumber": self.row_number,
+            "primaryKey": self.primary_key,
+            "data": copy.deepcopy(self.data),
+            "tombstone": self.tombstone,
+            "issues": [copy.deepcopy(issue) for issue in self.issues],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class MappingPreviewView:
+    mapping_id: uuid.UUID
+    rows: tuple[PreviewRowView, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "mappingId": str(self.mapping_id),
+            "rows": [row.to_dict() for row in self.rows],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SyncPage:
+    items: tuple[SyncRunView, ...]
+    total: int
+    limit: int
+    offset: int
+
+
+@dataclass(slots=True)
+class _SyncStats:
+    read: int = 0
+    created: int = 0
+    updated: int = 0
+    skipped: int = 0
+    deleted: int = 0
+    errors: int = 0
+    links_created: int = 0
+    links_deleted: int = 0
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "read": self.read,
+            "created": self.created,
+            "updated": self.updated,
+            "skipped": self.skipped,
+            "deleted": self.deleted,
+            "errors": self.errors,
+            "linksCreated": self.links_created,
+            "linksDeleted": self.links_deleted,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class _MappingContext:
+    project: Project
+    version: OntologyVersion
+    type_index: ObjectTypeIndex
+    mapping: ObjectMapping
+    dataset: Dataset
+    connection: Connection
+    properties: tuple[PropertyMapping, ...]
+    links: tuple[LinkMapping, ...]
+
+
+def _to_utc_required(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def _to_utc(value: datetime | None) -> datetime | None:
+    return _to_utc_required(value) if value is not None else None
+
+
+def _isoformat(value: datetime | None) -> str | None:
+    normalized = _to_utc(value)
+    return normalized.isoformat() if normalized is not None else None
+
+
+def _redact(payload: Any) -> Any:
+    if isinstance(payload, dict):
+        return {
+            str(key): "***" if str(key).lower() in _SECRET_KEYS else _redact(value)
+            for key, value in payload.items()
+        }
+    if isinstance(payload, list):
+        return [_redact(item) for item in payload]
+    return copy.deepcopy(payload)
+
+
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    return value
+
+
+def _watermark_sort_key(value: Any) -> tuple[int, Any]:
+    if isinstance(value, (int, float, Decimal)):
+        return (0, value)
+    if isinstance(value, (datetime, date, time)):
+        return (1, value.isoformat())
+    return (2, str(value))
+
+
+def _watermark_text(value: Any) -> str:
+    if isinstance(value, datetime):
+        return _to_utc_required(value).isoformat()
+    return str(_json_safe(value))
+
+
+def _issuer(path: str, code: str, message: str, hint: str | None = None) -> dict[str, Any]:
+    issue: dict[str, Any] = {"path": path, "code": code, "message": message}
+    if hint is not None:
+        issue["hint"] = hint
+    return issue
+
+
+def _validate_identifier(value: str, path: str) -> list[dict[str, Any]]:
+    if not _IDENTIFIER.fullmatch(value):
+        return [
+            _issuer(
+                path,
+                "INVALID_IDENTIFIER",
+                "expected a SQL identifier using letters, digits, underscore, or dollar",
+            )
+        ]
+    return []
+
+
+def _parse_physical_ref(physical_ref: str) -> tuple[str | None, str] | None:
+    parts = [part.strip() for part in physical_ref.split(".")]
+    if len(parts) == 1:
+        schema, name = None, parts[0]
+    elif len(parts) == 2:
+        schema, name = parts
+    else:
+        return None
+    if not name or (schema is not None and not schema):
+        return None
+    if _validate_identifier(name, "physicalRef") or (
+        schema is not None and _validate_identifier(schema, "physicalRef")
+    ):
+        return None
+    return schema, name
+
+
+def _connection_url(connection: Connection) -> str:
+    config = connection.config_json
+    dsn = config.get("dsn") or config.get("url")
+    if isinstance(dsn, str) and dsn.strip():
+        return dsn.strip()
+    port = config.get("port")
+    try:
+        parsed_port = int(port) if port is not None else None
+    except (TypeError, ValueError):
+        parsed_port = None
+    return URL.create(
+        "postgresql+psycopg",
+        username=config.get("username") or config.get("user"),
+        password=config.get("password"),
+        host=config.get("host"),
+        port=parsed_port,
+        database=config.get("database") or config.get("dbname"),
+    ).render_as_string(hide_password=False)
+
+
+def _source_engine(connection: Connection) -> Engine:
+    if connection.type not in _SUPPORTED_CONNECTION_TYPES:
+        raise ConnectionTestFailed(f"unsupported connection type: {connection.type}")
+    try:
+        return create_engine(
+            _connection_url(connection),
+            poolclass=NullPool,
+            pool_pre_ping=True,
+        )
+    except Exception as exc:  # pragma: no cover - defensive
+        raise ConnectionTestFailed(str(exc)) from exc
+
+
+def _source_table(engine: Engine, dataset: Dataset) -> Table:
+    parsed = _parse_physical_ref(dataset.physical_ref)
+    if parsed is None:
+        raise DatasetProfileFailed("physicalRef must be table or schema.table")
+    schema, name = parsed
+    return Table(name, MetaData(), schema=schema, autoload_with=engine)
+
+
+def _truthy(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float, Decimal)):
+        return value != 0
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in _TRUE_VALUES:
+            return True
+        if normalized in _FALSE_VALUES:
+            return False
+    return bool(value)
+
+
+def _coerce_boolean(value: Any, path: str, issues: list[dict[str, Any]]) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float, Decimal)):
+        return value != 0
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in _TRUE_VALUES:
+            return True
+        if normalized in _FALSE_VALUES:
+            return False
+    issues.append(_issuer(path, "INVALID_TYPE", "expected a boolean"))
+    return None
+
+
+def _coerce_temporal(value: Any, type_name: str, path: str, issues: list[dict[str, Any]]) -> Any:
+    try:
+        if type_name == "date":
+            if isinstance(value, datetime):
+                return value.date().isoformat()
+            if isinstance(value, date):
+                return value.isoformat()
+            return date.fromisoformat(str(value)).isoformat()
+        if type_name == "time":
+            if isinstance(value, time):
+                return value.isoformat()
+            if isinstance(value, datetime):
+                return value.time().isoformat()
+            return time.fromisoformat(str(value)).isoformat()
+        if isinstance(value, datetime):
+            return _to_utc_required(value).isoformat()
+        if isinstance(value, date):
+            return datetime(value.year, value.month, value.day, tzinfo=UTC).isoformat()
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return _to_utc_required(parsed).isoformat()
+    except (TypeError, ValueError):
+        issues.append(_issuer(path, "INVALID_TYPE", f"expected an ISO {type_name}"))
+        return None
+
+
+def _apply_transform(
+    value: Any,
+    transform: dict[str, Any],
+    data_type: dict[str, Any],
+    path: str,
+    issues: list[dict[str, Any]],
+) -> Any:
+    if value is None:
+        return None
+    kind = transform.get("kind") if isinstance(transform, dict) else None
+    if kind in {None, "direct"}:
+        kind = None
+
+    if kind is None:
+        type_name = data_type.get("type")
+        if type_name in {"integer", "long"}:
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                issues.append(_issuer(path, "INVALID_TYPE", "expected an integer"))
+                return None
+        if type_name == "double":
+            try:
+                return float(value)
+            except (TypeError, ValueError):
+                issues.append(_issuer(path, "INVALID_TYPE", "expected a number"))
+                return None
+        if type_name == "decimal":
+            try:
+                return str(Decimal(str(value)))
+            except (InvalidOperation, ValueError):
+                issues.append(_issuer(path, "INVALID_TYPE", "expected a number"))
+                return None
+        if type_name == "boolean":
+            return _coerce_boolean(value, path, issues)
+        if type_name in {"date", "timestamp", "time"}:
+            return _coerce_temporal(value, type_name, path, issues)
+        if type_name == "string":
+            return value if isinstance(value, str) else str(value)
+        return _json_safe(value)
+
+    if kind == "enum":
+        mapping = transform.get("mapping")
+        mapping = mapping if isinstance(mapping, dict) else {}
+        key = str(value)
+        if key in mapping:
+            return _json_safe(mapping[key])
+        if "fallback" in transform:
+            return _json_safe(transform["fallback"])
+        issues.append(
+            _issuer(
+                path,
+                "UNMAPPED_ENUM",
+                f"source value {key!r} has no enum mapping; add a fallback or mapping entry",
+            )
+        )
+        return None
+    if kind == "string":
+        return value if isinstance(value, str) else str(value)
+    if kind == "trim":
+        return str(value).strip()
+    if kind == "upper":
+        return str(value).upper()
+    if kind == "lower":
+        return str(value).lower()
+    if kind == "integer":
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            issues.append(_issuer(path, "INVALID_TYPE", "expected an integer"))
+            return None
+    if kind == "decimal":
+        try:
+            return str(Decimal(str(value)))
+        except (InvalidOperation, ValueError):
+            issues.append(_issuer(path, "INVALID_TYPE", "expected a number"))
+            return None
+    if kind == "boolean":
+        return _coerce_boolean(value, path, issues)
+    if kind in {"date", "timestamp", "time"}:
+        return _coerce_temporal(value, kind, path, issues)
+    if kind == "json":
+        return _json_safe(value)
+    issues.append(
+        _issuer(path, "UNKNOWN_TRANSFORM", f"unsupported transform kind: {kind}")
+    )
+    return None
+
+
+def _coerce_watermark(value: str, column: Any) -> Any:
+    try:
+        python_type = column.type.python_type
+    except (NotImplementedError, AttributeError):
+        return value
+    try:
+        if issubclass(python_type, datetime):
+            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if issubclass(python_type, date):
+            return date.fromisoformat(value)
+        if issubclass(python_type, Decimal):
+            return Decimal(value)
+        if issubclass(python_type, float):
+            return float(value)
+        if issubclass(python_type, int):
+            return int(value)
+    except (TypeError, ValueError, InvalidOperation):
+        return value
+    return value
+
+
+def _row_error(
+    run: SyncRun,
+    *,
+    row_number: int,
+    primary_key: str | None,
+    code: str,
+    message: str,
+    column: str | None = None,
+    property_name: str | None = None,
+    raw_value: Any | None = None,
+) -> SyncError:
+    raw_text = None
+    if raw_value is not None:
+        raw_text = (
+            raw_value
+            if isinstance(raw_value, str)
+            else json.dumps(_json_safe(raw_value), ensure_ascii=False, sort_keys=True)
+        )
+        raw_text = raw_text[:4096]
+    return SyncError(
+        tenant_id=run.tenant_id,
+        project_id=run.project_id,
+        run_id=run.id,
+        row_number=row_number,
+        primary_key=primary_key[:255] if primary_key else None,
+        column_name=column,
+        property_name=property_name,
+        code=code,
+        message=message[:1024],
+        raw_value=raw_text,
+    )
+
+
+class IntegrationService:
+    """Project-scoped connection, dataset, mapping, and object-sync operations."""
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    # ------------------------------------------------------------------
+    # Connections
+    # ------------------------------------------------------------------
+
+    def list_connections(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+    ) -> tuple[ConnectionView, ...]:
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+        rows = self.session.scalars(
+            select(Connection)
+            .where(Connection.project_id == project.id)
+            .order_by(Connection.name.asc())
+        )
+        return tuple(ConnectionView.from_record(row) for row in rows)
+
+    def get_connection(
+        self,
+        project_id: uuid.UUID,
+        connection_id: uuid.UUID,
+        principal: Principal,
+    ) -> ConnectionView:
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+        return ConnectionView.from_record(self._connection(project, connection_id))
+
+    def create_connection(
+        self,
+        project_id: uuid.UUID,
+        *,
+        name: str,
+        type: str,
+        config: dict[str, Any],
+        secret_ref: str | None,
+        principal: Principal,
+    ) -> ConnectionView:
+        require_role(principal, BUILDER_ROLES)
+        project = self._active_project(project_id, principal)
+        if type not in {"postgresql", "rest", "csv"}:
+            raise MappingInvalid(
+                [_issuer("type", "INVALID_CONNECTION_TYPE", "unsupported connection type")]
+            )
+        record = Connection(
+            tenant_id=project.tenant_id,
+            project_id=project.id,
+            name=name.strip(),
+            type=type,
+            config_json=copy.deepcopy(config or {}),
+            secret_ref=secret_ref,
+        )
+        self.session.add(record)
+        try:
+            self.session.commit()
+        except IntegrityError as exc:
+            self.session.rollback()
+            raise ConnectionNameConflict(name) from exc
+        return ConnectionView.from_record(record)
+
+    def test_connection(
+        self,
+        project_id: uuid.UUID,
+        connection_id: uuid.UUID,
+        principal: Principal,
+    ) -> ConnectionView:
+        require_role(principal, BUILDER_ROLES)
+        project = self._active_project(project_id, principal)
+        record = self._connection(project, connection_id)
+        try:
+            engine = _source_engine(record)
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+            engine.dispose()
+        except Exception as exc:
+            record.status = "error"
+            record.last_error = str(exc)[:2048]
+            record.last_tested_at = datetime.now(UTC)
+            self.session.commit()
+            raise ConnectionTestFailed(str(exc)) from exc
+        record.status = "active"
+        record.last_error = None
+        record.last_tested_at = datetime.now(UTC)
+        self.session.commit()
+        return ConnectionView.from_record(record)
+
+    # ------------------------------------------------------------------
+    # Datasets
+    # ------------------------------------------------------------------
+
+    def list_datasets(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        connection_id: uuid.UUID | None = None,
+    ) -> tuple[DatasetView, ...]:
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+        statement = select(Dataset).where(Dataset.project_id == project.id)
+        if connection_id is not None:
+            statement = statement.where(Dataset.connection_id == connection_id)
+        rows = self.session.scalars(statement.order_by(Dataset.name.asc()))
+        return tuple(self._dataset_view(row) for row in rows)
+
+    def get_dataset(
+        self,
+        project_id: uuid.UUID,
+        dataset_id: uuid.UUID,
+        principal: Principal,
+    ) -> DatasetView:
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+        return self._dataset_view(self._dataset(project, dataset_id))
+
+    def create_dataset(
+        self,
+        project_id: uuid.UUID,
+        *,
+        connection_id: uuid.UUID,
+        name: str,
+        kind: str,
+        physical_ref: str,
+        config: dict[str, Any],
+        principal: Principal,
+    ) -> DatasetView:
+        require_role(principal, BUILDER_ROLES)
+        project = self._active_project(project_id, principal)
+        self._connection(project, connection_id)
+        if kind not in {"table", "view", "file", "api"}:
+            raise MappingInvalid([_issuer("kind", "INVALID_DATASET_KIND", "unsupported dataset kind")])
+        if _parse_physical_ref(physical_ref) is None:
+            raise MappingInvalid(
+                [
+                    _issuer(
+                        "physicalRef",
+                        "INVALID_PHYSICAL_REF",
+                        "physicalRef must be table or schema.table",
+                    )
+                ]
+            )
+        record = Dataset(
+            tenant_id=project.tenant_id,
+            project_id=project.id,
+            connection_id=connection_id,
+            name=name.strip(),
+            kind=kind,
+            physical_ref=physical_ref.strip(),
+            config_json=copy.deepcopy(config or {}),
+        )
+        self.session.add(record)
+        try:
+            self.session.commit()
+        except IntegrityError as exc:
+            self.session.rollback()
+            raise DatasetNameConflict(name) from exc
+        return self._dataset_view(record)
+
+    def profile_dataset(
+        self,
+        project_id: uuid.UUID,
+        dataset_id: uuid.UUID,
+        principal: Principal,
+    ) -> DatasetView:
+        require_role(principal, BUILDER_ROLES)
+        project = self._active_project(project_id, principal)
+        dataset = self._dataset(project, dataset_id)
+        connection = self.session.get(Connection, dataset.connection_id)
+        if connection is None:
+            raise ConnectionNotFound(dataset.connection_id)
+        try:
+            engine = _source_engine(connection)
+            table = _source_table(engine, dataset)
+            inspector = sqlalchemy_inspect(engine)
+            parsed = _parse_physical_ref(dataset.physical_ref)
+            assert parsed is not None
+            schema, name = parsed
+            columns = inspector.get_columns(name, schema=schema)
+            primary_keys = set(
+                inspector.get_pk_constraint(name, schema=schema).get("constrained_columns") or []
+            )
+            with engine.connect() as source:
+                row_count = int(source.scalar(select(func.count()).select_from(table)) or 0)
+            engine.dispose()
+        except Exception as exc:
+            dataset.status = "error"
+            dataset.last_error = str(exc)[:2048]
+            self.session.commit()
+            raise DatasetProfileFailed(str(exc)) from exc
+
+        self.session.execute(delete(DatasetColumn).where(DatasetColumn.dataset_id == dataset.id))
+        for ordinal, column in enumerate(columns):
+            self.session.add(
+                DatasetColumn(
+                    dataset_id=dataset.id,
+                    name=str(column["name"]),
+                    data_type=str(column.get("type", "unknown"))[:80],
+                    nullable=bool(column.get("nullable", True)),
+                    ordinal=ordinal,
+                    is_primary_key=str(column["name"]) in primary_keys,
+                )
+            )
+        dataset.row_count = row_count
+        dataset.last_profiled_at = datetime.now(UTC)
+        dataset.status = "active"
+        dataset.last_error = None
+        self.session.commit()
+        return self._dataset_view(dataset)
+
+    # ------------------------------------------------------------------
+    # Object mappings
+    # ------------------------------------------------------------------
+
+    def list_mappings(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        object_type: str | None = None,
+    ) -> tuple[ObjectMappingView, ...]:
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+        statement = select(ObjectMapping).where(ObjectMapping.project_id == project.id)
+        if object_type is not None:
+            statement = statement.where(ObjectMapping.object_type == object_type)
+        rows = self.session.scalars(statement.order_by(ObjectMapping.name.asc()))
+        return tuple(self._mapping_view(row) for row in rows)
+
+    def get_mapping(
+        self,
+        mapping_id: uuid.UUID,
+        principal: Principal,
+    ) -> ObjectMappingView:
+        require_role(principal, MEMBER_ROLES)
+        mapping = self._mapping(mapping_id)
+        self._project(mapping.project_id, principal)
+        return self._mapping_view(mapping)
+
+    def create_mapping(
+        self,
+        project_id: uuid.UUID,
+        payload: dict[str, Any],
+        principal: Principal,
+    ) -> ObjectMappingView:
+        require_role(principal, BUILDER_ROLES)
+        project = self._active_project(project_id, principal)
+        version = self._require_published(project.id)
+        object_type = str(payload.get("objectType") or "").strip()
+        type_index = self._object_type_index(version, object_type)
+        dataset = self._dataset(project, _uuid_value(payload.get("datasetId"), "datasetId"))
+
+        mapping = ObjectMapping(
+            tenant_id=project.tenant_id,
+            project_id=project.id,
+            dataset_id=dataset.id,
+            name=str(payload.get("name") or f"{object_type} sync"),
+            object_type=object_type,
+            mode=_literal(payload.get("mode") or "full", "mode", {"full", "incremental"}),
+            key_column=str(payload.get("keyColumn") or ""),
+            watermark_column=_optional_text(payload.get("watermarkColumn")),
+            tombstone_column=_optional_text(payload.get("tombstoneColumn")),
+            batch_size=_positive_int(payload.get("batchSize"), 1000),
+            conflict_policy=str(payload.get("conflictPolicy") or "source_wins"),
+        )
+        try:
+            self.session.add(mapping)
+            self.session.flush()
+            self._replace_mapping_children(mapping, payload, type_index, dataset)
+            issues = self._validate_mapping(mapping, project, version)
+            if issues:
+                raise MappingInvalid(issues)
+            self.session.commit()
+        except IntegrityError as exc:
+            self.session.rollback()
+            raise ObjectMappingConflict(object_type) from exc
+        except Exception:
+            self.session.rollback()
+            raise
+        return self._mapping_view(mapping)
+
+    def update_mapping(
+        self,
+        mapping_id: uuid.UUID,
+        payload: dict[str, Any],
+        principal: Principal,
+    ) -> ObjectMappingView:
+        require_role(principal, BUILDER_ROLES)
+        mapping = self._mapping(mapping_id)
+        project = self._active_project(mapping.project_id, principal)
+        version = self._require_published(project.id)
+        object_type = str(payload.get("objectType") or mapping.object_type).strip()
+        type_index = self._object_type_index(version, object_type)
+        dataset = self._dataset(
+            project,
+            _uuid_value(payload.get("datasetId") or mapping.dataset_id, "datasetId"),
+        )
+        mapping.name = str(payload.get("name") or mapping.name)
+        mapping.object_type = object_type
+        mapping.dataset_id = dataset.id
+        mapping.mode = _literal(payload.get("mode") or mapping.mode, "mode", {"full", "incremental"})
+        mapping.key_column = str(payload.get("keyColumn") or mapping.key_column)
+        mapping.watermark_column = _optional_text(
+            payload.get("watermarkColumn", mapping.watermark_column)
+        )
+        mapping.tombstone_column = _optional_text(
+            payload.get("tombstoneColumn", mapping.tombstone_column)
+        )
+        mapping.batch_size = _positive_int(payload.get("batchSize"), mapping.batch_size)
+        mapping.conflict_policy = str(payload.get("conflictPolicy") or mapping.conflict_policy)
+        try:
+            self._replace_mapping_children(mapping, payload, type_index, dataset)
+            issues = self._validate_mapping(mapping, project, version)
+            if issues:
+                raise MappingInvalid(issues)
+            self.session.commit()
+        except Exception:
+            self.session.rollback()
+            raise
+        return self._mapping_view(mapping)
+
+    def validate_mapping(
+        self,
+        mapping_id: uuid.UUID,
+        principal: Principal,
+    ) -> MappingValidationView:
+        require_role(principal, MEMBER_ROLES)
+        mapping = self._mapping(mapping_id)
+        project = self._project(mapping.project_id, principal)
+        version = self._require_published(project.id)
+        issues = self._validate_mapping(mapping, project, version)
+        return MappingValidationView(
+            mapping_id=mapping.id,
+            ok=not issues,
+            issues=tuple(issues),
+        )
+
+    def preview_mapping(
+        self,
+        mapping_id: uuid.UUID,
+        principal: Principal,
+        *,
+        limit: int = 10,
+    ) -> MappingPreviewView:
+        require_role(principal, BUILDER_ROLES)
+        mapping, project, version, type_index, dataset, connection, properties, links = (
+            self._mapping_context(mapping_id, principal)
+        )
+        issues = self._validate_mapping(mapping, project, version)
+        if issues:
+            raise MappingInvalid(issues)
+        rows = self._read_rows(mapping, dataset, connection, limit=limit)
+        preview_rows: list[PreviewRowView] = []
+        shared_types = shared_types_for(version)
+        config = type_index.config_json
+        for row_number, row in enumerate(rows, start=1):
+            transformed, row_issues, tombstone, primary_key = self._transform_row(
+                row,
+                properties,
+                config,
+                shared_types,
+                mapping.tombstone_column,
+            )
+            preview_rows.append(
+                PreviewRowView(
+                    row_number=row_number,
+                    primary_key=primary_key,
+                    data=transformed,
+                    tombstone=tombstone,
+                    issues=tuple(row_issues),
+                )
+            )
+        return MappingPreviewView(mapping_id=mapping.id, rows=tuple(preview_rows))
+
+    # ------------------------------------------------------------------
+    # Sync
+    # ------------------------------------------------------------------
+
+    def sync_mapping(
+        self,
+        mapping_id: uuid.UUID,
+        principal: Principal,
+        *,
+        mode: str | None = None,
+        max_rows: int = _DEFAULT_MAX_ROWS,
+    ) -> SyncRunView:
+        require_role(principal, BUILDER_ROLES)
+        mapping, project, version, type_index, dataset, connection, properties, links = (
+            self._mapping_context(mapping_id, principal)
+        )
+        issues = self._validate_mapping(mapping, project, version)
+        if issues:
+            raise MappingInvalid(issues)
+        resolved_mode = _literal(mode or mapping.mode, "mode", {"full", "incremental"})
+        if resolved_mode == "incremental" and not mapping.watermark_column:
+            raise MappingInvalid(
+                [_issuer("watermarkColumn", "WATERMARK_REQUIRED", "incremental sync needs a watermark")]
+            )
+
+        run = SyncRun(
+            tenant_id=mapping.tenant_id,
+            project_id=mapping.project_id,
+            mapping_id=mapping.id,
+            mode=resolved_mode,
+            status="running",
+            watermark_before=mapping.last_watermark,
+            stats_json={},
+            started_at=datetime.now(UTC),
+        )
+        self.session.add(run)
+        self.session.commit()
+        run_id = run.id
+        persisted_run = self.session.get(SyncRun, run_id)
+        assert persisted_run is not None
+        run = persisted_run
+
+        try:
+            rows = self._read_rows(
+                mapping,
+                dataset,
+                connection,
+                limit=max_rows,
+                mode=resolved_mode,
+            )
+            stats = _SyncStats(read=len(rows))
+            config = type_index.config_json
+            shared_types = shared_types_for(version)
+            seen: dict[str, ObjectRecord] = {}
+            tombstoned_ids: list[uuid.UUID] = []
+
+            for row_number, row in enumerate(rows, start=1):
+                transformed, row_issues, tombstone, primary_key = self._transform_row(
+                    row,
+                    properties,
+                    config,
+                    shared_types,
+                    mapping.tombstone_column,
+                )
+                if row_issues:
+                    stats.errors += 1
+                    for issue in row_issues:
+                        self.session.add(
+                            _row_error(
+                                run,
+                                row_number=row_number,
+                                primary_key=primary_key,
+                                code=str(issue.get("code", "ROW_INVALID")),
+                                message=str(issue.get("message", "row is invalid")),
+                                column=_issue_column(issue, properties),
+                                property_name=_issue_property(issue),
+                                raw_value=issue.get("rawValue"),
+                            )
+                        )
+                    continue
+                if primary_key is None:
+                    stats.errors += 1
+                    self.session.add(
+                        _row_error(
+                            run,
+                            row_number=row_number,
+                            primary_key=None,
+                            code="KEY_REQUIRED",
+                            message="the source row has no primary key value",
+                            column=mapping.key_column,
+                        )
+                    )
+                    continue
+
+                record = seen.get(primary_key)
+                if record is None:
+                    record = self.session.scalar(
+                        select(ObjectRecord).where(
+                            ObjectRecord.project_id == mapping.project_id,
+                            ObjectRecord.object_type == mapping.object_type,
+                            ObjectRecord.primary_key == primary_key,
+                        )
+                    )
+                if tombstone:
+                    if record is not None and record.deleted_at is None:
+                        self._soft_delete(record, run, row_number, principal, config)
+                        tombstoned_ids.append(record.id)
+                        stats.deleted += 1
+                    else:
+                        stats.skipped += 1
+                    if record is not None:
+                        seen[primary_key] = record
+                    continue
+
+                if record is None:
+                    record = self._create_from_row(
+                        run,
+                        project,
+                        mapping,
+                        config,
+                        shared_types,
+                        transformed,
+                        primary_key,
+                        row_number,
+                        principal,
+                    )
+                    if record is None:
+                        stats.errors += 1
+                        continue
+                    seen[primary_key] = record
+                    stats.created += 1
+                    continue
+
+                seen[primary_key] = record
+                outcome = self._update_from_row(
+                    record,
+                    run,
+                    row_number,
+                    transformed,
+                    primary_key,
+                    principal,
+                    config,
+                    shared_types,
+                )
+                if outcome is None:
+                    stats.errors += 1
+                elif outcome:
+                    stats.updated += 1
+                else:
+                    stats.skipped += 1
+
+            self.session.flush()
+            if links:
+                link_stats = self._materialize_links(
+                    mapping,
+                    project,
+                    version,
+                    links,
+                    tombstoned_ids,
+                )
+                stats.links_created += link_stats[0]
+                stats.links_deleted += link_stats[1]
+
+            now = datetime.now(UTC)
+            watermark_after = None
+            if resolved_mode == "incremental" and mapping.watermark_column and rows:
+                values = [row.get(mapping.watermark_column) for row in rows]
+                values = [value for value in values if value is not None]
+                if values:
+                    watermark_after = _watermark_text(
+                        max(values, key=_watermark_sort_key)
+                    )
+            if stats.errors:
+                # A partial run must not claim a watermark: the persisted
+                # mapping watermark stays put so failed rows are retried.
+                watermark_after = None
+
+            finished = self.session.get(SyncRun, run_id)
+            assert finished is not None
+            finished.status = "partial" if stats.errors else "succeeded"
+            finished.stats_json = stats.to_dict()
+            finished.finished_at = now
+            finished.watermark_after = watermark_after
+            mapping.last_synced_at = now
+            mapping.last_run_id = run_id
+            mapping.status = "active"
+            if stats.errors == 0 and resolved_mode == "incremental" and watermark_after is not None:
+                mapping.last_watermark = watermark_after
+            self.session.add(
+                AuditEvent(
+                    tenant_id=mapping.tenant_id,
+                    project_id=mapping.project_id,
+                    actor_type=principal.actor_type.value,
+                    actor_id=principal.actor_id,
+                    event_type="sync.completed",
+                    resource_type="object_mapping",
+                    resource_id=str(mapping.id),
+                    after={"runId": str(run_id), "stats": stats.to_dict()},
+                    event_metadata={
+                        "objectType": mapping.object_type,
+                        "datasetId": str(mapping.dataset_id),
+                        "mode": resolved_mode,
+                    },
+                )
+            )
+            self.session.commit()
+            return SyncRunView.from_record(finished)
+        except Exception as exc:
+            self.session.rollback()
+            failed = self.session.get(SyncRun, run_id)
+            if failed is not None:
+                failed.status = "failed"
+                failed.error = str(exc)[:2048]
+                failed.finished_at = datetime.now(UTC)
+                self.session.commit()
+            raise SyncFailed(run_id, str(exc)) from exc
+
+    def list_runs(
+        self,
+        mapping_id: uuid.UUID,
+        principal: Principal,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> SyncPage:
+        require_role(principal, MEMBER_ROLES)
+        mapping = self._mapping(mapping_id)
+        self._project(mapping.project_id, principal)
+        _validate_page(limit, offset)
+        total = self.session.scalar(
+            select(func.count()).select_from(SyncRun).where(SyncRun.mapping_id == mapping.id)
+        )
+        rows = self.session.scalars(
+            select(SyncRun)
+            .where(SyncRun.mapping_id == mapping.id)
+            .order_by(SyncRun.started_at.desc(), SyncRun.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return SyncPage(
+            items=tuple(SyncRunView.from_record(row) for row in rows),
+            total=int(total or 0),
+            limit=limit,
+            offset=offset,
+        )
+
+    def get_run(
+        self,
+        run_id: uuid.UUID,
+        principal: Principal,
+    ) -> SyncRunView:
+        require_role(principal, MEMBER_ROLES)
+        run = self.session.get(SyncRun, run_id)
+        if run is None:
+            raise SyncRunNotFound(run_id)
+        self._project(run.project_id, principal)
+        return SyncRunView.from_record(run)
+
+    def list_errors(
+        self,
+        run_id: uuid.UUID,
+        principal: Principal,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> tuple[SyncErrorView, ...]:
+        require_role(principal, MEMBER_ROLES)
+        run = self.session.get(SyncRun, run_id)
+        if run is None:
+            raise SyncRunNotFound(run_id)
+        self._project(run.project_id, principal)
+        _validate_page(limit, offset)
+        rows = self.session.scalars(
+            select(SyncError)
+            .where(SyncError.run_id == run.id)
+            .order_by(SyncError.row_number.asc(), SyncError.id.asc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return tuple(SyncErrorView.from_record(row) for row in rows)
+
+    # ------------------------------------------------------------------
+    # Mapping internals
+    # ------------------------------------------------------------------
+
+    def _mapping_context(
+        self,
+        mapping_id: uuid.UUID,
+        principal: Principal,
+    ) -> tuple[
+        ObjectMapping,
+        Project,
+        OntologyVersion,
+        ObjectTypeIndex,
+        Dataset,
+        Connection,
+        tuple[PropertyMapping, ...],
+        tuple[LinkMapping, ...],
+    ]:
+        mapping = self._mapping(mapping_id)
+        project = self._project(mapping.project_id, principal)
+        version = self._require_published(project.id)
+        type_index = self._object_type_index(version, mapping.object_type)
+        dataset = self._dataset(project, mapping.dataset_id)
+        connection = self.session.get(Connection, dataset.connection_id)
+        if connection is None:
+            raise ConnectionNotFound(dataset.connection_id)
+        properties = self._property_rows(mapping.id)
+        links = self._link_rows(mapping.id)
+        return mapping, project, version, type_index, dataset, connection, properties, links
+
+    def _replace_mapping_children(
+        self,
+        mapping: ObjectMapping,
+        payload: dict[str, Any],
+        type_index: ObjectTypeIndex,
+        dataset: Dataset,
+    ) -> None:
+        self.session.execute(
+            delete(PropertyMapping).where(PropertyMapping.mapping_id == mapping.id)
+        )
+        self.session.execute(delete(LinkMapping).where(LinkMapping.mapping_id == mapping.id))
+        columns = {
+            column.name
+            for column in self.session.scalars(
+                select(DatasetColumn).where(DatasetColumn.dataset_id == dataset.id)
+            )
+        }
+        config_properties = property_map(type_index.config_json)
+        raw_properties = payload.get("properties")
+        if raw_properties is None:
+            raw_properties = [
+                {"propertyName": name, "columnName": name}
+                for name in config_properties
+                if name in columns
+            ]
+        if not isinstance(raw_properties, list):
+            raise MappingInvalid(
+                [_issuer("properties", "INVALID_MAPPING", "properties must be a list")]
+            )
+        for item in raw_properties:
+            if not isinstance(item, dict):
+                raise MappingInvalid(
+                    [_issuer("properties", "INVALID_MAPPING", "property mapping must be an object")]
+                )
+            self.session.add(
+                PropertyMapping(
+                    mapping_id=mapping.id,
+                    property_name=str(item.get("propertyName") or ""),
+                    column_name=_optional_text(item.get("columnName")),
+                    expression=_optional_text(item.get("expression")),
+                    transform_json=copy.deepcopy(item.get("transform") or {}),
+                    default_value=copy.deepcopy(item.get("defaultValue")),
+                )
+            )
+        raw_links = payload.get("links") or []
+        if not isinstance(raw_links, list):
+            raise MappingInvalid([_issuer("links", "INVALID_MAPPING", "links must be a list")])
+        for item in raw_links:
+            if not isinstance(item, dict):
+                raise MappingInvalid(
+                    [_issuer("links", "INVALID_MAPPING", "link mapping must be an object")]
+                )
+            self.session.add(
+                LinkMapping(
+                    mapping_id=mapping.id,
+                    link_type=str(item.get("linkType") or ""),
+                    from_property=str(item.get("fromProperty") or ""),
+                    to_property=_optional_text(item.get("toProperty")),
+                )
+            )
+        self.session.flush()
+
+    def _validate_mapping(
+        self,
+        mapping: ObjectMapping,
+        project: Project,
+        version: OntologyVersion,
+    ) -> list[dict[str, Any]]:
+        issues: list[dict[str, Any]] = []
+        if mapping.project_id != project.id:
+            issues.append(_issuer("project", "PROJECT_MISMATCH", "mapping belongs to another project"))
+            return issues
+        try:
+            type_index = self._object_type_index(version, mapping.object_type)
+        except ObjectTypeNotFound:
+            return [
+                _issuer(
+                    "objectType",
+                    "OBJECT_TYPE_NOT_FOUND",
+                    f"object type is not in the published ontology: {mapping.object_type}",
+                )
+            ]
+        dataset = self.session.get(Dataset, mapping.dataset_id)
+        if dataset is None or dataset.project_id != project.id:
+            return [
+                _issuer("datasetId", "DATASET_NOT_FOUND", "dataset is not in this project")
+            ]
+        config = type_index.config_json
+        properties = property_map(config)
+        columns = {
+            column.name: column
+            for column in self.session.scalars(
+                select(DatasetColumn).where(DatasetColumn.dataset_id == dataset.id)
+            )
+        }
+        if not columns:
+            issues.append(
+                _issuer(
+                    "datasetId",
+                    "DATASET_NOT_PROFILED",
+                    "profile the dataset before validating its mapping",
+                )
+            )
+        if mapping.mode not in {"full", "incremental"}:
+            issues.append(_issuer("mode", "INVALID_MODE", "mode must be full or incremental"))
+        if mapping.mode == "incremental" and not mapping.watermark_column:
+            issues.append(
+                _issuer(
+                    "watermarkColumn",
+                    "WATERMARK_REQUIRED",
+                    "incremental sync needs a watermark column",
+                )
+            )
+        for path, column in (
+            ("keyColumn", mapping.key_column),
+            ("watermarkColumn", mapping.watermark_column),
+            ("tombstoneColumn", mapping.tombstone_column),
+        ):
+            if column and columns and column not in columns:
+                issues.append(
+                    _issuer(path, "COLUMN_NOT_FOUND", f"dataset column not found: {column}")
+                )
+        primary_key = str(config.get("primaryKey") or type_index.primary_key)
+        title_key = str(config.get("titleKey") or "")
+        rows = self._property_rows(mapping.id)
+        mapped = {row.property_name: row for row in rows}
+        if not mapped:
+            issues.append(
+                _issuer("properties", "PROPERTIES_REQUIRED", "at least the primary key must be mapped")
+            )
+        for row in rows:
+            path = f"properties.{row.property_name or '<empty>'}"
+            if row.property_name not in properties:
+                issues.append(
+                    _issuer(
+                        path,
+                        "PROPERTY_NOT_FOUND",
+                        f"object property not found: {row.property_name}",
+                    )
+                )
+                continue
+            if row.expression is not None:
+                issues.append(
+                    _issuer(
+                        path,
+                        "EXPRESSION_UNSUPPORTED",
+                        "expressions are reserved for a later milestone; map a column instead",
+                    )
+                )
+            if row.column_name is None:
+                if row.default_value is None:
+                    issues.append(
+                        _issuer(
+                            path,
+                            "COLUMN_REQUIRED",
+                            "map a column or provide a defaultValue",
+                        )
+                    )
+            elif columns and row.column_name not in columns:
+                issues.append(
+                    _issuer(
+                        path,
+                        "COLUMN_NOT_FOUND",
+                        f"dataset column not found: {row.column_name}",
+                    )
+                )
+            transform = row.transform_json if isinstance(row.transform_json, dict) else {}
+            kind = transform.get("kind")
+            if kind is not None and kind not in _TRANSFORM_KINDS:
+                issues.append(
+                    _issuer(path, "UNKNOWN_TRANSFORM", f"unsupported transform kind: {kind}")
+                )
+            if kind == "enum" and not isinstance(transform.get("mapping"), dict):
+                issues.append(
+                    _issuer(
+                        path,
+                        "ENUM_MAPPING_REQUIRED",
+                        "enum transform needs a mapping object",
+                    )
+                )
+        key_mapping = mapped.get(primary_key)
+        if key_mapping is None:
+            issues.append(
+                _issuer(
+                    f"properties.{primary_key}",
+                    "PRIMARY_KEY_NOT_MAPPED",
+                    "the object primary key must be mapped",
+                )
+            )
+        elif key_mapping.column_name != mapping.key_column:
+            issues.append(
+                _issuer(
+                    "keyColumn",
+                    "KEY_COLUMN_MISMATCH",
+                    f"keyColumn must equal the primary key mapping column ({key_mapping.column_name})",
+                )
+            )
+        if title_key and title_key not in mapped:
+            issues.append(
+                _issuer(
+                    f"properties.{title_key}",
+                    "TITLE_NOT_MAPPED",
+                    "the object title property must be mapped",
+                )
+            )
+        for name, config_property in properties.items():
+            if not config_property.get("required"):
+                continue
+            mapping_row = mapped.get(name)
+            if (
+                mapping_row is None
+                or (mapping_row.column_name is None and mapping_row.default_value is None)
+            ) and "default" not in config_property:
+                issues.append(
+                    _issuer(
+                        f"properties.{name}",
+                        "REQUIRED_PROPERTY_NOT_MAPPED",
+                        "required property needs a column mapping or default value",
+                    )
+                )
+        for link in self._link_rows(mapping.id):
+            path = f"links.{link.link_type or '<empty>'}"
+            link_index = self.session.scalar(
+                select(LinkTypeIndex).where(
+                    LinkTypeIndex.version_id == version.id,
+                    LinkTypeIndex.api_name == link.link_type,
+                )
+            )
+            if link_index is None:
+                issues.append(
+                    _issuer(path, "LINK_TYPE_NOT_FOUND", f"link type not found: {link.link_type}")
+                )
+                continue
+            if link_index.from_type != mapping.object_type:
+                issues.append(
+                    _issuer(
+                        path,
+                        "LINK_DIRECTION_UNSUPPORTED",
+                        "map the link from its source object type; incoming links are derived",
+                    )
+                )
+                continue
+            if link.from_property not in properties:
+                issues.append(
+                    _issuer(
+                        path,
+                        "LINK_PROPERTY_NOT_FOUND",
+                        f"source property not found: {link.from_property}",
+                    )
+                )
+            target_config = self.session.scalar(
+                select(ObjectTypeIndex).where(
+                    ObjectTypeIndex.version_id == version.id,
+                    ObjectTypeIndex.api_name == link_index.to_type,
+                )
+            )
+            target_pk = (
+                link.to_property
+                or (target_config.primary_key if target_config is not None else None)
+            )
+            if target_config is None or not target_pk:
+                issues.append(
+                    _issuer(path, "LINK_TARGET_NOT_FOUND", "link target object type is not published")
+                )
+            elif target_pk not in property_map(target_config.config_json):
+                issues.append(
+                    _issuer(
+                        path,
+                        "LINK_TARGET_PROPERTY_NOT_FOUND",
+                        f"target property not found: {target_pk}",
+                    )
+                )
+        return issues
+
+    def _read_rows(
+        self,
+        mapping: ObjectMapping,
+        dataset: Dataset,
+        connection: Connection,
+        *,
+        limit: int,
+        mode: str | None = None,
+    ) -> list[dict[str, Any]]:
+        engine = _source_engine(connection)
+        try:
+            table = _source_table(engine, dataset)
+            properties = self._property_rows(mapping.id)
+            needed: list[str] = [mapping.key_column]
+            needed.extend(
+                row.column_name for row in properties if row.column_name is not None
+            )
+            if mapping.watermark_column:
+                needed.append(mapping.watermark_column)
+            if mapping.tombstone_column:
+                needed.append(mapping.tombstone_column)
+            ordered_columns: list[str] = []
+            for name in needed:
+                if name and name not in ordered_columns:
+                    ordered_columns.append(name)
+            missing = [name for name in ordered_columns if name not in table.c]
+            if missing:
+                raise DatasetProfileFailed(
+                    "dataset columns are missing from the source table: " + ", ".join(missing)
+                )
+            selected = [table.c[name] for name in ordered_columns]
+            statement = select(*selected)
+            resolved_mode = mode or mapping.mode
+            if (
+                resolved_mode == "incremental"
+                and mapping.watermark_column
+                and mapping.last_watermark
+            ):
+                column = table.c[mapping.watermark_column]
+                watermark = _coerce_watermark(mapping.last_watermark, column)
+                statement = statement.where(
+                    column > bindparam("odp_watermark", watermark, type_=column.type)
+                )
+            if mapping.watermark_column:
+                column = table.c[mapping.watermark_column]
+                statement = statement.order_by(column.asc(), table.c[mapping.key_column].asc())
+            else:
+                statement = statement.order_by(table.c[mapping.key_column].asc())
+            statement = statement.limit(limit)
+            with engine.connect() as source:
+                rows = source.execute(statement).mappings().all()
+            return [dict(row) for row in rows]
+        finally:
+            engine.dispose()
+
+    def _transform_row(
+        self,
+        row: dict[str, Any],
+        properties: tuple[PropertyMapping, ...],
+        config: dict[str, Any],
+        shared_types: dict[str, dict[str, Any]],
+        tombstone_column: str | None,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]], bool, str | None]:
+        property_configs = property_map(config)
+        primary_key = str(config.get("primaryKey") or "")
+        issues: list[dict[str, Any]] = []
+        data: dict[str, Any] = {}
+        for item in properties:
+            property_config = property_configs.get(item.property_name)
+            if property_config is None:
+                continue
+            raw = row.get(item.column_name) if item.column_name else None
+            if raw is None and item.default_value is not None:
+                raw = item.default_value
+            data_type = resolve_data_type(property_config.get("dataType"), shared_types)
+            value = _apply_transform(
+                raw,
+                item.transform_json if isinstance(item.transform_json, dict) else {},
+                data_type,
+                f"data.{item.property_name}",
+                issues,
+            )
+            data[item.property_name] = value if value is not None else raw
+        primary_key_value = data.get(primary_key) if primary_key else None
+        key_text = None
+        if primary_key_value is not None:
+            key_text = str(_json_safe(primary_key_value))
+        tombstone = _truthy(row.get(tombstone_column)) if tombstone_column else False
+        return _json_safe(data), issues, tombstone, key_text
+
+    def _create_from_row(
+        self,
+        run: SyncRun,
+        project: Project,
+        mapping: ObjectMapping,
+        config: dict[str, Any],
+        shared_types: dict[str, dict[str, Any]],
+        transformed: dict[str, Any],
+        primary_key: str,
+        row_number: int,
+        principal: Principal,
+    ) -> ObjectRecord | None:
+        validated, issues = build_object_data(
+            config, shared_types, transformed, allow_form_hidden=True
+        )
+        if issues:
+            for issue in issues:
+                property_name = _validation_property(issue)
+                self.session.add(
+                    _row_error(
+                        run,
+                        row_number=row_number,
+                        primary_key=primary_key,
+                        code=issue.code,
+                        message=issue.message,
+                        property_name=property_name,
+                        raw_value=transformed.get(property_name) if property_name else None,
+                    )
+                )
+            return None
+        now = datetime.now(UTC)
+        record = ObjectRecord(
+            id=uuid7(),
+            tenant_id=project.tenant_id,
+            project_id=project.id,
+            object_type=mapping.object_type,
+            primary_key=primary_key,
+            title=title_for(config, validated, primary_key),
+            data=validated,
+            revision=1,
+            created_at=now,
+            updated_at=now,
+        )
+        self.session.add(record)
+        self._audit_object(project, principal, record, None, validated, run, row_number)
+        self._outbox_object(project, record, run, row_number)
+        return record
+
+    def _update_from_row(
+        self,
+        record: ObjectRecord,
+        run: SyncRun,
+        row_number: int,
+        transformed: dict[str, Any],
+        primary_key: str,
+        principal: Principal,
+        config: dict[str, Any],
+        shared_types: dict[str, dict[str, Any]],
+    ) -> bool | None:
+        merged = copy.deepcopy(record.data)
+        merged.update(transformed)
+        validated, issues = build_object_data(
+            config, shared_types, merged, allow_form_hidden=True
+        )
+        if issues:
+            for issue in issues:
+                property_name = _validation_property(issue)
+                self.session.add(
+                    _row_error(
+                        run,
+                        row_number=row_number,
+                        primary_key=primary_key,
+                        code=issue.code,
+                        message=issue.message,
+                        property_name=property_name,
+                        raw_value=merged.get(property_name) if property_name else None,
+                    )
+                )
+            return None
+        title = title_for(config, validated, primary_key)
+        if record.data == validated and record.title == title and record.deleted_at is None:
+            return False
+        before = copy.deepcopy(record.data)
+        record.data = validated
+        record.title = title
+        record.revision += 1
+        record.deleted_at = None
+        record.updated_at = datetime.now(UTC)
+        project = self.session.get(Project, record.project_id)
+        if project is None:
+            raise ProjectNotFound(record.project_id)
+        self._audit_object(project, principal, record, before, validated, run, row_number)
+        self._outbox_object(project, record, run, row_number)
+        return True
+
+    def _soft_delete(
+        self,
+        record: ObjectRecord,
+        run: SyncRun,
+        row_number: int,
+        principal: Principal,
+        config: dict[str, Any],
+    ) -> None:
+        project = self.session.get(Project, record.project_id)
+        if project is None:
+            raise ProjectNotFound(record.project_id)
+        before = copy.deepcopy(record.data)
+        record.deleted_at = datetime.now(UTC)
+        record.revision += 1
+        record.updated_at = datetime.now(UTC)
+        self._audit_object(project, principal, record, before, record.data, run, row_number)
+        self._outbox_object(project, record, run, row_number)
+
+    def _materialize_links(
+        self,
+        mapping: ObjectMapping,
+        project: Project,
+        version: OntologyVersion,
+        links: tuple[LinkMapping, ...],
+        tombstoned_ids: list[uuid.UUID],
+    ) -> tuple[int, int]:
+        created = 0
+        deleted = 0
+        for link in links:
+            link_index = self.session.scalar(
+                select(LinkTypeIndex).where(
+                    LinkTypeIndex.version_id == version.id,
+                    LinkTypeIndex.api_name == link.link_type,
+                )
+            )
+            if link_index is None or link_index.from_type != mapping.object_type:
+                continue
+            target_config = self.session.scalar(
+                select(ObjectTypeIndex).where(
+                    ObjectTypeIndex.version_id == version.id,
+                    ObjectTypeIndex.api_name == link_index.to_type,
+                )
+            )
+            if target_config is None:
+                continue
+            target_pk = link.to_property or target_config.primary_key
+            sources = list(
+                self.session.scalars(
+                    select(ObjectRecord).where(
+                        ObjectRecord.project_id == project.id,
+                        ObjectRecord.object_type == mapping.object_type,
+                        ObjectRecord.deleted_at.is_(None),
+                    )
+                )
+            )
+            source_ids = [source.id for source in sources]
+            desired: dict[uuid.UUID, uuid.UUID] = {}
+            for source in sources:
+                value = source.data.get(link.from_property)
+                if isinstance(value, dict):
+                    value = value.get("primaryKey")
+                if value in (None, ""):
+                    continue
+                if target_pk == target_config.primary_key:
+                    target_filters = [ObjectRecord.primary_key == str(value)]
+                else:
+                    target_filters = [ObjectRecord.data[target_pk].astext == str(value)]
+                target = self.session.scalar(
+                    select(ObjectRecord).where(
+                        ObjectRecord.project_id == project.id,
+                        ObjectRecord.object_type == link_index.to_type,
+                        ObjectRecord.deleted_at.is_(None),
+                        *target_filters,
+                    )
+                )
+                if target is not None and target.id != source.id:
+                    desired[source.id] = target.id
+            existing = list(
+                self.session.scalars(
+                    select(ObjectLink).where(
+                        ObjectLink.project_id == project.id,
+                        ObjectLink.link_type == link.link_type,
+                        ObjectLink.from_object_id.in_(source_ids or [uuid.UUID(int=0)]),
+                    )
+                )
+            )
+            by_source: dict[uuid.UUID, list[ObjectLink]] = {}
+            for edge in existing:
+                by_source.setdefault(edge.from_object_id, []).append(edge)
+            for source in sources:
+                current = {edge.to_object_id: edge for edge in by_source.get(source.id, [])}
+                want = desired.get(source.id)
+                if want is None:
+                    for edge in current.values():
+                        self.session.delete(edge)
+                        deleted += 1
+                    continue
+                if want not in current:
+                    self.session.add(
+                        ObjectLink(
+                            tenant_id=project.tenant_id,
+                            project_id=project.id,
+                            link_type=link.link_type,
+                            from_object_id=source.id,
+                            to_object_id=want,
+                        )
+                    )
+                    created += 1
+                for target_id, edge in current.items():
+                    if target_id != want:
+                        self.session.delete(edge)
+                        deleted += 1
+        if tombstoned_ids:
+            for link in links:
+                stale = list(
+                    self.session.scalars(
+                        select(ObjectLink).where(
+                            ObjectLink.project_id == project.id,
+                            ObjectLink.link_type == link.link_type,
+                            ObjectLink.from_object_id.in_(tombstoned_ids),
+                        )
+                    )
+                )
+                for edge in stale:
+                    self.session.delete(edge)
+                    deleted += 1
+        return created, deleted
+
+    def _audit_object(
+        self,
+        project: Project,
+        principal: Principal,
+        record: ObjectRecord,
+        before: dict[str, Any] | None,
+        after: dict[str, Any],
+        run: SyncRun,
+        row_number: int,
+    ) -> None:
+        self.session.add(
+            AuditEvent(
+                tenant_id=project.tenant_id,
+                project_id=project.id,
+                actor_type=principal.actor_type.value,
+                actor_id=principal.actor_id,
+                event_type="object.synced",
+                resource_type="object",
+                resource_id=str(record.id),
+                before=before,
+                after=copy.deepcopy(after),
+                event_metadata={
+                    "objectType": record.object_type,
+                    "primaryKey": record.primary_key,
+                    "syncRunId": str(run.id),
+                    "rowNumber": row_number,
+                },
+            )
+        )
+
+    def _outbox_object(
+        self,
+        project: Project,
+        record: ObjectRecord,
+        run: SyncRun,
+        row_number: int,
+    ) -> None:
+        self.session.add(
+            OutboxEvent(
+                tenant_id=project.tenant_id,
+                project_id=project.id,
+                topic="object.synced",
+                payload={
+                    "action": f"system:sync:{record.object_type}",
+                    "object": {
+                        "id": str(record.id),
+                        "objectType": record.object_type,
+                        "primaryKey": record.primary_key,
+                        "title": record.title,
+                        "data": copy.deepcopy(record.data),
+                        "revision": record.revision,
+                        "deletedAt": _isoformat(record.deleted_at),
+                    },
+                    "syncRunId": str(run.id),
+                    "rowNumber": row_number,
+                },
+                idempotency_key=f"sync:{run.id}:{row_number}",
+            )
+        )
+
+    # ------------------------------------------------------------------
+    # Shared helpers
+    # ------------------------------------------------------------------
+
+    def _project(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        lock: bool = False,
+    ) -> Project:
+        statement = select(Project).where(Project.id == project_id)
+        if principal.tenant_id is not None:
+            statement = statement.where(Project.tenant_id == principal.tenant_id)
+        if lock:
+            statement = statement.with_for_update()
+        project = self.session.scalar(statement)
+        if project is None:
+            raise ProjectNotFound(project_id)
+        return project
+
+    def _active_project(self, project_id: uuid.UUID, principal: Principal) -> Project:
+        project = self._project(project_id, principal)
+        if project.status != ProjectStatus.ACTIVE.value:
+            raise ProjectArchived(project_id)
+        return project
+
+    def _require_published(self, project_id: uuid.UUID) -> OntologyVersion:
+        version = self.session.scalar(
+            select(OntologyVersion)
+            .where(
+                OntologyVersion.project_id == project_id,
+                OntologyVersion.status == "published",
+            )
+            .order_by(OntologyVersion.version.desc())
+            .limit(1)
+        )
+        if version is None:
+            raise OntologyNotPublished(project_id)
+        return version
+
+    def _object_type_index(self, version: OntologyVersion, object_type: str) -> ObjectTypeIndex:
+        index = self.session.scalar(
+            select(ObjectTypeIndex).where(
+                ObjectTypeIndex.version_id == version.id,
+                ObjectTypeIndex.api_name == object_type,
+            )
+        )
+        if index is None:
+            raise ObjectTypeNotFound(object_type)
+        return index
+
+    def _connection(self, project: Project, connection_id: uuid.UUID) -> Connection:
+        record = self.session.get(Connection, connection_id)
+        if record is None or record.project_id != project.id:
+            raise ConnectionNotFound(connection_id)
+        return record
+
+    def _dataset(self, project: Project, dataset_id: uuid.UUID) -> Dataset:
+        record = self.session.get(Dataset, dataset_id)
+        if record is None or record.project_id != project.id:
+            raise DatasetNotFound(dataset_id)
+        return record
+
+    def _mapping(self, mapping_id: uuid.UUID) -> ObjectMapping:
+        record = self.session.get(ObjectMapping, mapping_id)
+        if record is None:
+            raise ObjectMappingNotFound(mapping_id)
+        return record
+
+    def _property_rows(self, mapping_id: uuid.UUID) -> tuple[PropertyMapping, ...]:
+        return tuple(
+            self.session.scalars(
+                select(PropertyMapping)
+                .where(PropertyMapping.mapping_id == mapping_id)
+                .order_by(PropertyMapping.property_name.asc())
+            )
+        )
+
+    def _link_rows(self, mapping_id: uuid.UUID) -> tuple[LinkMapping, ...]:
+        return tuple(
+            self.session.scalars(
+                select(LinkMapping)
+                .where(LinkMapping.mapping_id == mapping_id)
+                .order_by(LinkMapping.link_type.asc())
+            )
+        )
+
+    def _mapping_view(self, mapping: ObjectMapping) -> ObjectMappingView:
+        return ObjectMappingView.from_record(
+            mapping,
+            properties=tuple(
+                PropertyMappingView.from_record(row)
+                for row in self._property_rows(mapping.id)
+            ),
+            links=tuple(LinkMappingView.from_record(row) for row in self._link_rows(mapping.id)),
+        )
+
+    def _dataset_view(self, dataset: Dataset) -> DatasetView:
+        columns = tuple(
+            DatasetColumnView.from_record(row)
+            for row in self.session.scalars(
+                select(DatasetColumn)
+                .where(DatasetColumn.dataset_id == dataset.id)
+                .order_by(DatasetColumn.ordinal.asc())
+            )
+        )
+        return DatasetView.from_record(dataset, columns=columns)
+
+
+def _uuid_value(value: Any, path: str) -> uuid.UUID:
+    if isinstance(value, uuid.UUID):
+        return value
+    try:
+        return uuid.UUID(str(value))
+    except (TypeError, ValueError) as exc:
+        raise MappingInvalid([_issuer(path, "INVALID_UUID", "expected a UUID")]) from exc
+
+
+def _literal(value: Any, path: str, allowed: set[str]) -> str:
+    text_value = str(value)
+    if text_value not in allowed:
+        raise MappingInvalid(
+            [_issuer(path, "INVALID_VALUE", f"value must be one of: {', '.join(sorted(allowed))}")]
+        )
+    return text_value
+
+
+def _positive_int(value: Any, fallback: int) -> int:
+    if value is None:
+        return fallback
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as exc:
+        raise MappingInvalid([_issuer("batchSize", "INVALID_VALUE", "expected an integer")]) from exc
+    if parsed < 1 or parsed > 100_000:
+        raise MappingInvalid(
+            [_issuer("batchSize", "INVALID_VALUE", "batchSize must be between 1 and 100000")]
+        )
+    return parsed
+
+
+def _optional_text(value: Any) -> str | None:
+    if value is None:
+        return None
+    text_value = str(value).strip()
+    return text_value or None
+
+
+def _issue_property(issue: dict[str, Any]) -> str | None:
+    path = issue.get("path")
+    if isinstance(path, str) and path.startswith("data."):
+        return path[5:]
+    return None
+
+
+def _issue_column(
+    issue: dict[str, Any],
+    properties: tuple[PropertyMapping, ...],
+) -> str | None:
+    property_name = _issue_property(issue)
+    if property_name is None:
+        return None
+    for item in properties:
+        if item.property_name == property_name:
+            return item.column_name
+    return None
+
+
+def _validation_property(issue: ObjectValidationIssue) -> str | None:
+    if issue.path.startswith("data."):
+        return issue.path[5:].split(".", 1)[0]
+    return None
+
+
+def _validate_page(limit: int, offset: int) -> None:
+    if limit < 1 or limit > 200:
+        raise IntegrationServiceError("limit must be between 1 and 200")
+    if offset < 0:
+        raise IntegrationServiceError("offset must be zero or greater")

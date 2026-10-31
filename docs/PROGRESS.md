@@ -10,17 +10,24 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | D1：本体数据绑定（D0 差距盘点已完成）；多租户/认证延后到 D9       |
+| 当前里程碑   | D1 后端垂直切片完成；下一步 D1 映射 UI；多租户/认证延后到 D9       |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
-| Demo 路线 | D0 完成；D1–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
+| Demo 路线 | D0 完成；D1 后端完成；D2–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
 | 产品化    | 原 E4（认证/多租户/成员/组/Onboarding）延后到 D9               |
 | 工作区     | 本文件提交后应保持 clean                                |
 
 
 ### 本轮已完成
 
+- **D1 后端垂直切片完成：连接 → 数据集 → 映射 → 预览/同步 → 对象浏览**
+  - 新增迁移 `0006_datasets_and_mappings` 与 8 张表：`connections`、`datasets`、`dataset_columns`、`object_mappings`、`property_mappings`、`link_mappings`、`sync_runs`、`sync_errors`。
+  - 新增 `odp_db.integration_service.IntegrationService`：PostgreSQL 连接测试、数据集剖析、映射 CRUD/校验/预览、全量/增量同步、运行与逐行错误查询。
+  - 新增 `/api/v1/projects/{project_id}/connections|datasets|object-mappings|sync-runs` REST 端点与 `integration_schemas.py`。
+  - 同步语义：watermark 增量、tombstone 软删除、内容未变跳过且不升 revision、幂等 upsert、行级错误、部分失败不推进 watermark、审计与 outbox。
+  - 外键关系从映射源对象生成；入向关系由同一条边派生。
+  - 验收：`tests/test_integration_sync_pg.py` 3/3；全量 `make check` 187 passed；真实 PostgreSQL 16.2 迁移往返与 `alembic check` 通过。
 - M0 全部骨架完成并验证。
 - 设计/PRD 文档迁移到 `docs/`，并更新仓库内引用。
 - 根据用户决策重排执行顺序：认证、注册、登录、邮箱验证、邀请、成员/组、Onboarding 延后，优先本体建模核心。
@@ -316,7 +323,7 @@ npm run build
 | E2 | 对象数据核心：对象/关系实例、手工录入、CSV、对象浏览器    | 完成并验收      |
 | E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等  | 完成并验收      |
 | D0 | 差距盘点、演示定义、路线图                    | 完成         |
-| D1 | 本体数据绑定：数据集、字段映射、同步骨架             | **当前**      |
+| D1 | 本体数据绑定：数据集、字段映射、同步骨架             | 后端完成，UI 待做 |
 | D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 待开始        |
 | D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 待开始        |
 | D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 待开始        |
@@ -327,7 +334,7 @@ npm run build
 | D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）    | 延后         |
 | —  | 审批箱 UI、API Key、Helm/监控/备份/压测        | 产品化后       |
 
-当前推进 D1；每完成一个任务后暂停复盘，不自动跨里程碑。D0 的完整盘点和制造业案例见
+当前推进 D1 的映射 UI；后端垂直切片已验收。每完成一个任务后暂停复盘，不自动跨里程碑。D0/D1 的完整盘点和制造业案例见
 `docs/palantir-gap-and-demo-roadmap.md`。
 
 ### 3.2 认证与多租户（延后到 D9）
@@ -817,7 +824,7 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 
 ## 7. 下次继续的确切步骤
 
-一次只做一项；每项完成、验证、提交后再进入下一项。E1–E3 已完成并验收，D0 差距盘点已完成；**下一步从 D1（本体数据绑定）开始**。认证/多租户延后到 D9。以下 E1/E2 记录保留作为历史。
+一次只做一项；每项完成、验证、提交后再进入下一项。E1–E3 已完成并验收，D0 差距盘点已完成，**D1 后端垂直切片已完成**；下一步做 D1 映射 UI（连接、数据集、字段映射、预览/同步页面），再进入 D2。认证/多租户延后到 D9。以下 E1/E2 记录保留作为历史。
 
 - [x] **T1：Ontology kernel**
   - 新建 `packages/core/odp_core/ontology/`：
@@ -1033,11 +1040,24 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 
 ### 9.4 D1 启动清单
 
-- [ ] 定稿 `backing/mapping` schema 扩展（路线图 5.3）。
-- [ ] 迁移 `0006_datasets_and_mappings` + 模型 + 映射校验。
-- [ ] 用 `mes.work_order` 打通：连接 → 数据集 → 映射 → 同步 → 对象浏览。
-- [ ] 映射错误结构化（路径、列、原因、修复建议）。
-- [ ] 验收后提交，再进入 D2。
+- [x] 定稿 `backing/mapping` schema 扩展（路线图 5.3）。
+- [x] 迁移 `0006_datasets_and_mappings` + 模型 + 映射校验。
+- [x] 用 `mes.work_order` 打通：连接 → 数据集 → 映射 → 同步 → 对象浏览。
+- [x] 映射错误结构化（路径、列、原因、修复建议）。
+- [x] 后端验收后提交，再进入 D1 映射 UI。
+- [ ] D1 映射 UI：连接/数据集管理、字段映射表单、预览与同步运行页。
+
+### 9.5 D1 后端交付记录（2026-10-31）
+
+- 数据模型：`connections`、`datasets`、`dataset_columns`、`object_mappings`、`property_mappings`、`link_mappings`、`sync_runs`、`sync_errors`；迁移 `0006_datasets_and_mappings`，`alembic check` 无漂移，`0005 → 0006 → 0005 → 0006` 往返通过。
+- 连接：仅执行 PostgreSQL 源；连接配置中的 DSN/password/token 等键在 API 响应中脱敏为 `***`；`/test` 成功置 `active`，失败置 `error` 并记录原因。
+- 数据集：表/视图物理引用（`table` 或 `schema.table`），剖析列名、类型、可空、主键和行数；未剖析的数据集不能创建有效映射。
+- 映射：对象属性 → 列 + 可选 transform（enum/string/trim/upper/lower/integer/decimal/boolean/date/timestamp/time/json）；`expression` 保留字段在 D1 显式拒绝；外键关系从源对象侧生成，入向关系由同一条边派生。
+- 校验：主键必须映射，`keyColumn` 必须等于主键映射列，标题键与必填属性必须有列或默认值，列/属性/关系类型/方向均有结构化错误。
+- 同步：`full` 与 `incremental`；增量按 watermark 过滤并按 watermark 排序；tombstone 软删除；内容未变则跳过且不升 revision；幂等 upsert；逐行错误写入 `sync_errors`；存在行错误时运行状态为 `partial`，不推进 mapping watermark，也不记录 `watermarkAfter`；成功运行写审计和 outbox。
+- API：连接 CRUD/test、数据集 CRUD/profile、映射 CRUD/validate/preview/sync、运行列表/详情/错误列表。
+- 验收：`tests/test_integration_sync_pg.py` 3/3 通过；全量 `make check` **187 passed**（含 ruff、mypy、schema validation）；真实 PostgreSQL 16.2 上迁移往返与 `alembic check` 通过。
+- Docker 仍无法本机执行（无 CLI/daemon），Compose/Dockerfile 保持静态验证，CI 负责真实构建。
 
 ## 10. 环境恢复提示
 
@@ -1166,7 +1186,8 @@ npm run build
 ### Demo 路线（当前）
 
 - [x] D0 差距盘点与演示定义（`docs/palantir-gap-and-demo-roadmap.md`）
-- [ ] D1 本体数据绑定：数据集、映射、同步骨架
+- [x] D1 本体数据绑定：连接、数据集、映射校验、预览/同步、对象浏览（后端垂直切片）
+- [ ] D1 映射 UI：连接/数据集管理、字段映射表单、预览与同步运行页
 - [ ] D2 集成中心 v1：连接器、调度、质量、血缘
 - [ ] D3 制造业 pack + 4 个模拟系统 + 演示数据
 - [ ] D4 写回与 outbox 投递、补偿

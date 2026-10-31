@@ -10,7 +10,16 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from odp_api.errors import register_exception_handlers
 from odp_api.middleware.request_id import RequestIdMiddleware
-from odp_api.routers import actions, dev, executions, health, imports, objects, ontology
+from odp_api.routers import (
+    actions,
+    dev,
+    executions,
+    health,
+    imports,
+    integrations,
+    objects,
+    ontology,
+)
 from odp_core.logging import configure_logging
 from odp_core.settings import get_settings
 
@@ -48,6 +57,7 @@ def create_app() -> FastAPI:
     app.include_router(actions.router)
     app.include_router(executions.router)
     app.include_router(imports.router)
+    app.include_router(integrations.router)
     app.include_router(dev.router)
 
     @app.get("/", include_in_schema=False)

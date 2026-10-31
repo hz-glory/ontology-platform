@@ -1,0 +1,615 @@
+"""D1 dataset mapping and object-sync acceptance tests."""
+
+from __future__ import annotations
+
+import os
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from odp_api.dependencies import get_principal
+from odp_api.main import app
+from odp_core.auth import Principal
+from odp_core.enums import ActorType, Role
+from odp_db.models import Project, Tenant
+from odp_db.ontology_service import OntologyService
+from odp_db.session import get_session
+
+DATABASE_URL = os.environ.get("ODP_TEST_DATABASE_URL")
+
+pytestmark = pytest.mark.skipif(
+    DATABASE_URL is None,
+    reason="set ODP_TEST_DATABASE_URL to run the integration sync suite",
+)
+
+_engine: Engine | None = create_engine(DATABASE_URL, pool_pre_ping=True) if DATABASE_URL else None
+
+
+@dataclass(frozen=True, slots=True)
+class SyncContext:
+    client: TestClient
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    owner: Principal
+    connection_id: str
+    dataset_id: str
+    mapping_id: str
+    source_schema: str
+    session_factory: sessionmaker[Session]
+
+
+def _engine_or_skip() -> Engine:
+    if _engine is None:  # pragma: no cover - guarded by pytestmark
+        pytest.skip("set ODP_TEST_DATABASE_URL to run the integration sync suite")
+    return _engine
+
+
+def _require_tables() -> None:
+    engine = _engine_or_skip()
+    with engine.connect() as connection:
+        tables = set(
+            connection.execute(
+                text(
+                    "SELECT table_name FROM information_schema.tables "
+                    "WHERE table_schema = 'public'"
+                )
+            ).scalars()
+        )
+    required = {
+        "connections",
+        "datasets",
+        "dataset_columns",
+        "object_mappings",
+        "property_mappings",
+        "link_mappings",
+        "sync_runs",
+        "sync_errors",
+    }
+    if not required <= tables:
+        pytest.skip("D1 migrations are not applied to ODP_TEST_DATABASE_URL")
+
+
+def _principal(tenant_id: uuid.UUID) -> Principal:
+    return Principal(
+        subject="d1-sync-owner",
+        actor_type=ActorType.DEVELOPMENT,
+        roles=frozenset({Role.OWNER}),
+        tenant_id=tenant_id,
+        is_development=True,
+    )
+
+
+def _manufacturing_pack() -> dict[str, Any]:
+    return {
+        "apiVersion": "odp/v1alpha1",
+        "kind": "OntologyPack",
+        "metadata": {
+            "name": "manufacturing-sync-test",
+            "version": "0.1.0",
+            "layer": "L1",
+            "tenant": "*",
+            "industry": "manufacturing",
+        },
+        "spec": {
+            "objectTypes": [
+                {
+                    "apiName": "Machine",
+                    "displayName": "Machine",
+                    "pluralDisplayName": "Machines",
+                    "status": "active",
+                    "primaryKey": "machineId",
+                    "titleKey": "name",
+                    "properties": [
+                        {
+                            "apiName": "machineId",
+                            "displayName": "Machine ID",
+                            "dataType": {"type": "string"},
+                            "required": True,
+                        },
+                        {
+                            "apiName": "name",
+                            "displayName": "Name",
+                            "dataType": {"type": "string"},
+                            "required": True,
+                        },
+                        {
+                            "apiName": "status",
+                            "displayName": "Status",
+                            "dataType": {"type": "string"},
+                        },
+                    ],
+                },
+                {
+                    "apiName": "WorkOrder",
+                    "displayName": "Work order",
+                    "pluralDisplayName": "Work orders",
+                    "status": "active",
+                    "primaryKey": "workOrderId",
+                    "titleKey": "workOrderNo",
+                    "properties": [
+                        {
+                            "apiName": "workOrderId",
+                            "displayName": "Work order ID",
+                            "dataType": {"type": "string"},
+                            "required": True,
+                        },
+                        {
+                            "apiName": "workOrderNo",
+                            "displayName": "Work order number",
+                            "dataType": {"type": "string"},
+                            "required": True,
+                        },
+                        {
+                            "apiName": "status",
+                            "displayName": "Status",
+                            "dataType": {
+                                "type": "enum",
+                                "values": ["planned", "released", "in_progress", "completed"],
+                            },
+                            "required": True,
+                        },
+                        {
+                            "apiName": "machineId",
+                            "displayName": "Machine",
+                            "dataType": {"type": "string"},
+                        },
+                        {
+                            "apiName": "plannedStart",
+                            "displayName": "Planned start",
+                            "dataType": {"type": "timestamp"},
+                        },
+                        {
+                            "apiName": "actualMinutes",
+                            "displayName": "Actual minutes",
+                            "dataType": {"type": "integer"},
+                        },
+                        {
+                            "apiName": "updatedAt",
+                            "displayName": "Updated at",
+                            "dataType": {"type": "timestamp"},
+                        },
+                    ],
+                },
+            ],
+            "linkTypes": [
+                {
+                    "apiName": "WorkOrderMachine",
+                    "displayName": "Machine",
+                    "status": "active",
+                    "from": "WorkOrder",
+                    "to": "Machine",
+                    "cardinality": "many_to_one",
+                    "foreignKey": {
+                        "fromProperty": "machineId",
+                        "toProperty": "machineId",
+                    },
+                }
+            ],
+        },
+    }
+
+
+def _create_source_schema(schema: str) -> None:
+    engine = _engine_or_skip()
+    with engine.begin() as connection:
+        connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+        connection.execute(
+            text(
+                f"""
+                CREATE TABLE "{schema}".work_order (
+                    wo_id text PRIMARY KEY,
+                    wo_no text NOT NULL,
+                    status text NOT NULL,
+                    machine_id text,
+                    planned_start timestamptz,
+                    actual_minutes integer,
+                    updated_at timestamptz NOT NULL,
+                    is_deleted boolean NOT NULL DEFAULT false
+                )
+                """
+            )
+        )
+        connection.execute(
+            text(
+                f"""
+                INSERT INTO "{schema}".work_order
+                    (wo_id, wo_no, status, machine_id, planned_start, actual_minutes, updated_at)
+                VALUES
+                    ('WO-1', 'MO-1001', '10', 'M-1', '2026-01-01T08:00:00Z', 30, '2026-01-01T00:00:00Z'),
+                    ('WO-2', 'MO-1002', '20', 'M-2', '2026-01-01T09:00:00Z', 45, '2026-01-01T00:05:00Z'),
+                    ('WO-3', 'MO-1003', '30', 'M-1', '2026-01-01T10:00:00Z', 60, '2026-01-01T00:10:00Z'),
+                    ('WO-4', 'MO-1004', '40', 'M-2', '2026-01-01T11:00:00Z', 15, '2026-01-01T00:15:00Z')
+                """
+            )
+        )
+
+
+def _drop_source_schema(schema: str) -> None:
+    engine = _engine_or_skip()
+    with engine.begin() as connection:
+        connection.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+
+
+def _cleanup_tenant(tenant_id: uuid.UUID) -> None:
+    engine = _engine_or_skip()
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE audit_events DISABLE TRIGGER USER"))
+        connection.execute(
+            text("DELETE FROM audit_events WHERE tenant_id = :tenant_id"),
+            {"tenant_id": tenant_id},
+        )
+        connection.execute(
+            text("DELETE FROM tenants WHERE id = :tenant_id"),
+            {"tenant_id": tenant_id},
+        )
+        connection.execute(text("ALTER TABLE audit_events ENABLE TRIGGER USER"))
+
+
+def _mapping_body(dataset_id: str) -> dict[str, Any]:
+    return {
+        "name": "MES work order sync",
+        "objectType": "WorkOrder",
+        "datasetId": dataset_id,
+        "mode": "incremental",
+        "keyColumn": "wo_id",
+        "watermarkColumn": "updated_at",
+        "tombstoneColumn": "is_deleted",
+        "properties": [
+            {"propertyName": "workOrderId", "columnName": "wo_id"},
+            {"propertyName": "workOrderNo", "columnName": "wo_no"},
+            {
+                "propertyName": "status",
+                "columnName": "status",
+                "transform": {
+                    "kind": "enum",
+                    "mapping": {
+                        "10": "planned",
+                        "20": "released",
+                        "30": "in_progress",
+                        "40": "completed",
+                    },
+                },
+            },
+            {"propertyName": "machineId", "columnName": "machine_id"},
+            {"propertyName": "plannedStart", "columnName": "planned_start"},
+            {"propertyName": "actualMinutes", "columnName": "actual_minutes"},
+            {"propertyName": "updatedAt", "columnName": "updated_at"},
+        ],
+        "links": [
+            {
+                "linkType": "WorkOrderMachine",
+                "fromProperty": "machineId",
+                "toProperty": "machineId",
+            }
+        ],
+    }
+
+
+@pytest.fixture()
+def sync_context() -> Iterator[SyncContext]:
+    _require_tables()
+    engine = _engine_or_skip()
+    session_factory = sessionmaker(
+        bind=engine, expire_on_commit=False, autoflush=False, class_=Session
+    )
+    tenant_id = uuid.uuid4()
+    project_id = uuid.uuid4()
+    owner = _principal(tenant_id)
+    source_schema = f"mes_{tenant_id.hex[:8]}"
+    _create_source_schema(source_schema)
+
+    with session_factory() as session:
+        session.add(
+            Tenant(id=tenant_id, slug=f"d1-{tenant_id.hex[:10]}", name="D1 Sync")
+        )
+        session.flush()
+        session.add(
+            Project(
+                id=project_id,
+                tenant_id=tenant_id,
+                slug=f"manufacturing-{tenant_id.hex[:8]}",
+                name="Manufacturing Sync",
+            )
+        )
+        session.commit()
+
+    with session_factory() as session:
+        ontology = OntologyService(session)
+        draft = ontology.import_pack(project_id, _manufacturing_pack(), None, owner)
+        ontology.publish(project_id, draft.revision, owner)
+
+    def override_session() -> Iterator[Session]:
+        session = session_factory()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides.clear()
+    app.dependency_overrides[get_session] = override_session
+    app.dependency_overrides[get_principal] = lambda: owner
+    client = TestClient(app)
+    try:
+        connection = client.post(
+            f"/api/v1/projects/{project_id}/connections",
+            json={
+                "name": "MES",
+                "type": "postgresql",
+                "config": {"dsn": DATABASE_URL},
+            },
+        )
+        assert connection.status_code == 201, connection.text
+        connection_id = connection.json()["id"]
+
+        tested = client.post(
+            f"/api/v1/projects/{project_id}/connections/{connection_id}/test"
+        )
+        assert tested.status_code == 200, tested.text
+        assert tested.json()["status"] == "active"
+
+        dataset = client.post(
+            f"/api/v1/projects/{project_id}/datasets",
+            json={
+                "connectionId": connection_id,
+                "name": "MES work orders",
+                "kind": "table",
+                "physicalRef": f"{source_schema}.work_order",
+            },
+        )
+        assert dataset.status_code == 201, dataset.text
+        dataset_id = dataset.json()["id"]
+
+        profiled = client.post(
+            f"/api/v1/projects/{project_id}/datasets/{dataset_id}/profile"
+        )
+        assert profiled.status_code == 200, profiled.text
+        assert profiled.json()["rowCount"] == 4
+        assert profiled.json()["columns"]
+
+        mapping = client.post(
+            f"/api/v1/projects/{project_id}/object-mappings",
+            json=_mapping_body(dataset_id),
+        )
+        assert mapping.status_code == 201, mapping.text
+        mapping_id = mapping.json()["id"]
+
+        for machine_id, name in (("M-1", "Press 1"), ("M-2", "Press 2")):
+            created = client.post(
+                f"/api/v1/projects/{project_id}/objects/Machine",
+                headers={"Idempotency-Key": f"machine-{machine_id}"},
+                json={"data": {"machineId": machine_id, "name": name, "status": "running"}},
+            )
+            assert created.status_code == 201, created.text
+
+        yield SyncContext(
+            client=client,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            owner=owner,
+            connection_id=connection_id,
+            dataset_id=dataset_id,
+            mapping_id=mapping_id,
+            source_schema=source_schema,
+            session_factory=session_factory,
+        )
+    finally:
+        client.close()
+        app.dependency_overrides.clear()
+        _drop_source_schema(source_schema)
+        _cleanup_tenant(tenant_id)
+
+
+def _sync(client: TestClient, project_id: uuid.UUID, mapping_id: str, mode: str) -> Any:
+    return client.post(
+        f"/api/v1/projects/{project_id}/object-mappings/{mapping_id}/sync",
+        json={"mode": mode},
+    )
+
+
+def test_connection_dataset_mapping_preview_and_idempotent_sync(
+    sync_context: SyncContext,
+) -> None:
+    client = sync_context.client
+    project_id = sync_context.project_id
+    base = f"/api/v1/projects/{project_id}"
+
+    connection = client.get(f"{base}/connections/{sync_context.connection_id}")
+    assert connection.status_code == 200, connection.text
+    assert connection.json()["config"]["dsn"] == "***"
+
+    dataset = client.get(f"{base}/datasets/{sync_context.dataset_id}")
+    assert dataset.status_code == 200, dataset.text
+    assert dataset.json()["rowCount"] == 4
+    assert {column["name"] for column in dataset.json()["columns"]} >= {
+        "wo_id",
+        "wo_no",
+        "status",
+        "updated_at",
+        "is_deleted",
+    }
+
+    validation = client.post(
+        f"{base}/object-mappings/{sync_context.mapping_id}/validate"
+    )
+    assert validation.status_code == 200, validation.text
+    assert validation.json()["ok"] is True
+
+    preview = client.post(
+        f"{base}/object-mappings/{sync_context.mapping_id}/preview",
+        params={"limit": 4},
+    )
+    assert preview.status_code == 200, preview.text
+    rows = preview.json()["rows"]
+    assert len(rows) == 4
+    assert rows[0]["data"]["status"] == "planned"
+    assert rows[0]["primaryKey"] == "WO-1"
+    assert all(not row["issues"] for row in rows)
+
+    first = _sync(client, project_id, sync_context.mapping_id, "incremental")
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == "succeeded"
+    assert first.json()["stats"]["read"] == 4
+    assert first.json()["stats"]["created"] == 4
+    assert first.json()["stats"]["errors"] == 0
+    assert first.json()["watermarkAfter"] == "2026-01-01T00:15:00+00:00"
+
+    objects = client.get(f"{base}/objects/WorkOrder")
+    assert objects.status_code == 200, objects.text
+    assert objects.json()["total"] == 4
+    created = client.get(f"{base}/objects/WorkOrder/WO-1")
+    assert created.json()["data"]["status"] == "planned"
+    assert created.json()["revision"] == 1
+
+    links = client.get(f"{base}/objects/WorkOrder/WO-1/links/WorkOrderMachine")
+    assert links.status_code == 200, links.text
+    assert links.json()["total"] == 1
+    assert links.json()["links"][0]["object"]["primaryKey"] == "M-1"
+
+    second = _sync(client, project_id, sync_context.mapping_id, "full")
+    assert second.status_code == 200, second.text
+    assert second.json()["status"] == "succeeded"
+    assert second.json()["stats"]["created"] == 0
+    assert second.json()["stats"]["updated"] == 0
+    assert second.json()["stats"]["skipped"] == 4
+
+    unchanged = client.get(f"{base}/objects/WorkOrder/WO-1")
+    assert unchanged.json()["revision"] == 1
+
+    runs = client.get(f"{base}/object-mappings/{sync_context.mapping_id}/runs")
+    assert runs.status_code == 200, runs.text
+    assert runs.json()["total"] == 2
+
+
+def test_incremental_watermark_tombstone_and_row_errors(sync_context: SyncContext) -> None:
+    client = sync_context.client
+    project_id = sync_context.project_id
+    base = f"/api/v1/projects/{project_id}"
+    first = _sync(client, project_id, sync_context.mapping_id, "incremental")
+    assert first.status_code == 200, first.text
+    watermark = first.json()["watermarkAfter"]
+
+    engine = _engine_or_skip()
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                f"""
+                UPDATE "{sync_context.source_schema}".work_order
+                SET status = '20', updated_at = '2026-01-02T00:00:00Z'
+                WHERE wo_id = 'WO-1'
+                """
+            )
+        )
+        connection.execute(
+            text(
+                f"""
+                INSERT INTO "{sync_context.source_schema}".work_order
+                    (wo_id, wo_no, status, machine_id, planned_start, actual_minutes, updated_at)
+                VALUES ('WO-5', 'MO-1005', '10', 'M-1',
+                        '2026-01-02T08:00:00Z', 20, '2026-01-02T00:01:00Z')
+                """
+            )
+        )
+
+    second = _sync(client, project_id, sync_context.mapping_id, "incremental")
+    assert second.status_code == 200, second.text
+    assert second.json()["status"] == "succeeded"
+    assert second.json()["stats"]["read"] == 2
+    assert second.json()["stats"]["created"] == 1
+    assert second.json()["stats"]["updated"] == 1
+    assert second.json()["watermarkBefore"] == watermark
+    assert second.json()["watermarkAfter"] == "2026-01-02T00:01:00+00:00"
+
+    changed = client.get(f"{base}/objects/WorkOrder/WO-1")
+    assert changed.json()["revision"] == 2
+    assert changed.json()["data"]["status"] == "released"
+
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                f"""
+                UPDATE "{sync_context.source_schema}".work_order
+                SET is_deleted = true, updated_at = '2026-01-03T00:00:00Z'
+                WHERE wo_id = 'WO-2'
+                """
+            )
+        )
+    deleted = _sync(client, project_id, sync_context.mapping_id, "incremental")
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["stats"]["deleted"] == 1
+    assert client.get(f"{base}/objects/WorkOrder").json()["total"] == 4
+    assert client.get(f"{base}/objects/WorkOrder/WO-2").status_code == 404
+
+    watermark_before_error = deleted.json()["watermarkAfter"]
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                f"""
+                UPDATE "{sync_context.source_schema}".work_order
+                SET status = '99', updated_at = '2026-01-04T00:00:00Z'
+                WHERE wo_id = 'WO-3'
+                """
+            )
+        )
+    partial = _sync(client, project_id, sync_context.mapping_id, "incremental")
+    assert partial.status_code == 200, partial.text
+    assert partial.json()["status"] == "partial"
+    assert partial.json()["stats"]["errors"] == 1
+    assert partial.json()["watermarkAfter"] is None
+    assert partial.json()["watermarkBefore"] == watermark_before_error
+
+    mapping = client.get(f"{base}/object-mappings/{sync_context.mapping_id}")
+    assert mapping.json()["lastWatermark"] == watermark_before_error
+
+    errors = client.get(f"{base}/sync-runs/{partial.json()['id']}/errors")
+    assert errors.status_code == 200, errors.text
+    assert errors.json()["items"][0]["code"] == "UNMAPPED_ENUM"
+    assert errors.json()["items"][0]["rowNumber"] == 1
+    assert client.get(f"{base}/objects/WorkOrder/WO-3").json()["data"]["status"] == "in_progress"
+
+
+def test_mapping_validation_reports_actionable_issues(sync_context: SyncContext) -> None:
+    client = sync_context.client
+    project_id = sync_context.project_id
+    base = f"/api/v1/projects/{project_id}"
+
+    bad_key = client.put(
+        f"{base}/object-mappings/{sync_context.mapping_id}",
+        json={**_mapping_body(sync_context.dataset_id), "keyColumn": "wo_no"},
+    )
+    assert bad_key.status_code == 422, bad_key.text
+    details = bad_key.json()["error"]["details"]
+    assert any(issue["code"] == "KEY_COLUMN_MISMATCH" for issue in details)
+
+    unprofiled = client.post(
+        f"{base}/datasets",
+        json={
+            "connectionId": sync_context.connection_id,
+            "name": "Machines",
+            "kind": "table",
+            "physicalRef": f"{sync_context.source_schema}.work_order",
+        },
+    )
+    assert unprofiled.status_code == 201, unprofiled.text
+    machine_mapping = client.post(
+        f"{base}/object-mappings",
+        json={
+            "objectType": "Machine",
+            "datasetId": unprofiled.json()["id"],
+            "mode": "full",
+            "keyColumn": "wo_id",
+            "properties": [
+                {"propertyName": "machineId", "columnName": "wo_id"},
+                {"propertyName": "name", "columnName": "wo_no"},
+            ],
+        },
+    )
+    assert machine_mapping.status_code == 422, machine_mapping.text
+    codes = {issue["code"] for issue in machine_mapping.json()["error"]["details"]}
+    assert "DATASET_NOT_PROFILED" in codes

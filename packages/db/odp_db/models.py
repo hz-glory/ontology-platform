@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -715,3 +716,296 @@ class AuditEvent(Base):
     )
 
     tenant: Mapped[Tenant] = relationship()
+
+
+class Connection(TimestampMixin, Base):
+    """A project-scoped source or target system connection.
+
+    ``config_json`` holds non-secret connection parameters (for the local demo
+    a PostgreSQL DSN is allowed). API reads redact credential-like keys.
+    """
+
+    __tablename__ = "connections"
+    __table_args__ = (
+        CheckConstraint(
+            "type IN ('postgresql', 'rest', 'csv')",
+            name="ck_connections_type",
+        ),
+        CheckConstraint(
+            "status IN ('untested', 'active', 'error', 'disabled')",
+            name="ck_connections_status",
+        ),
+        UniqueConstraint("project_id", "name", name="uq_connections_project_name"),
+        Index("ix_connections_tenant_project", "tenant_id", "project_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    type: Mapped[str] = mapped_column(String(32), nullable=False, default="postgresql")
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    secret_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="untested", server_default="untested"
+    )
+    last_tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+
+
+class Dataset(TimestampMixin, Base):
+    """A table, view, file, or API endpoint that can back object mappings."""
+
+    __tablename__ = "datasets"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('table', 'view', 'file', 'api')",
+            name="ck_datasets_kind",
+        ),
+        CheckConstraint(
+            "status IN ('active', 'error', 'disabled')",
+            name="ck_datasets_status",
+        ),
+        UniqueConstraint("project_id", "name", name="uq_datasets_project_name"),
+        Index("ix_datasets_project_connection", "project_id", "connection_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("connections.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False, default="table")
+    physical_ref: Mapped[str] = mapped_column(String(512), nullable=False)
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="active", server_default="active"
+    )
+    row_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    last_profiled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_error: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+
+
+class DatasetColumn(Base):
+    """One profiled column of a dataset."""
+
+    __tablename__ = "dataset_columns"
+    __table_args__ = (
+        UniqueConstraint("dataset_id", "name", name="uq_dataset_columns_dataset_name"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    dataset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("datasets.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    data_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    nullable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_primary_key: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    sample_values: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
+    classification: Mapped[str | None] = mapped_column(String(80), nullable=True)
+
+
+class ObjectMapping(TimestampMixin, Base):
+    """Binds one published object type to one dataset for synchronized content."""
+
+    __tablename__ = "object_mappings"
+    __table_args__ = (
+        CheckConstraint("mode IN ('full', 'incremental')", name="ck_object_mappings_mode"),
+        CheckConstraint(
+            "status IN ('active', 'invalid', 'disabled')",
+            name="ck_object_mappings_status",
+        ),
+        UniqueConstraint("project_id", "object_type", name="uq_object_mappings_project_type"),
+        Index("ix_object_mappings_project_dataset", "project_id", "dataset_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    dataset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("datasets.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    object_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="full", server_default="full"
+    )
+    key_column: Mapped[str] = mapped_column(String(160), nullable=False)
+    watermark_column: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    tombstone_column: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    batch_size: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1000, server_default="1000"
+    )
+    conflict_policy: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="source_wins", server_default="source_wins"
+    )
+    last_watermark: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="active", server_default="active"
+    )
+
+
+class PropertyMapping(Base):
+    """Maps one object property to a dataset column and optional transform."""
+
+    __tablename__ = "property_mappings"
+    __table_args__ = (
+        UniqueConstraint("mapping_id", "property_name", name="uq_property_mappings_property"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    mapping_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("object_mappings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    property_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    column_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    expression: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    transform_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    default_value: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+
+
+class LinkMapping(Base):
+    """Derives an outgoing object link from a foreign-key property."""
+
+    __tablename__ = "link_mappings"
+    __table_args__ = (
+        UniqueConstraint("mapping_id", "link_type", name="uq_link_mappings_link_type"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    mapping_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("object_mappings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    link_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    from_property: Mapped[str] = mapped_column(String(100), nullable=False)
+    to_property: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+
+class SyncRun(TimestampMixin, Base):
+    """One execution of an object mapping."""
+
+    __tablename__ = "sync_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('running', 'succeeded', 'partial', 'failed')",
+            name="ck_sync_runs_status",
+        ),
+        CheckConstraint("mode IN ('full', 'incremental')", name="ck_sync_runs_mode"),
+        Index("ix_sync_runs_mapping_started", "mapping_id", "started_at"),
+        Index("ix_sync_runs_project_status", "project_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    mapping_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("object_mappings.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="running", server_default="running"
+    )
+    watermark_before: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    watermark_after: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    stats_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    error: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SyncError(Base):
+    """A row-level error captured during a sync run."""
+
+    __tablename__ = "sync_errors"
+    __table_args__ = (Index("ix_sync_errors_run", "run_id", "row_number"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sync_runs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    row_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    primary_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    column_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    property_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    code: Mapped[str] = mapped_column(String(80), nullable=False)
+    message: Mapped[str] = mapped_column(String(1024), nullable=False)
+    raw_value: Mapped[str | None] = mapped_column(String(4096), nullable=True)
