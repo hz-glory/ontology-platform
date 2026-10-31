@@ -10,9 +10,10 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | E3：动作运行时核心（完成并验收）；下一阶段 E4 认证/成员            |
+| 当前里程碑   | E4：认证、租户、成员、组、Onboarding（进行中，T1 未开始）        |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
+| E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
 | 工作区     | 本文件提交后应保持 clean                                |
 
 
@@ -317,17 +318,18 @@ npm run build
 | E6 | REST OpenAPI、API Key、MCP runtime | 延后         |
 | E7 | FDE support、Helm、监控、备份、压测        | 延后         |
 
-当前推进 E3；每完成一个任务后暂停复盘，不自动跨里程碑。
+当前推进 E4；每完成一个任务后暂停复盘，不自动跨里程碑。
 
-### 3.2 暂缓的认证范围
+### 3.2 E4 认证范围（已展开）
 
-原 M1 计划保留，但不在当前轮次实现。详细功能见 PRD 5.1–5.3、7.3；到 E4 时再展开任务。
+E4 详细任务、决策与验收标准见第 8 节。范围对应 PRD 5.1–5.3、7.3：
 
 - `users` / `user_identities` / `sessions` / `auth_tokens` / `invitations`
 - `memberships` / `groups` / `group_members`
 - 注册、登录、refresh 旋转、邮箱验证、重置密码、邀请接受
-- Onboarding、成员/组设置、交易邮件
-- RBAC、租户隔离、最后 owner 保护
+- Onboarding、成员/组设置、交易邮件、会话管理
+- RBAC、租户隔离、最后 owner 保护、动作的组权限生效
+- 项目列表/创建/重命名/归档与 10 项目上限
 
 生产前置条件：
 
@@ -804,7 +806,7 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 
 ## 7. 下次继续的确切步骤
 
-一次只做一项；每项完成、验证、提交后再进入下一项。E3 已完成并验收，下一阶段是 **E4（认证、租户、成员、组、Onboarding）**；开始 E4 前先展开任务清单并确认认证边界。以下 E1/E2 记录保留作为历史。
+一次只做一项；每项完成、验证、提交后再进入下一项。E3 已完成并验收，**E4 任务清单与认证边界已在第 8 节展开**；下一步从 E4-T1 开始。以下 E1/E2 记录保留作为历史。
 
 - [x] **T1：Ontology kernel**
   - 新建 `packages/core/odp_core/ontology/`：
@@ -882,9 +884,104 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
   - 业务对象/关系详情、搜索高亮、缩放平移、移动端浏览。
   - 类型检查、lint、生产构建和 headless Chrome 验证。
 
-> E1 已完成并验收通过，可视化图谱补充已交付。当前暂停等待用户验收与复盘；未收到明确指令前不进入 E2。
+> E4 任务清单已展开；等待确认认证边界后从 E4-T1 开始，不自动跨任务。
 
-## 8. 环境恢复提示
+## 8. E4 认证、租户、成员、组、Onboarding（进行中）
+
+PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/projects 端点）、11.2。
+
+**E4 验收目标**：
+
+> 新用户注册 → 验证邮箱 → onboarding 创建租户/项目/首个对象类型 → 登录 Web → 邀请成员并分组 → 角色/组权限在 API 和动作执行中立即生效 → 移除成员后其会话失效；跨租户访问不泄露存在性；归档项目只读。
+
+### 8.1 任务拆分
+
+一次只做一项；每项实现、验证、提交后暂停。
+
+- [ ] **E4-T1：认证与租户数据模型 + 迁移 `0006_auth_tenancy`**
+  - 表：`users`（邮箱唯一、Argon2id 密码哈希、status、email_verified_at、profile）、`user_identities`（OIDC issuer/subject 绑定）、`sessions`（refresh token 哈希、user/tenant、过期/撤销、last_seen/ip/UA）、`auth_tokens`（验证/重置/邀请令牌哈希、类型、TTL、消费时间）、`invitations`（tenant、email、role、token、过期、接受状态）、`memberships`（tenant+user 唯一、role、status、joined_at）、`groups`、`group_members`、`login_attempts`（限流窗口）。
+  - `tenants` 增加 `timezone`、`locale`；`projects` 增加 `description`、`template_source`。
+  - 枚举补全 `MembershipStatus`、`SessionStatus`、`InvitationStatus`、`AuthTokenType.INVITATION`；审计事件类型补 `user.*`、`tenant.*`、`member.*`、`group.*`、`project.*`、`session.*`。
+  - 迁移需可升可降，`alembic check` 无漂移；模型关系与索引（邮箱大小写归一化唯一、tenant+slug、tenant+user、token hash 唯一）。
+- [ ] **E4-T2：密码注册/登录/刷新/登出/会话管理**
+  - 端点：`POST /auth/register`、`POST /auth/login`、`POST /auth/refresh`、`POST /auth/logout`、`GET /me`、`PATCH /me`、`GET /me/sessions`、`DELETE /me/sessions/{id}`。
+  - 注册创建 user + tenant（slug 唯一）+ 默认项目 + owner membership；密码 ≥12 位、Argon2id；重复邮箱 `EMAIL_ALREADY_EXISTS`。
+  - access JWT（15 分钟，含 `sub`、`sid`、`tid`、`typ=access`、iss/aud）；refresh 为不透明随机令牌，DB 只存 SHA-256，刷新即旋转并撤销旧令牌；登出撤销当前会话。
+  - 登录限流（DB 计数，按邮箱+IP 窗口）；失败统一文案；成功/失败/注册/登出写审计。
+  - 会话列表显示创建/最近活跃/过期/IP/UA；撤销会话立即拒绝后续 refresh。
+- [ ] **E4-T3：邮箱验证、密码重置、邀请令牌与事务邮件**
+  - 端点：`POST /auth/verify-email`、`POST /auth/resend-verification`、`POST /auth/forgot-password`、`POST /auth/reset-password`、`POST /auth/accept-invite`。
+  - 令牌只存哈希、单次消费、TTL 分别为 24h / 1h / 7 天；重发使旧令牌失效。
+  - 邮件适配器：`EMAIL_BACKEND=console|smtp`，SMTP 对接本地 MailHog；模板覆盖验证、重置、邀请；邮件失败不泄露账号是否存在。
+  - 未验证用户仅能访问 onboarding 与 auth 自助端点；验证后 `status=active`。
+  - 邀请接受要求登录邮箱与邀请邮箱一致，重复接受/过期返回明确错误；接受后创建 membership 并写审计。
+- [ ] **E4-T4：API 认证边界与租户隔离**
+  - `AUTH_MODE` 增加 `jwt`；`production` 仅允许 `jwt`，继续拒绝 `dev`；`none`/`dev` 仅开发测试。
+  - `Principal` 由访问令牌解析：`user_id`、`actor_type=user`、`tenant_id`、`display_name`；**角色与组按请求从 `memberships`/`group_members` 读取**，角色变更立即生效。
+  - 依赖统一：缺失/过期/类型错误 → 401 `AUTH_REQUIRED`/`TOKEN_EXPIRED`；无租户成员关系 → 404，不泄露资源存在性；被测服务继续使用同一 `require_role`。
+  - `/api/v1/dev/context` 仅 `AUTH_MODE=dev` 可用；真实模式下 Web 改用会话上下文。
+  - 审计事件记录真实 `user` actor（`actor_id`/subject），不回填旧事件。
+- [ ] **E4-T5：租户与成员 API**
+  - 端点：`GET /tenants`、`GET/PATCH /tenants/{id}`、`GET T/members`、`POST T/members/invite`、`PATCH T/members/{user_id}`、`DELETE T/members/{user_id}`。
+  - 租户更新限 owner/admin；成员列表含角色、状态、最后活跃时间；邀请写 `invitations` 并发送邮件。
+  - 不变量：至少一个 owner；owner 不能移除自己、不能把自己降级为唯一 owner 之外的状态；最后 owner 的移除/降级返回 409。
+  - 移除成员或禁用成员时撤销该租户下全部会话；角色变更写审计并立即影响授权。
+  - 非成员访问返回 404；跨租户路径参数不泄露存在性。
+- [ ] **E4-T6：组 API + 动作组权限生效**
+  - 端点：`GET/POST T/groups`、`PATCH/DELETE T/groups/{id}`、`GET/PUT T/groups/{id}/members`。
+  - 组名租户内唯一；成员必须是租户成员；删除组时清理成员关系并在动作审批快照中保留历史。
+  - `Principal.groups` 接入 E3 的 `permissions.execute.groups`、审批 `roles/groups` 检查；角色与组取并集，owner/admin 仍保留管理豁免（仅管理端点）。
+  - 预览返回实际生效的 `requiredRoles/requiredGroups`；执行/审批权限测试覆盖组命中与未命中。
+- [ ] **E4-T7：项目 API、上限与归档只读**
+  - 端点：`GET /projects`、`POST /projects`（可带 `template`）、`GET/PATCH P`、`DELETE P`（归档）。
+  - 每租户最多 `MAX_PROJECTS_PER_TENANT`（默认 10）；slug 租户内唯一；创建可安装内置模板为 draft。
+  - 归档项目：禁止发布、执行动作、对象写入、CSV 导入、draft 修改；读取仍可用；审计可查。
+  - 跨项目对象/动作引用继续由 pack 校验与查询作用域阻断；项目切换不改变租户边界。
+- [ ] **E4-T8：Onboarding API + Web 认证页与会话**
+  - Web 采用 BFF：登录/刷新令牌存 httpOnly、SameSite=Lax Cookie；Next route handler 代理 `/auth/*` 与 API 调用，浏览器不接触令牌。
+  - 页面：登录、注册、邮箱验证、忘记/重置密码、邀请接受、onboarding 4 步（租户信息 → 项目与模板 → 首个对象类型 → 完成页）。
+  - 中间件保护 `/w/**` 与 `/onboarding`；未验证用户只能进入 onboarding；已登录访问 auth 页跳转。
+  - 顶部租户/项目切换器；登出撤销会话并清 Cookie。
+- [ ] **E4-T9：成员/组/项目设置 Web UI**
+  - 成员页：列表、邀请、改角色、移除、最后 owner 提示；组页：CRUD、成员多选；项目页：列表、创建（模板）、重命名、归档。
+  - 当前用户菜单：资料、会话列表与撤销、登出。
+  - 所有写操作走服务端 action，错误按字段/操作展示；viewer/auditor 不显示管理入口。
+- [ ] **E4-T10：OIDC 登录（Google / Microsoft / Keycloak）**
+  - `GET /auth/oidc/authorize` + `GET /auth/oidc/callback`，授权码 + PKCE + state/nonce；issuer/discovery/client 配置由环境变量提供。
+  - 首次登录按 `(issuer, subject)` 创建 identity；已验证邮箱自动建 user 并进入 onboarding；邮箱冲突需显式绑定，禁止静默接管。
+  - 登出只撤销本地会话；错误回调返回稳定错误码；用本地 stub issuer 做集成测试。
+- [ ] **E4-T11：E4 验收与收口**
+  - 真实 PostgreSQL 验收：注册→验证→登录→刷新旋转→登出→邀请→角色变更→组权限→移除成员会话失效→非成员 404→项目上限/归档只读→onboarding 闭环。
+  - 迁移全新库往返、seed 幂等、Web 浏览器 E2E（Cookie 会话，无 dev context）、生产 `AUTH_MODE=dev` 拒绝校验。
+  - README/PROGRESS 更新；全量 `make check` 与 `make web-check`；Docker 仍为 CI 检查。
+
+### 8.2 E4 关键决策
+
+1. **JWT 只承载身份，不承载角色**
+   - access token 含 `sub`/`sid`/`tid`，角色和组每次请求从数据库读取；满足“角色变更立即生效”，避免旧令牌保留旧权限。
+   - refresh 令牌不透明、哈希存储、单次旋转；会话撤销按 `sessions.id` 生效。
+2. **Web 走 BFF + httpOnly Cookie**
+   - 浏览器只与 Next 同源交互，令牌不进 localStorage；API 仍以 `Authorization: Bearer` 为唯一入口，便于后续 MCP/CLI 复用。
+   - `AUTH_MODE=dev` 保留给本地/测试，真实模式必须登录；生产启动校验继续拒绝 `dev`。
+3. **租户隔离按 404 处理**
+   - 非成员或跨租户访问统一返回 404，避免泄露对象/项目是否存在；同租户但角色不足返回 403。
+4. **成员/组是动作权限的事实来源**
+   - E3 暂缓的组权限在 E4-T6 生效；owner/admin 的审批豁免只保留在管理语义内，高风险自批限制在 E5 继续收紧。
+5. **注册即建租户与默认项目**
+   - 注册创建 user、tenant、默认项目、owner membership；onboarding 第 1/2 步编辑租户与项目，第 3 步用 draft 创建首个对象类型，第 4 步给出导入/动作/MCP 入口。
+6. **邮件先落本地 MailHog**
+   - `EMAIL_BACKEND=console` 用于单测；Compose 增加 MailHog 供本地验证；生产 SMTP 配置沿用现有 Settings。
+7. **OIDC 用通用实现覆盖三家**
+   - Google/Microsoft/Keycloak 都走 discovery + 授权码 + PKCE；不做厂商私有 SDK，测试用本地 stub issuer。
+
+### 8.3 E4 验证要求
+
+- 每个任务至少包含：服务层单测（错误码/不变量）、API 测试（401/403/404/409/422）、真实 PostgreSQL 集成测试（迁移后）。
+- T4 起所有既有 E1–E3 测试必须改用显式 `AUTH_MODE=dev` 或 JWT principal，不能依赖隐式默认。
+- T11 前 `make check`（含 PostgreSQL）与 `make web-check` 全绿；Web E2E 不调用 dev context。
+- 生产守卫测试：`APP_ENV=production` + `AUTH_MODE=dev` 启动失败；`AUTH_MODE=jwt` 缺密钥/hash 配置失败。
+
+## 9. 环境恢复提示
 
 ### Python
 
@@ -943,7 +1040,7 @@ npm run typecheck
 npm run build
 ```
 
-## 9. 已知注意点
+## 10. 已知注意点
 
 - 本机 `brew` 在 Intel macOS 上安装 `postgresql@16 node@22` 很慢且最终被中止；不要依赖 brew 完成验证。
 - `schema/validate.py` 现在是 `odp_core.ontology` 的 CLI；必须用 `uv run python schema/validate.py`（或安装 `odp-core` 后运行）。
@@ -963,7 +1060,7 @@ npm run build
 - 零售 pack 的 `AssignSupplier` 有两个 `objectRef` 参数。T5 决策：保留模板和现有 schema，模板安装返回 `ACTION_TARGET_AMBIGUOUS` warning，索引中的 `target_object_type` 暂为 null；显式 target 或多目标动作语义留待后续处理。
 - `audit_events` 的 append-only trigger 会阻止租户硬删除时的级联删除；MVP 暂不支持租户硬删除，启用前需要先定义审计保留/法务保留策略。
 
-## 10. 当前待办勾选
+## 11. 当前待办勾选
 
 ### E0 已完成
 
@@ -1008,9 +1105,21 @@ npm run build
 - [x] E3-T4 执行日志 + Web 动作入口
 - [x] E3-T5 E3 验收与收口（`tests/test_e3_acceptance_pg.py`、迁移往返/seed、Web E2E）
 
+### E4 认证、租户、成员、组、Onboarding（进行中）
+
+- [ ] E4-T1 认证与租户数据模型 + 迁移 `0006_auth_tenancy`
+- [ ] E4-T2 密码注册/登录/刷新/登出/会话管理
+- [ ] E4-T3 邮箱验证、密码重置、邀请令牌与事务邮件
+- [ ] E4-T4 API 认证边界与租户隔离
+- [ ] E4-T5 租户与成员 API
+- [ ] E4-T6 组 API + 动作组权限生效
+- [ ] E4-T7 项目 API、上限与归档只读
+- [ ] E4-T8 Onboarding API + Web 认证页与会话
+- [ ] E4-T9 成员/组/项目设置 Web UI
+- [ ] E4-T10 OIDC 登录（Google / Microsoft / Keycloak）
+- [ ] E4-T11 E4 验收与收口
 ### 延后（不是取消）
 
-- [ ] E4 认证、租户、成员、组、Onboarding
 - [ ] E5 审批箱 UI / 高风险自批限制
 - [ ] E6 REST OpenAPI / API Key / MCP runtime
 - [ ] E7 FDE / Helm / 监控 / 备份
