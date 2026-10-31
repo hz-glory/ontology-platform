@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-10-29
+> 最后更新：2026-10-31
 
 ## 1. 当前状态
 
@@ -10,7 +10,7 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | E3：动作运行时核心（进行中，T3 已完成）；认证/成员仍延后              |
+| 当前里程碑   | E3：动作运行时核心（完成并验收）；下一阶段 E4 认证/成员            |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | 工作区     | 本文件提交后应保持 clean                                |
@@ -311,8 +311,8 @@ npm run build
 | E0 | M0 骨架、CI、Compose、迁移、健康检查         | 完成         |
 | E1 | 本体建模核心：pack、草稿、校验、diff、发布、版本、设计器 | 完成并验收      |
 | E2 | 对象数据核心：对象/关系实例、手工录入、CSV、对象浏览器    | 完成并验收      |
-| E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等  | **当前**      |
-| E4 | 认证、租户、成员、组、Onboarding（原 M1）      | 延后         |
+| E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等  | 完成并验收      |
+| E4 | 认证、租户、成员、组、Onboarding（原 M1）      | **当前**      |
 | E5 | 审批箱、高风险自批限制                      | 延后         |
 | E6 | REST OpenAPI、API Key、MCP runtime | 延后         |
 | E7 | FDE support、Helm、监控、备份、压测        | 延后         |
@@ -605,7 +605,7 @@ PRD 对应：4.5–4.7、5.7–5.8、7.3。目标：
 - 演示库清理：E2E 与失败重试产生的 `E2E-*` 对象全部归档，仅保留 `SMOKE-O-1/2/3` 可见数据。
 - E2 验收项（并发编辑、幂等重试、跨租户、归档隐藏、CSV 部分成功、关系计数、Web E2E、迁移、seed、README/PROGRESS）全部通过。
 
-## 6. E3 动作运行时核心（进行中）
+## 6. E3 动作运行时核心（已完成并验收）
 
 PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 
@@ -634,7 +634,7 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 - [x] **E3-T4：执行日志与 Web 动作入口**
   - `GET /projects/{id}/action-executions`（筛选/分页）+ `GET .../{id}`。
   - Web 动作目录按对象分组、对象详情动作表单、test/preview、执行结果与 execution 日志/详情。
-- [ ] **E3-T5：E3 验收与收口**
+- [x] **E3-T5：E3 验收与收口**
   - 幂等、参数错误、CEL 失败、权限、事务回滚、sideEffect outbox、审批一次执行、执行日志。
   - 迁移往返、seed、真实 PostgreSQL、Web E2E、README/PROGRESS。
 
@@ -773,9 +773,38 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 - Web 生产构建启动后 smoke：动作目录、执行日志（含筛选）、执行详情、对象详情（含动作入口）均返回 200，并渲染对应数据。
 - 本机 Node 环境重启后 PATH 缺失；使用现有应用内置 Node 24 运行时完成 lint/typecheck/build，不修改仓库配置。
 
+### 6.10 E3-T5 关键决策
+
+1. **验收以真实 API + PostgreSQL 为主**
+   - 新增 `tests/test_e3_acceptance_pg.py`，使用临时 tenant/project、安装并发布零售 pack，再追加验收专用动作；不 mock `ActionService`。
+   - 覆盖执行前预览、成功执行、幂等重放/冲突、outbox 每副作用一条、失败回滚、参数/权限/CEL 错误、审批一次执行、拒绝分支与执行日志。
+2. **失败执行也要可审计**
+   - JSON Schema 参数错误在创建 execution 前返回，不落库；提交条件失败、参数 CEL 校验失败和规则失败会保留 `failed` execution 与 `action.failed` 审计。
+   - 验收同时断言失败后对象 revision、派生对象和 outbox 不变，验证“业务写入回滚、execution 保留”。
+3. **审批验收使用不同主体**
+   - 高风险动作由 owner 发起，由同租户 admin 审批；owner 自批返回 `SELF_APPROVAL_FORBIDDEN`，通过后只执行一次，重放不重复写业务数据或 outbox。
+   - 拒绝必须带 comment，拒绝后目标对象保持不变。
+4. **Web E2E 走真实表单交互**
+   - 使用临时 tenant/project + headless Chrome CDP：对象详情打开动作表单、选择枚举、预览、确认执行、查看结果、筛选执行日志、进入详情和动作目录。
+   - 临时 tenant 与浏览器 profile 在验证后删除，不污染 demo 库。
+5. **收口边界**
+   - Docker 仍只做静态检查；本机没有 Docker CLI/daemon，镜像构建继续由 CI 覆盖。
+   - 认证/注册/会话仍是 E4 的发布门槛，E3 验收不代表可公开部署。
+
+### 6.11 E3-T5 验证记录（2026-10-31）
+
+- 新增 `tests/test_e3_acceptance_pg.py` **3 项**：
+  - 预览无写入 → 成功执行 → 两条 outbox → 对象/派生对象正确 → 同 key 重放不重复写 → 同 key 不同请求 409 → 日志筛选/详情/非法 status。
+  - 缺失必填参数 422 且不落 execution → 目标不存在 404 → operator 权限 403 → 提交条件失败保留 failed execution 且对象不变 → 规则失败回滚对象/派生对象/outbox，并写 `action.failed`。
+  - 高风险审批：自批 403 → admin inbox 可见 → approve 后只执行一次 → 重放幂等 → 重复 approve 409 → 拒绝需 comment 且不写业务数据。
+- 全量 `make check`（`ODP_TEST_DATABASE_URL` 指向 PostgreSQL）通过 **184 passed**；ruff、mypy、schema validation 通过；`alembic check` 无漂移，迁移 head 保持 `0005_action_executions`。
+- 全新临时库 `odp_e3_accept`：`upgrade head → check → downgrade 0004 → upgrade head → check` 往返成功；`scripts/seed.py` 连续执行两次，第二次输出 `already published`；临时库已删除。
+- Web E2E（headless Chrome + CDP，生产构建）：临时 tenant 下打开 `Shipment/E2E-SH-2` → 展开 `UpdateShipmentStatus` → 选择 `in_transit` → 预览通过 → 执行成功 → 执行日志出现记录并按 `status=succeeded` 筛选 → 详情显示结果/审计/目标 → 动作目录按对象分组；无控制台或页面异常，临时 tenant 已清理。
+- Docker 镜像构建仍未在本机执行；Compose/Dockerfile 保持静态验证，CI 继续负责真实构建。
+
 ## 7. 下次继续的确切步骤
 
-一次只做一项；每项完成、验证、提交后再进入下一项。下一项是 **E3-T5（E3 验收与收口）**；以下 E1/E2 记录保留作为历史。
+一次只做一项；每项完成、验证、提交后再进入下一项。E3 已完成并验收，下一阶段是 **E4（认证、租户、成员、组、Onboarding）**；开始 E4 前先展开任务清单并确认认证边界。以下 E1/E2 记录保留作为历史。
 
 - [x] **T1：Ontology kernel**
   - 新建 `packages/core/odp_core/ontology/`：
@@ -971,17 +1000,17 @@ npm run build
 - [x] E2-T4 Web 对象浏览器与手工表单
 - [x] E2-T5 E2 验收与收口（`tests/test_e2_acceptance_pg.py`、Web E2E、全新库迁移/seed）
 
-### E3 动作运行时核心（进行中）
+### E3 动作运行时核心（已完成并验收）
 
 - [x] E3-T1 执行持久化 + 动作契约/预览（迁移 `0005_action_executions`）
 - [x] E3-T2 动作执行核心：执行 API、CEL、规则、审计、幂等
 - [x] E3-T3 副作用 outbox + 审批运行时
 - [x] E3-T4 执行日志 + Web 动作入口
-- [ ] E3-T5 E3 验收与收口
+- [x] E3-T5 E3 验收与收口（`tests/test_e3_acceptance_pg.py`、迁移往返/seed、Web E2E）
 
 ### 延后（不是取消）
 
-- [ ] E4 认证、租户、成员、Onboarding
+- [ ] E4 认证、租户、成员、组、Onboarding
 - [ ] E5 审批箱 UI / 高风险自批限制
 - [ ] E6 REST OpenAPI / API Key / MCP runtime
 - [ ] E7 FDE / Helm / 监控 / 备份
