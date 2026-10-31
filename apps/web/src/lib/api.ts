@@ -165,6 +165,16 @@ export type ActionParameter = {
   description?: string;
   dataType?: DataType;
   required?: boolean;
+  multiple?: boolean;
+  schema?: Record<string, unknown>;
+  validation?: Record<string, unknown> | null;
+};
+
+export type ActionApprovalRequirement = {
+  requiredRoles?: string[];
+  requiredGroups?: string[];
+  quorum?: number;
+  timeout?: string | null;
 };
 
 export type SubmissionCriterion = {
@@ -200,6 +210,7 @@ export type ActionGovernance = {
   autonomy?: {
     maxLevel?: string;
     requiresHumanApproval?: boolean;
+    approval?: ActionApprovalRequirement;
   };
 };
 
@@ -220,6 +231,86 @@ export type ActionTypeIndex = {
   apiName: string;
   targetObjectType: string | null;
   config: ActionTypeConfig;
+};
+
+export type ActionTarget = {
+  id: string;
+  objectType: string;
+  primaryKey: string;
+  title: string;
+  revision: number;
+};
+
+export type ActionContract = {
+  actionType: string;
+  displayName: string;
+  description: string | null;
+  version: number;
+  targetParameter: string | null;
+  targetObjectType: string | null;
+  parameterSchema: Record<string, unknown>;
+  parameters: ActionParameter[];
+  rules: Record<string, unknown>[];
+  submissionCriteria: Record<string, unknown>[];
+  sideEffects: Record<string, unknown>[];
+  permissions: ActionPermissions;
+  requiresApproval: boolean;
+  approval: ActionApprovalRequirement | null;
+  riskTier: string | null;
+};
+
+export type ActionPreview = ActionContract & {
+  valid: true;
+  target: ActionTarget | null;
+  input: Record<string, unknown>;
+  warnings?: unknown[];
+};
+
+export type ActionApproval = {
+  id: string;
+  status: string;
+  requiredRoles: string[];
+  requiredGroups: string[];
+  quorum: number;
+  approvalCount: number;
+  timeout: string | null;
+  requestedBy: string;
+  decidedAt: string | null;
+};
+
+export type ActionExecution = {
+  id: string;
+  actionType: string;
+  actionVersion: number;
+  status: string;
+  target: ActionTarget | null;
+  parameters: Record<string, unknown>;
+  result: Record<string, unknown> | null;
+  error: Record<string, unknown> | null;
+  auditEventIds: string[];
+  approval: ActionApproval | null;
+  requestedBy: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ActionExecutionListResponse = {
+  items: ActionExecution[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type ActionExecutionOptions = {
+  status?: string;
+  actionType?: string;
+  actor?: string;
+  targetObjectType?: string;
+  targetPrimaryKey?: string;
+  createdFrom?: string;
+  createdTo?: string;
+  limit?: number;
+  offset?: number;
 };
 
 export type ObjectEntry = {
@@ -427,6 +518,99 @@ export async function fetchLinkTypes(projectId: string): Promise<LinkTypeListRes
 export async function fetchActionTypes(projectId: string): Promise<ActionTypeListResponse> {
   return requestJson<ActionTypeListResponse>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/action-types`,
+  );
+}
+
+export async function fetchActionContract(
+  projectId: string,
+  actionType: string,
+): Promise<ActionContract> {
+  return requestJson<ActionContract>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/actions/${encodeURIComponent(
+      actionType,
+    )}/contract`,
+  );
+}
+
+export async function previewAction(
+  projectId: string,
+  actionType: string,
+  parameters: Record<string, unknown>,
+): Promise<ActionPreview> {
+  return requestJson<ActionPreview>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/actions/${encodeURIComponent(
+      actionType,
+    )}/test`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ parameters }),
+    },
+  );
+}
+
+export async function executeAction(
+  projectId: string,
+  actionType: string,
+  parameters: Record<string, unknown>,
+  idempotencyKey: string,
+): Promise<ActionExecution> {
+  return requestJson<ActionExecution>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/actions/${encodeURIComponent(
+      actionType,
+    )}/execute`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+      body: JSON.stringify({ parameters }),
+    },
+  );
+}
+
+export async function fetchActionExecutions(
+  projectId: string,
+  options: ActionExecutionOptions = {},
+): Promise<ActionExecutionListResponse> {
+  const params = new URLSearchParams();
+  if (options.status) {
+    params.set("status", options.status);
+  }
+  if (options.actionType) {
+    params.set("action_type", options.actionType);
+  }
+  if (options.actor) {
+    params.set("actor", options.actor);
+  }
+  if (options.targetObjectType) {
+    params.set("target_object_type", options.targetObjectType);
+  }
+  if (options.targetPrimaryKey) {
+    params.set("target_primary_key", options.targetPrimaryKey);
+  }
+  if (options.createdFrom) {
+    params.set("created_from", options.createdFrom);
+  }
+  if (options.createdTo) {
+    params.set("created_to", options.createdTo);
+  }
+  params.set("limit", String(options.limit ?? 50));
+  params.set("offset", String(options.offset ?? 0));
+  return requestJson<ActionExecutionListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/action-executions?${params.toString()}`,
+  );
+}
+
+export async function fetchActionExecution(
+  projectId: string,
+  executionId: string,
+): Promise<ActionExecution> {
+  return requestJson<ActionExecution>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/action-executions/${encodeURIComponent(
+      executionId,
+    )}`,
   );
 }
 

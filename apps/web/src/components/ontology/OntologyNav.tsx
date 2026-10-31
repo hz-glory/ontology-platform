@@ -10,6 +10,7 @@ const tabs = [
   { label: "对象类型", segment: "objects" },
   { label: "关系", segment: "links" },
   { label: "动作", segment: "actions" },
+  { label: "执行日志", segment: "actions/executions" },
   { label: "设计", segment: "designer" },
   { label: "编辑", segment: "editor" },
   { label: "版本", segment: "versions" },
@@ -17,15 +18,22 @@ const tabs = [
 
 export function OntologyNav({ basePath }: { basePath: string }) {
   const pathname = usePathname();
+  const matches = tabs.filter((tab) => {
+    const href = tab.segment ? `${basePath}/${tab.segment}` : basePath;
+    if (tab.segment === "") {
+      return pathname === basePath || pathname === `${basePath}/`;
+    }
+    return pathname === href || pathname.startsWith(`${href}/`);
+  });
+  const activeHref = matches
+    .map((tab) => (tab.segment ? `${basePath}/${tab.segment}` : basePath))
+    .sort((left, right) => right.length - left.length)[0];
 
   return (
     <nav aria-label="本体导航" className="mt-6 flex gap-1 overflow-x-auto">
       {tabs.map((tab) => {
         const href = tab.segment ? `${basePath}/${tab.segment}` : basePath;
-        const active =
-          pathname === href ||
-          (tab.segment !== "" && pathname.startsWith(`${href}/`)) ||
-          (tab.segment === "" && pathname === `${basePath}/`);
+        const active = href === activeHref;
         return (
           <Link
             key={tab.segment || "overview"}

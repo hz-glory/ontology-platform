@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { ActionLauncher } from "@/components/ontology/actions/ActionLauncher";
 import { ArchiveObjectButton } from "@/components/ontology/data/ArchiveObjectButton";
 import { Badge, PageHeader, Panel } from "@/components/ontology/ui";
 import {
@@ -9,7 +10,7 @@ import {
   fetchObjectLinks,
   isApiError,
 } from "@/lib/api";
-import type { ActionTypeIndex, LinkTypeIndex, ObjectLinkListResponse } from "@/lib/api";
+import type { LinkTypeIndex, ObjectLinkListResponse } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import {
   getDevContext,
@@ -234,12 +235,26 @@ export default async function ObjectDetailPage({ params }: ObjectDetailPageProps
             ) : (
               <div className="mt-4 space-y-2">
                 {availableActions.map((action) => (
-                  <ActionRow key={action.apiName} action={action} />
+                  <ActionLauncher
+                    key={action.apiName}
+                    tenant={context.tenant.slug}
+                    project={context.project.slug}
+                    basePath={basePath}
+                    action={action}
+                    target={{
+                      id: object.id,
+                      objectType: object.objectType,
+                      primaryKey: object.primaryKey,
+                      title: object.title,
+                      revision: object.revision,
+                    }}
+                    sharedTypes={sharedTypes}
+                  />
                 ))}
               </div>
             )}
             <p className="mt-4 rounded-xl border border-dashed border-ink/10 px-3 py-2 text-xs leading-5 text-ink/40">
-              动作执行运行时在 E3 接入。当前只展示动作契约，不提供 Web 执行入口。
+              执行前先预览参数与提交条件；需审批的动作会进入审批箱，审批通过后只执行一次。
             </p>
           </Panel>
 
@@ -393,22 +408,3 @@ function RelationshipSection({
   );
 }
 
-function ActionRow({ action }: { action: ActionTypeIndex }) {
-  return (
-    <div className="rounded-xl border border-ink/10 bg-paper/50 p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm font-semibold">
-          {action.config.displayName ?? action.apiName}
-        </p>
-        <span className="font-mono text-[10px] text-ink/35">{action.apiName}</span>
-        <Badge tone="neutral">E3 可用</Badge>
-      </div>
-      <p className="mt-1 line-clamp-2 text-xs leading-5 text-ink/50">
-        {action.config.description ?? "暂无描述"}
-      </p>
-      <p className="mt-2 text-[11px] text-ink/35">
-        {action.config.parameters?.length ?? 0} 个参数
-      </p>
-    </div>
-  );
-}

@@ -39,7 +39,15 @@ export function StatusBadge({ status }: { status?: string }) {
           ? "neutral"
           : status === "active"
             ? "success"
-            : "neutral";
+            : status === "succeeded" || status === "approved"
+              ? "success"
+              : status === "pending_approval" || status === "pending"
+                ? "warning"
+                : status === "running"
+                  ? "accent"
+                  : status === "failed" || status === "rejected"
+                    ? "danger"
+                    : "neutral";
   return <Badge tone={tone}>{formatStatus(status)}</Badge>;
 }
 

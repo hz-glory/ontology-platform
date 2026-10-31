@@ -10,7 +10,7 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**E1 and E2 complete and accepted; E3-T3 delivered** —
+**E1 and E2 complete and accepted; E3-T4 delivered** —
 repository, local runtime, migrations, health checks, and CI are in place. The
 ontology core includes validation, diff, versioned drafts, publish/rollback,
 template install, seed data, the REST API, Web pages for objects, links, actions,
@@ -42,7 +42,11 @@ atomic business writes, failure rollback with a persisted `failed` execution,
 and idempotent replay of the original outcome. E3-T3 adds the approval runtime
 (`inbox`, `approve`, `reject`, `cancel`; quorum; row locking; high-risk
 self-approval blocking; exactly-once execution) and transactional outbox writes
-for every declared side effect with templated idempotency keys.
+for every declared side effect with templated idempotency keys. E3-T4 adds the
+execution log REST API with filters and pagination, execution detail reads, a
+Web action catalog grouped by target object, generated action forms on object
+detail pages with preview-before-execute and idempotent submission, and
+execution log/detail pages including approval, result, error, and audit IDs.
 Object forms cover basics, properties, primary/title keys, new object types,
 and interface assignment; link forms cover
 from/to, cardinality, foreign keys, many-to-many joins, and reference checks;
@@ -58,11 +62,11 @@ Current implementation status and the next-session handoff are tracked in
 | Area | Current state |
 |---|---|
 | Python runtime | FastAPI API, worker loop, MCP service shell |
-| Web | Next.js 15 App Router shell, service status page, ontology browser, object data browser and generated manual forms, visual ontology map, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer |
+| Web | Next.js 15 App Router shell, service status page, ontology browser, object data browser and generated manual forms, action catalog and generated action forms with preview/execute, execution log/detail pages, visual ontology map, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer |
 | Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` + `0003_object_instances` + `0004_csv_imports` |
 | Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, ontology browser, visual ontology map, YAML draft editing loop, Web version rollback, full T9 form designer, instance-aware destructive publish guards |
 | Objects | Persisted object/link instances, manual create/update/archive, CSV preview/async import, insert/upsert, row-level error reports, cancellation, retention purge, foreign-key relationship materialization, field validation, title recomputation, soft archive, revisions, idempotency, audit, outbox; filters/sorts, object audit timeline, Web data browser and generated forms; archived instances still protect published schema |
-| API | `/api/v1` ontology draft/version/template/index endpoints, object list/detail/create/update/archive/link/audit endpoints with filters and sorts, CSV preview/list/detail/cancel/error-download endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
+| API | `/api/v1` ontology draft/version/template/index endpoints, object list/detail/create/update/archive/link/audit endpoints with filters and sorts, CSV preview/list/detail/cancel/error-download endpoints, action contract/test/execute endpoints, action execution log/detail and approval inbox/decision endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
 | Local stack | Docker Compose + `make dev` |
 | Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
 | CI | Ruff, mypy, pytest, migrations, schema validation, web build, Docker build |
@@ -190,7 +194,7 @@ Implemented:
 Deliberately not implemented yet:
 
 - Registration, login, sessions, invitations.
-- Outbox worker delivery/query APIs and execution log/query REST endpoints (E3-T4 onward; delivery is P1).
+- Outbox worker delivery/query APIs (P1; writes are already transactional).
 - S3/MinIO-backed import storage adapter; the service uses a local filesystem adapter behind the same interface.
 - Real MCP protocol handling. `POST /mcp` returns `501 MCP_NOT_IMPLEMENTED`.
 
@@ -211,7 +215,10 @@ contracts, preview, target resolution, permissions, and approval snapshots are
 implemented and verified. E3-T2 adds the execution core: `POST .../execute`,
 CEL validation, declarative rules, audit, atomic writes, failure rollback, and
 idempotent outcomes. E3-T3 adds the approval runtime and transactional side-effect
-outbox writes. The next task is E3-T4 execution log REST and the Web action entry.
+outbox writes. E3-T4 adds execution log REST (filters, pagination, detail) and
+the Web action catalog, object action forms, preview/execute result handling,
+and execution log/detail pages. The next task is E3-T5 E3 acceptance and
+close-out.
 Docker image builds remain a CI/environment check because this machine
 has no Docker CLI/daemon. Authentication is deferred and must be completed before any real
 customer deployment. See `docs/PROGRESS.md` for the current order.

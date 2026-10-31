@@ -13,6 +13,14 @@ const STATUS_LABELS: Record<string, string> = {
   archived: "已归档",
   active: "启用",
   inactive: "停用",
+  pending: "待执行",
+  pending_approval: "待审批",
+  running: "执行中",
+  succeeded: "成功",
+  failed: "失败",
+  approved: "已批准",
+  rejected: "已拒绝",
+  cancelled: "已取消",
 };
 
 export function formatDateTime(value?: string | null): string {

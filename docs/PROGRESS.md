@@ -631,9 +631,9 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
   - `sideEffects` 每条生成且仅生成一条 outbox 事件，模板化 idempotency key。
   - `pending_approval` 分支：approve / reject / cancel、quorum、自批限制、行锁与状态机，审批通过后只执行一次。
   - 审批 UI 留给 E5；E3 只提供运行时与 API。
-- [ ] **E3-T4：执行日志与 Web 动作入口**
-  - `GET /projects/{id}/actions/executions`（筛选/分页）+ `GET .../executions/{id}`。
-  - Web 动作目录、对象详情动作表单、test/preview、执行结果与 execution 日志/详情。
+- [x] **E3-T4：执行日志与 Web 动作入口**
+  - `GET /projects/{id}/action-executions`（筛选/分页）+ `GET .../{id}`。
+  - Web 动作目录按对象分组、对象详情动作表单、test/preview、执行结果与 execution 日志/详情。
 - [ ] **E3-T5：E3 验收与收口**
   - 幂等、参数错误、CEL 失败、权限、事务回滚、sideEffect outbox、审批一次执行、执行日志。
   - 迁移往返、seed、真实 PostgreSQL、Web E2E、README/PROGRESS。
@@ -743,9 +743,39 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
   - reject 缺 comment 返回 422；带 comment 后 `rejected` 且对象保持 revision 1；cancel 后 `cancelled` 且对象保持 revision 1。
   - 审计包含 `action.requested`、`action.approved`、`action.rejected`、`action.cancelled`、`action.succeeded` 各预期数量。
 
+### 6.8 E3-T4 关键决策
+
+1. **执行日志读取边界**
+   - `list_executions` / `get_execution` 要求 member+（viewer 也可读，符合 PRD 执行日志 viewer+），并始终按 project 与 tenant 过滤。
+   - 列表按 `created_at DESC, id DESC` 稳定排序；支持 `status`、`action_type`、`actor`、`target_object_type`、`target_primary_key`、`created_from`、`created_to`、`limit`、`offset`。
+   - 非法 `status` 复用 `ACTION_VALIDATION_FAILED`（`INVALID_STATUS`，422），不静默返回空页。
+2. **路由顺序**
+   - `/action-executions/inbox` 必须声明在 `/action-executions/{execution_id}` 之前，避免 `inbox` 被当作 UUID 路径参数。
+3. **Web 动作入口**
+   - 服务端 action 只调用既有 contract/test/execute API，不复制运行逻辑；预览成功后才允许提交执行。
+   - 表单由动作参数与共享属性类型生成；目标 `objectRef` 从对象详情页注入并只读展示，避免用户改错目标。
+   - 表单值一旦变化就清除预览并重置 `Idempotency-Key`，保证“确认执行”对应最后一次预览的输入。
+4. **Web 执行日志**
+   - 动作目录按 `targetObjectType` 分组；未绑定唯一目标对象的动作单独分组且不提供对象详情入口。
+   - 执行日志页筛选参数与 REST 名称一致；日期边界补 `T00:00:00Z` / `T23:59:59Z`，保证按天筛选的直觉行为。
+   - 详情页展示参数、结果、错误、目标、审批、审计 ID；审批操作仍留给 E5。
+5. **状态展示**
+   - `StatusBadge` / `formatStatus` 增加执行与审批状态：pending、pending_approval、running、succeeded、failed、approved、rejected、cancelled。
+   - 导航使用最长前缀匹配，避免“动作”与“执行日志”同时高亮。
+
+### 6.9 E3-T4 验证记录（2026-10-31）
+
+- `tests/test_action_service_pg.py` 扩至 **17 项**：执行日志默认分页与稳定排序、status/action_type/actor/target/时间范围筛选、分页、详情、viewer 可读、缺失 execution 404、非法 status 422。
+- `tests/test_api_actions.py` 扩至 **19 项**：列表路由转发全部筛选与分页参数、详情路由、缺失执行映射 404、新路由进入 OpenAPI。
+- 全量 `make check`（`ODP_TEST_DATABASE_URL` 指向 PostgreSQL）通过 **181 passed**；ruff、mypy、schema validation 通过；`alembic check` 无漂移，迁移 head 保持 `0005_action_executions`。
+- Web `npm run lint`、`npm run typecheck`、`npm run build` 全部通过；新增动态路由 `/actions/executions` 与 `/actions/executions/[executionId]`。
+- 线上 API 重启后 smoke：执行日志默认/`status=succeeded` 筛选正常，非法 status 返回 422 `INVALID_STATUS`，详情返回规则/副作用结果，缺失 ID 返回 404 `ACTION_NOT_FOUND`；`SmokeApprove` 预览返回目标与审批要求。
+- Web 生产构建启动后 smoke：动作目录、执行日志（含筛选）、执行详情、对象详情（含动作入口）均返回 200，并渲染对应数据。
+- 本机 Node 环境重启后 PATH 缺失；使用现有应用内置 Node 24 运行时完成 lint/typecheck/build，不修改仓库配置。
+
 ## 7. 下次继续的确切步骤
 
-一次只做一项；每项完成、验证、提交后再进入下一项。下一项是 **E3-T4（执行日志与 Web 动作入口）**；以下 E1/E2 记录保留作为历史。
+一次只做一项；每项完成、验证、提交后再进入下一项。下一项是 **E3-T5（E3 验收与收口）**；以下 E1/E2 记录保留作为历史。
 
 - [x] **T1：Ontology kernel**
   - 新建 `packages/core/odp_core/ontology/`：
@@ -946,7 +976,7 @@ npm run build
 - [x] E3-T1 执行持久化 + 动作契约/预览（迁移 `0005_action_executions`）
 - [x] E3-T2 动作执行核心：执行 API、CEL、规则、审计、幂等
 - [x] E3-T3 副作用 outbox + 审批运行时
-- [ ] E3-T4 执行日志 + Web 动作入口
+- [x] E3-T4 执行日志 + Web 动作入口
 - [ ] E3-T5 E3 验收与收口
 
 ### 延后（不是取消）

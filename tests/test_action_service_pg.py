@@ -5,6 +5,7 @@ import os
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -19,6 +20,7 @@ from odp_db.action_service import (
     ActionCancellationForbidden,
     ActionCriterionFailed,
     ActionExecutionConflict,
+    ActionExecutionNotFound,
     ActionPermissionDenied,
     ActionService,
     ActionTargetAmbiguous,
@@ -1638,3 +1640,143 @@ def test_execute_replay_resumes_approved_execution_once(
         )
         assert refund is not None
         assert refund.revision == 2
+
+
+def test_execution_log_lists_filters_and_details(
+    project_context: ProjectContext,
+) -> None:
+    with _session() as session:
+        success = ActionService(session).execute(
+            project_context.project_id,
+            "UpdateShipmentStatus",
+            _shipment_parameters(),
+            project_context.principal,
+            idempotency_key="execution-log-success",
+        )
+    assert success.status == "succeeded"
+
+    with pytest.raises(ActionCriterionFailed), _session() as session:
+        ActionService(session).execute(
+            project_context.project_id,
+            "UpdateShipmentStatus",
+            _shipment_parameters(status="planned"),
+            project_context.principal,
+            idempotency_key="execution-log-failure",
+        )
+
+    with _session() as session:
+        service = ActionService(session)
+        page = service.list_executions(project_context.project_id, project_context.principal)
+        assert page.total == 2
+        assert page.limit == 50
+        assert page.offset == 0
+        assert page.items[0].status == "failed"
+        assert page.items[1].id == success.id
+
+        by_status = service.list_executions(
+            project_context.project_id,
+            project_context.principal,
+            status="succeeded",
+        )
+        assert by_status.total == 1
+        assert by_status.items[0].id == success.id
+
+        by_type = service.list_executions(
+            project_context.project_id,
+            project_context.principal,
+            action_type="UpdateShipmentStatus",
+        )
+        assert by_type.total == 2
+        no_type = service.list_executions(
+            project_context.project_id,
+            project_context.principal,
+            action_type="ApproveRefund",
+        )
+        assert no_type.total == 0
+
+        by_actor = service.list_executions(
+            project_context.project_id,
+            project_context.principal,
+            actor=project_context.principal.subject,
+        )
+        assert by_actor.total == 2
+        other_actor = service.list_executions(
+            project_context.project_id,
+            project_context.principal,
+            actor="someone-else",
+        )
+        assert other_actor.total == 0
+
+        by_target = service.list_executions(
+            project_context.project_id,
+            project_context.principal,
+            target_object_type="Shipment",
+            target_primary_key="SH-1",
+        )
+        assert by_target.total == 2
+
+        now = datetime.now(UTC)
+        future = service.list_executions(
+            project_context.project_id,
+            project_context.principal,
+            created_from=now + timedelta(minutes=1),
+        )
+        assert future.total == 0
+        bounded = service.list_executions(
+            project_context.project_id,
+            project_context.principal,
+            created_to=now + timedelta(minutes=1),
+        )
+        assert bounded.total == 2
+
+        first = service.list_executions(
+            project_context.project_id,
+            project_context.principal,
+            limit=1,
+            offset=0,
+        )
+        second = service.list_executions(
+            project_context.project_id,
+            project_context.principal,
+            limit=1,
+            offset=1,
+        )
+        assert len(first.items) == 1
+        assert len(second.items) == 1
+        assert first.items[0].id != second.items[0].id
+
+        detail = service.get_execution(
+            project_context.project_id,
+            success.id,
+            project_context.principal,
+        )
+        assert detail.id == success.id
+        assert detail.target is not None
+        assert detail.target.primary_key == "SH-1"
+        assert detail.result is not None
+        assert detail.result["sideEffects"][0]["topic"] == "retail.shipment.status_changed"
+
+        viewer = Principal(
+            subject="e3-viewer",
+            actor_type=ActorType.DEVELOPMENT,
+            roles=frozenset({Role.VIEWER}),
+            tenant_id=project_context.tenant_id,
+            is_development=True,
+        )
+        assert (
+            service.list_executions(project_context.project_id, viewer).total == 2
+        )
+
+        with pytest.raises(ActionExecutionNotFound):
+            service.get_execution(
+                project_context.project_id,
+                uuid.uuid4(),
+                project_context.principal,
+            )
+
+        with pytest.raises(ActionValidationFailed):
+            service.list_executions(
+                project_context.project_id,
+                project_context.principal,
+                status="not-a-status",
+            )

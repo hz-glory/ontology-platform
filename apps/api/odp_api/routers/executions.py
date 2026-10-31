@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -42,6 +43,59 @@ def list_approval_inbox_endpoint(
         limit=page.limit,
         offset=page.offset,
     )
+
+
+@router.get(
+    "/projects/{project_id}/action-executions",
+    response_model=ActionExecutionListResponse,
+)
+def list_executions_endpoint(
+    project_id: UUID,
+    principal: PrincipalDep,
+    service: ActionServiceDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    status: Annotated[str | None, Query(max_length=32)] = None,
+    action_type: Annotated[str | None, Query(max_length=160)] = None,
+    actor: Annotated[str | None, Query(max_length=255)] = None,
+    target_object_type: Annotated[str | None, Query(max_length=100)] = None,
+    target_primary_key: Annotated[str | None, Query(max_length=255)] = None,
+    created_from: Annotated[datetime | None, Query()] = None,
+    created_to: Annotated[datetime | None, Query()] = None,
+) -> ActionExecutionListResponse:
+    page = service.list_executions(
+        project_id,
+        principal,
+        status=status,
+        action_type=action_type,
+        actor=actor,
+        target_object_type=target_object_type,
+        target_primary_key=target_primary_key,
+        created_from=created_from,
+        created_to=created_to,
+        limit=limit,
+        offset=offset,
+    )
+    return ActionExecutionListResponse(
+        items=[ActionExecutionResponse(**item.to_dict()) for item in page.items],
+        total=page.total,
+        limit=page.limit,
+        offset=page.offset,
+    )
+
+
+@router.get(
+    "/projects/{project_id}/action-executions/{execution_id}",
+    response_model=ActionExecutionResponse,
+)
+def get_execution_endpoint(
+    project_id: UUID,
+    execution_id: UUID,
+    principal: PrincipalDep,
+    service: ActionServiceDep,
+) -> ActionExecutionResponse:
+    execution = service.get_execution(project_id, execution_id, principal)
+    return ActionExecutionResponse(**execution.to_dict())
 
 
 @router.post(

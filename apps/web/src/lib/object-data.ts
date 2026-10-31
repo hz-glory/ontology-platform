@@ -72,7 +72,7 @@ export function resolveDataType(
   return resolveDataType(shared?.dataType, sharedTypes, depth + 1);
 }
 
-function inputKindFor(dataType: DataType | undefined): FieldInputKind {
+export function inputKindFor(dataType: DataType | undefined): FieldInputKind {
   switch (dataType?.type) {
     case "integer":
     case "long":

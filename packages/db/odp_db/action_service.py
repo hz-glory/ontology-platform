@@ -15,7 +15,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -825,6 +825,97 @@ class ActionService:
     # ------------------------------------------------------------------
     # Approval branch
     # ------------------------------------------------------------------
+
+    def list_executions(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        status: str | None = None,
+        action_type: str | None = None,
+        actor: str | None = None,
+        target_object_type: str | None = None,
+        target_primary_key: str | None = None,
+        created_from: datetime | None = None,
+        created_to: datetime | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> ActionExecutionPage:
+        """Return the project execution log with stable ordering and filters."""
+
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+        conditions: list[Any] = [ActionExecution.project_id == project.id]
+        if status is not None:
+            try:
+                status_value = ActionExecutionStatus(status).value
+            except ValueError as exc:
+                raise ActionValidationFailed(
+                    [
+                        ActionValidationIssue(
+                            path="status",
+                            code="INVALID_STATUS",
+                            message=f"unsupported execution status: {status}",
+                        )
+                    ]
+                ) from exc
+            conditions.append(ActionExecution.status == status_value)
+        if action_type:
+            conditions.append(ActionExecution.action_type == action_type)
+        if actor:
+            conditions.append(ActionExecution.actor_subject == actor)
+        if target_object_type:
+            conditions.append(ActionExecution.target_object_type == target_object_type)
+        if target_primary_key:
+            conditions.append(
+                ActionExecution.target_primary_key == target_primary_key
+            )
+        if created_from is not None:
+            conditions.append(ActionExecution.created_at >= _utc(created_from))
+        if created_to is not None:
+            conditions.append(ActionExecution.created_at <= _utc(created_to))
+
+        total = int(
+            self.session.scalar(
+                select(func.count())
+                .select_from(ActionExecution)
+                .where(*conditions)
+            )
+            or 0
+        )
+        rows = self.session.scalars(
+            select(ActionExecution)
+            .where(*conditions)
+            .order_by(ActionExecution.created_at.desc(), ActionExecution.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return ActionExecutionPage(
+            items=tuple(self._execution_view(execution) for execution in rows),
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+    def get_execution(
+        self,
+        project_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        principal: Principal,
+    ) -> ActionExecutionView:
+        """Return one execution after enforcing project and role scope."""
+
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+        execution = self.session.scalar(
+            select(ActionExecution).where(
+                ActionExecution.id == execution_id,
+                ActionExecution.project_id == project.id,
+            )
+        )
+        if execution is None:
+            raise ActionExecutionNotFound(execution_id)
+        return self._execution_view(execution)
 
     def list_approval_inbox(
         self,

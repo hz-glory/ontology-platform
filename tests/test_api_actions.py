@@ -350,6 +350,8 @@ def test_action_routes_are_in_openapi(client: TestClient) -> None:
     assert "/api/v1/projects/{project_id}/actions/{action_type}/contract" in paths
     assert "/api/v1/projects/{project_id}/actions/{action_type}/test" in paths
     assert "/api/v1/projects/{project_id}/actions/{action_type}/execute" in paths
+    assert "/api/v1/projects/{project_id}/action-executions" in paths
+    assert "/api/v1/projects/{project_id}/action-executions/{execution_id}" in paths
     assert "/api/v1/projects/{project_id}/action-executions/inbox" in paths
     assert (
         "/api/v1/projects/{project_id}/action-executions/{execution_id}/approve"
@@ -575,3 +577,135 @@ def test_decision_endpoint_maps_domain_errors(
 
     assert response.status_code == status_code, response.text
     assert response.json()["error"]["code"] == code
+
+
+def test_execution_log_endpoint_returns_page_and_forwards_filters(
+    client: TestClient,
+) -> None:
+    project_id = uuid.uuid4()
+    execution = _execution()
+    calls: dict[str, Any] = {}
+
+    class FakeService:
+        def list_executions(
+            self,
+            requested_project_id: uuid.UUID,
+            principal: Principal,
+            *,
+            status: str | None,
+            action_type: str | None,
+            actor: str | None,
+            target_object_type: str | None,
+            target_primary_key: str | None,
+            created_from: datetime | None,
+            created_to: datetime | None,
+            limit: int,
+            offset: int,
+        ) -> ActionExecutionPage:
+            calls.update(
+                project_id=requested_project_id,
+                principal=principal,
+                status=status,
+                action_type=action_type,
+                actor=actor,
+                target_object_type=target_object_type,
+                target_primary_key=target_primary_key,
+                created_from=created_from,
+                created_to=created_to,
+                limit=limit,
+                offset=offset,
+            )
+            return ActionExecutionPage(
+                items=(execution,), total=7, limit=limit, offset=offset
+            )
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+
+    response = client.get(
+        f"/api/v1/projects/{project_id}/action-executions",
+        params={
+            "status": "succeeded",
+            "action_type": "ApproveRefund",
+            "actor": "action-api-test",
+            "target_object_type": "Refund",
+            "target_primary_key": "RF-1",
+            "created_from": "2026-10-01T00:00:00Z",
+            "created_to": "2026-10-31T00:00:00Z",
+            "limit": 20,
+            "offset": 3,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["total"] == 7
+    assert payload["limit"] == 20
+    assert payload["offset"] == 3
+    assert payload["items"][0]["id"] == str(execution.id)
+    assert payload["items"][0]["requestedBy"] == "action-api-test"
+    assert calls["project_id"] == project_id
+    assert calls["status"] == "succeeded"
+    assert calls["action_type"] == "ApproveRefund"
+    assert calls["actor"] == "action-api-test"
+    assert calls["target_object_type"] == "Refund"
+    assert calls["target_primary_key"] == "RF-1"
+    assert calls["created_from"] == datetime(2026, 10, 1, tzinfo=UTC)
+    assert calls["created_to"] == datetime(2026, 10, 31, tzinfo=UTC)
+    assert calls["limit"] == 20
+    assert calls["offset"] == 3
+
+
+def test_execution_detail_endpoint_returns_execution(client: TestClient) -> None:
+    project_id = uuid.uuid4()
+    execution = _execution()
+    calls: dict[str, Any] = {}
+
+    class FakeService:
+        def get_execution(
+            self,
+            requested_project_id: uuid.UUID,
+            execution_id: uuid.UUID,
+            principal: Principal,
+        ) -> ActionExecutionView:
+            calls.update(
+                project_id=requested_project_id,
+                execution_id=execution_id,
+                principal=principal,
+            )
+            return execution
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+
+    response = client.get(
+        f"/api/v1/projects/{project_id}/action-executions/{execution.id}"
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["id"] == str(execution.id)
+    assert payload["status"] == "succeeded"
+    assert payload["target"]["primaryKey"] == "RF-1"
+    assert calls["project_id"] == project_id
+    assert calls["execution_id"] == execution.id
+
+
+def test_execution_detail_endpoint_maps_missing_execution(client: TestClient) -> None:
+    execution_id = uuid.uuid4()
+
+    class FakeService:
+        def get_execution(self, *args: Any, **kwargs: Any) -> ActionExecutionView:
+            raise ActionExecutionNotFound(execution_id)
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+
+    response = client.get(
+        f"/api/v1/projects/{uuid.uuid4()}/action-executions/{execution_id}"
+    )
+
+    assert response.status_code == 404, response.text
+    error = response.json()["error"]
+    assert error["code"] == "ACTION_NOT_FOUND"
+    assert error["details"] == [{"executionId": str(execution_id)}]
