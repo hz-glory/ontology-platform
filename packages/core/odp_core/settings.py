@@ -82,6 +82,7 @@ class Settings(BaseSettings):
     worker_poll_interval: float = 1.0
     worker_max_attempts: int = 8
     worker_id: str = "worker-local"
+    sync_schedule_interval: float = 30.0
 
     @field_validator("cors_origins", mode="before")
     @classmethod

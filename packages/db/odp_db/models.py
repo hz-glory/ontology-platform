@@ -850,6 +850,7 @@ class ObjectMapping(TimestampMixin, Base):
         ),
         UniqueConstraint("project_id", "object_type", name="uq_object_mappings_project_type"),
         Index("ix_object_mappings_project_dataset", "project_id", "dataset_id"),
+        Index("ix_object_mappings_due", "schedule_enabled", "next_run_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
@@ -887,6 +888,16 @@ class ObjectMapping(TimestampMixin, Base):
     last_watermark: Mapped[str | None] = mapped_column(String(512), nullable=True)
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    schedule: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="manual", server_default="manual"
+    )
+    schedule_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_scheduled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="active", server_default="active"
     )
@@ -946,6 +957,7 @@ class SyncRun(TimestampMixin, Base):
         CheckConstraint("mode IN ('full', 'incremental')", name="ck_sync_runs_mode"),
         Index("ix_sync_runs_mapping_started", "mapping_id", "started_at"),
         Index("ix_sync_runs_project_status", "project_id", "status"),
+        Index("ix_sync_runs_job", "job_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
@@ -974,6 +986,14 @@ class SyncRun(TimestampMixin, Base):
     watermark_after: Mapped[str | None] = mapped_column(String(512), nullable=True)
     stats_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     error: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    trigger_type: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="manual", server_default="manual"
+    )
+    attempt: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    retry_of: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    job_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

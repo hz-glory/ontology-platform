@@ -7,7 +7,7 @@ import json
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -30,13 +30,14 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from odp_core.auth import Principal, require_role
-from odp_core.enums import BUILDER_ROLES, MEMBER_ROLES, ProjectStatus
+from odp_core.enums import BUILDER_ROLES, MEMBER_ROLES, ActorType, ProjectStatus, Role
 from odp_core.ids import uuid7
 from odp_db.models import (
     AuditEvent,
     Connection,
     Dataset,
     DatasetColumn,
+    JobQueue,
     LinkMapping,
     LinkTypeIndex,
     ObjectLink,
@@ -100,6 +101,12 @@ _TRANSFORM_KINDS = frozenset(
 )
 _SUPPORTED_CONNECTION_TYPES = frozenset({"postgresql"})
 _DEFAULT_MAX_ROWS = 100_000
+_SCHEDULES = frozenset({"manual", "hourly", "daily"})
+_SCHEDULE_INTERVALS: dict[str, timedelta] = {
+    "hourly": timedelta(hours=1),
+    "daily": timedelta(days=1),
+}
+_SYNC_JOB_TYPE = "sync_mapping"
 
 
 class IntegrationServiceError(OntologyServiceError):
@@ -206,6 +213,17 @@ class SyncRunNotFound(IntegrationServiceError):
         super().__init__(
             "sync run not found",
             details=[{"runId": str(run_id)}],
+        )
+
+
+class SyncAlreadyRunning(IntegrationServiceError):
+    code = "SYNC_ALREADY_RUNNING"
+    status_code = 409
+
+    def __init__(self, mapping_id: uuid.UUID) -> None:
+        super().__init__(
+            "this mapping already has a running sync",
+            details=[{"mappingId": str(mapping_id)}],
         )
 
 
@@ -435,6 +453,10 @@ class ObjectMappingView:
     last_watermark: str | None
     last_synced_at: datetime | None
     last_run_id: uuid.UUID | None
+    schedule: str
+    schedule_enabled: bool
+    next_run_at: datetime | None
+    last_scheduled_at: datetime | None
     status: str
     created_at: datetime
     updated_at: datetime
@@ -464,6 +486,10 @@ class ObjectMappingView:
             last_watermark=record.last_watermark,
             last_synced_at=_to_utc(record.last_synced_at),
             last_run_id=record.last_run_id,
+            schedule=record.schedule,
+            schedule_enabled=record.schedule_enabled,
+            next_run_at=_to_utc(record.next_run_at),
+            last_scheduled_at=_to_utc(record.last_scheduled_at),
             status=record.status,
             created_at=_to_utc_required(record.created_at),
             updated_at=_to_utc_required(record.updated_at),
@@ -487,6 +513,10 @@ class ObjectMappingView:
             "lastWatermark": self.last_watermark,
             "lastSyncedAt": _isoformat(self.last_synced_at),
             "lastRunId": str(self.last_run_id) if self.last_run_id else None,
+            "schedule": self.schedule,
+            "scheduleEnabled": self.schedule_enabled,
+            "nextRunAt": _isoformat(self.next_run_at),
+            "lastScheduledAt": _isoformat(self.last_scheduled_at),
             "status": self.status,
             "createdAt": _isoformat(self.created_at),
             "updatedAt": _isoformat(self.updated_at),
@@ -543,6 +573,10 @@ class SyncRunView:
     watermark_after: str | None
     stats: dict[str, Any]
     error: str | None
+    trigger_type: str
+    attempt: int
+    retry_of: uuid.UUID | None
+    job_id: uuid.UUID | None
     started_at: datetime
     finished_at: datetime | None
     created_at: datetime
@@ -559,6 +593,10 @@ class SyncRunView:
             watermark_after=record.watermark_after,
             stats=copy.deepcopy(record.stats_json),
             error=record.error,
+            trigger_type=record.trigger_type,
+            attempt=record.attempt,
+            retry_of=record.retry_of,
+            job_id=record.job_id,
             started_at=_to_utc_required(record.started_at),
             finished_at=_to_utc(record.finished_at),
             created_at=_to_utc_required(record.created_at),
@@ -575,6 +613,10 @@ class SyncRunView:
             "watermarkAfter": self.watermark_after,
             "stats": copy.deepcopy(self.stats),
             "error": self.error,
+            "trigger": self.trigger_type,
+            "attempt": self.attempt,
+            "retryOf": str(self.retry_of) if self.retry_of else None,
+            "jobId": str(self.job_id) if self.job_id else None,
             "startedAt": _isoformat(self.started_at),
             "finishedAt": _isoformat(self.finished_at),
             "createdAt": _isoformat(self.created_at),
@@ -999,6 +1041,13 @@ def _row_error(
     )
 
 
+def _next_run_at(schedule: str, enabled: bool, base: datetime) -> datetime | None:
+    if not enabled or schedule == "manual":
+        return None
+    interval = _SCHEDULE_INTERVALS.get(schedule)
+    return base + interval if interval is not None else None
+
+
 class IntegrationService:
     """Project-scoped connection, dataset, mapping, and object-sync operations."""
 
@@ -1269,6 +1318,11 @@ class IntegrationService:
             batch_size=_positive_int(payload.get("batchSize"), 1000),
             conflict_policy=str(payload.get("conflictPolicy") or "source_wins"),
         )
+        schedule = _literal(payload.get("schedule") or "manual", "schedule", set(_SCHEDULES))
+        schedule_enabled = bool(payload.get("scheduleEnabled")) and schedule != "manual"
+        mapping.schedule = schedule
+        mapping.schedule_enabled = schedule_enabled
+        mapping.next_run_at = _next_run_at(schedule, schedule_enabled, datetime.now(UTC))
         try:
             self.session.add(mapping)
             self.session.flush()
@@ -1314,6 +1368,14 @@ class IntegrationService:
         )
         mapping.batch_size = _positive_int(payload.get("batchSize"), mapping.batch_size)
         mapping.conflict_policy = str(payload.get("conflictPolicy") or mapping.conflict_policy)
+        schedule = _literal(payload.get("schedule") or mapping.schedule, "schedule", set(_SCHEDULES))
+        schedule_enabled = bool(payload.get("scheduleEnabled", mapping.schedule_enabled)) and (
+            schedule != "manual"
+        )
+        if schedule != mapping.schedule or schedule_enabled != mapping.schedule_enabled:
+            mapping.next_run_at = _next_run_at(schedule, schedule_enabled, datetime.now(UTC))
+        mapping.schedule = schedule
+        mapping.schedule_enabled = schedule_enabled
         try:
             self._replace_mapping_children(mapping, payload, type_index, dataset)
             issues = self._validate_mapping(mapping, project, version)
@@ -1389,8 +1451,28 @@ class IntegrationService:
         *,
         mode: str | None = None,
         max_rows: int = _DEFAULT_MAX_ROWS,
+        trigger: str = "manual",
+        attempt: int = 1,
+        retry_of: uuid.UUID | None = None,
+        job_id: uuid.UUID | None = None,
     ) -> SyncRunView:
         require_role(principal, BUILDER_ROLES)
+        resolved_trigger = _literal(
+            trigger, "trigger", {"manual", "scheduled", "retry"}
+        )
+        # Serialize start attempts for one mapping so scheduled and manual runs
+        # cannot overlap and double-write the same objects.
+        self.session.execute(
+            select(ObjectMapping.id).where(ObjectMapping.id == mapping_id).with_for_update()
+        )
+        running = self.session.scalar(
+            select(SyncRun.id)
+            .where(SyncRun.mapping_id == mapping_id, SyncRun.status == "running")
+            .limit(1)
+        )
+        if running is not None:
+            self.session.rollback()
+            raise SyncAlreadyRunning(mapping_id)
         mapping, project, version, type_index, dataset, connection, properties, links = (
             self._mapping_context(mapping_id, principal)
         )
@@ -1411,6 +1493,10 @@ class IntegrationService:
             status="running",
             watermark_before=mapping.last_watermark,
             stats_json={},
+            trigger_type=resolved_trigger,
+            attempt=max(1, attempt),
+            retry_of=retry_of,
+            job_id=job_id,
             started_at=datetime.now(UTC),
         )
         self.session.add(run)
@@ -1658,6 +1744,66 @@ class IntegrationService:
             .offset(offset)
         )
         return tuple(SyncErrorView.from_record(row) for row in rows)
+
+    # ------------------------------------------------------------------
+    # Scheduling
+    # ------------------------------------------------------------------
+
+    def schedule_due(
+        self,
+        *,
+        now: datetime | None = None,
+        limit: int = 50,
+    ) -> list[uuid.UUID]:
+        """Queue sync jobs for enabled mappings whose next run is due.
+
+        Intended for the background worker. Each mapping gets at most one
+        pending/running job; ``next_run_at`` is advanced on every tick so a
+        second tick in the same interval is a no-op.
+        """
+
+        moment = now or datetime.now(UTC)
+        mappings = self.session.scalars(
+            select(ObjectMapping)
+            .where(
+                ObjectMapping.schedule_enabled.is_(True),
+                ObjectMapping.schedule != "manual",
+                ObjectMapping.next_run_at.is_not(None),
+                ObjectMapping.next_run_at <= moment,
+            )
+            .order_by(ObjectMapping.next_run_at.asc())
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        ).all()
+        queued: list[uuid.UUID] = []
+        for mapping in mappings:
+            duplicate = self.session.scalar(
+                select(JobQueue.id)
+                .where(
+                    JobQueue.type == _SYNC_JOB_TYPE,
+                    JobQueue.status.in_(("pending", "running")),
+                    JobQueue.payload["mappingId"].astext == str(mapping.id),
+                )
+                .limit(1)
+            )
+            if duplicate is None:
+                job = JobQueue(
+                    type=_SYNC_JOB_TYPE,
+                    payload={
+                        "mappingId": str(mapping.id),
+                        "mode": mapping.mode,
+                        "trigger": "scheduled",
+                    },
+                    available_at=moment,
+                )
+                self.session.add(job)
+                self.session.flush()
+                job.payload = {**job.payload, "jobId": str(job.id)}
+                queued.append(job.id)
+            mapping.last_scheduled_at = moment
+            mapping.next_run_at = _next_run_at(mapping.schedule, True, moment)
+        self.session.commit()
+        return queued
 
     # ------------------------------------------------------------------
     # Mapping internals
@@ -2516,3 +2662,72 @@ def _validate_page(limit: int, offset: int) -> None:
         raise IntegrationServiceError("limit must be between 1 and 200")
     if offset < 0:
         raise IntegrationServiceError("offset must be zero or greater")
+
+
+# ----------------------------------------------------------------------
+# Worker entry points
+# ----------------------------------------------------------------------
+
+
+def system_principal(tenant_id: uuid.UUID) -> Principal:
+    """Principal used by scheduled jobs, which run without a user session."""
+
+    return Principal(
+        subject="sync-worker",
+        actor_type=ActorType.SYSTEM,
+        roles=frozenset({Role.OWNER}),
+        tenant_id=tenant_id,
+    )
+
+
+def run_sync_job(payload: dict[str, Any], session: Session | None = None) -> None:
+    """Execute a queued ``sync_mapping`` job.
+
+    The worker owns retries: each attempt creates its own sync run, and failed
+    attempts are linked through ``retry_of`` so the run history stays auditable.
+    """
+
+    if session is None:
+        from odp_db.session import SessionLocal
+
+        with SessionLocal() as owned:
+            _run_sync_job(payload, owned)
+        return
+    _run_sync_job(payload, session)
+
+
+def _run_sync_job(payload: dict[str, Any], session: Session) -> None:
+    mapping_id = uuid.UUID(str(payload["mappingId"]))
+    job: JobQueue | None = None
+    job_text = payload.get("jobId")
+    if job_text:
+        job = session.get(JobQueue, uuid.UUID(str(job_text)))
+    mapping = session.get(ObjectMapping, mapping_id)
+    if mapping is None:
+        return
+
+    attempt = (job.attempts + 1) if job is not None else int(payload.get("attempt") or 1)
+    trigger = "scheduled" if attempt <= 1 else "retry"
+    retry_of: uuid.UUID | None = None
+    if job is not None:
+        retry_of = session.scalar(
+            select(SyncRun.id)
+            .where(SyncRun.job_id == job.id, SyncRun.status == "failed")
+            .order_by(SyncRun.started_at.desc())
+            .limit(1)
+        )
+
+    service = IntegrationService(session)
+    try:
+        service.sync_mapping(
+            mapping.id,
+            system_principal(mapping.tenant_id),
+            mode=payload.get("mode"),
+            trigger=trigger,
+            attempt=attempt,
+            retry_of=retry_of,
+            job_id=job.id if job is not None else None,
+        )
+    except SyncAlreadyRunning:
+        # A manual run is in flight; the next scheduled tick will catch up.
+        return

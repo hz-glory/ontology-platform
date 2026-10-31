@@ -67,6 +67,7 @@ export default async function SyncRunPage({ params }: SyncRunPageProps) {
           <dl className="mt-4 space-y-3 text-sm">
             <Row label="运行 ID" value={run.id} mono />
             <Row label="模式" value={run.mode} />
+            <Row label="触发" value={formatTrigger(run.trigger, run.attempt)} />
             <Row label="状态" value={run.status} />
             <Row label="开始" value={formatDateTime(run.startedAt)} />
             <Row label="结束" value={formatDateTime(run.finishedAt)} />
@@ -189,4 +190,14 @@ function Row({
       </dd>
     </div>
   );
+}
+
+function formatTrigger(trigger: string, attempt: number): string {
+  if (trigger === "scheduled") {
+    return "定时调度";
+  }
+  if (trigger === "retry") {
+    return `失败重试 · 第 ${attempt} 次`;
+  }
+  return "手动";
 }

@@ -116,6 +116,8 @@ class ObjectMappingRequest(ApiModel):
     tombstone_column: str | None = Field(default=None, max_length=160)
     batch_size: int = Field(default=1000, ge=1, le=100_000)
     conflict_policy: str = Field(default="source_wins", max_length=32)
+    schedule: Literal["manual", "hourly", "daily"] = "manual"
+    schedule_enabled: bool = False
     properties: list[PropertyMappingRequest] | None = None
     links: list[LinkMappingRequest] = Field(default_factory=list)
 
@@ -135,6 +137,10 @@ class ObjectMappingResponse(ApiModel):
     last_watermark: str | None = None
     last_synced_at: datetime | None = None
     last_run_id: uuid.UUID | None = None
+    schedule: str
+    schedule_enabled: bool
+    next_run_at: datetime | None = None
+    last_scheduled_at: datetime | None = None
     status: str
     created_at: datetime
     updated_at: datetime
@@ -180,6 +186,10 @@ class SyncRunResponse(ApiModel):
     watermark_after: str | None = None
     stats: dict[str, Any]
     error: str | None = None
+    trigger: str
+    attempt: int
+    retry_of: uuid.UUID | None = None
+    job_id: uuid.UUID | None = None
     started_at: datetime
     finished_at: datetime | None = None
     created_at: datetime

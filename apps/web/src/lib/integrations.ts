@@ -153,6 +153,8 @@ export function buildMappingInput(input: {
   tombstoneColumn: string;
   batchSize: number;
   conflictPolicy: string;
+  schedule: "manual" | "hourly" | "daily";
+  scheduleEnabled: boolean;
   propertyRows: PropertyRow[];
   linkRows: LinkRow[];
 }): { ok: true; value: ObjectMappingInput } | { ok: false; message: string } {
@@ -218,10 +220,22 @@ export function buildMappingInput(input: {
       tombstoneColumn: input.tombstoneColumn || null,
       batchSize: input.batchSize,
       conflictPolicy: input.conflictPolicy,
+      schedule: input.schedule,
+      scheduleEnabled: input.schedule === "manual" ? false : input.scheduleEnabled,
       properties,
       links,
     },
   };
+}
+
+export function formatSchedule(
+  schedule: string,
+  enabled: boolean,
+): string {
+  if (!enabled || schedule === "manual") {
+    return "手动";
+  }
+  return schedule === "hourly" ? "每小时" : "每日";
 }
 
 export function formatStats(stats: Record<string, number> | undefined): string {

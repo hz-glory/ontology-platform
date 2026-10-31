@@ -31,6 +31,7 @@ import type { ActionFailure } from "@/lib/integrations";
 import {
   TRANSFORM_KINDS,
   buildMappingInput,
+  formatSchedule,
   formatStats,
   linkRowsFor,
   propertyRowsFor,
@@ -60,6 +61,8 @@ type MappingForm = {
   tombstoneColumn: string;
   batchSize: number;
   conflictPolicy: string;
+  schedule: "manual" | "hourly" | "daily";
+  scheduleEnabled: boolean;
   propertyRows: PropertyRow[];
   linkRows: LinkRow[];
 };
@@ -726,6 +729,8 @@ function MappingSection({
         mode: current.mode,
         batchSize: current.batchSize,
         conflictPolicy: current.conflictPolicy,
+        schedule: current.schedule,
+        scheduleEnabled: current.scheduleEnabled,
       };
     });
     resetResults();
@@ -785,6 +790,8 @@ function MappingSection({
       tombstoneColumn: form.tombstoneColumn,
       batchSize: form.batchSize,
       conflictPolicy: form.conflictPolicy,
+      schedule: form.schedule,
+      scheduleEnabled: form.scheduleEnabled,
       propertyRows: form.propertyRows,
       linkRows: form.linkRows,
     });
@@ -1101,6 +1108,58 @@ function MappingSection({
               >
                 <option value="source_wins">source_wins</option>
               </select>
+            </label>
+            <label className="space-y-1">
+              <span className={labelClass}>同步计划</span>
+              <select
+                className={inputClass}
+                value={form.schedule}
+                onChange={(event) =>
+                  setForm((current) => {
+                    if (!current) {
+                      return current;
+                    }
+                    const schedule =
+                      event.target.value === "hourly"
+                        ? "hourly"
+                        : event.target.value === "daily"
+                          ? "daily"
+                          : "manual";
+                    return {
+                      ...current,
+                      schedule,
+                      scheduleEnabled:
+                        schedule === "manual" ? false : current.scheduleEnabled,
+                    };
+                  })
+                }
+              >
+                <option value="manual">manual 手动</option>
+                <option value="hourly">hourly 每小时</option>
+                <option value="daily">daily 每日</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className={labelClass}>启用计划</span>
+              <span className="flex h-[42px] items-center gap-2 rounded-lg border border-ink/15 bg-white px-3">
+                <input
+                  type="checkbox"
+                  checked={form.scheduleEnabled}
+                  disabled={form.schedule === "manual"}
+                  onChange={(event) =>
+                    setForm((current) =>
+                      current
+                        ? { ...current, scheduleEnabled: event.target.checked }
+                        : current,
+                    )
+                  }
+                />
+                <span className="text-xs text-ink/50">
+                  {form.schedule === "manual"
+                    ? "选择小时/每日后可启用"
+                    : "由后台 worker 到期入队"}
+                </span>
+              </span>
             </label>
           </div>
 
@@ -1466,6 +1525,9 @@ function MappingCard({
             <StatusBadge status={mapping.status} />
             <Badge tone="accent">{mapping.mode}</Badge>
             <Badge>{mapping.keyColumn}</Badge>
+            <Badge tone={mapping.scheduleEnabled ? "success" : "neutral"}>
+              {formatSchedule(mapping.schedule, mapping.scheduleEnabled)}
+            </Badge>
           </div>
           <p className="mt-1 text-xs text-ink/45">
             {dataset?.name ?? mapping.datasetId} · {dataset?.physicalRef ?? "数据集缺失"}
@@ -1504,6 +1566,12 @@ function MappingCard({
           <dd className="mt-0.5">{formatDateTime(mapping.lastSyncedAt)}</dd>
         </div>
         <div>
+          <dt className="text-ink/40">下次计划</dt>
+          <dd className="mt-0.5">
+            {mapping.scheduleEnabled ? formatDateTime(mapping.nextRunAt) : "—"}
+          </dd>
+        </div>
+        <div>
           <dt className="text-ink/40">字段 / 关系</dt>
           <dd className="mt-0.5">
             {mapping.properties.length} / {mapping.links.length}
@@ -1520,6 +1588,13 @@ function MappingCard({
             {runs.slice(0, 3).map((run) => (
               <li key={run.id} className="flex flex-wrap items-center gap-2 text-ink/55">
                 <StatusBadge status={run.status} />
+                <Badge tone={run.trigger === "manual" ? "neutral" : "accent"}>
+                  {run.trigger === "scheduled"
+                    ? "定时"
+                    : run.trigger === "retry"
+                      ? `重试 #${run.attempt}`
+                      : "手动"}
+                </Badge>
                 <span>{run.mode}</span>
                 <span className="text-ink/35">{formatDateTime(run.startedAt)}</span>
                 <span className="text-ink/40">{formatStats(run.stats)}</span>
@@ -1564,6 +1639,13 @@ function newForm(
     tombstoneColumn: mapping?.tombstoneColumn ?? "",
     batchSize: mapping?.batchSize ?? 1000,
     conflictPolicy: mapping?.conflictPolicy ?? "source_wins",
+    schedule:
+      mapping?.schedule === "hourly"
+        ? "hourly"
+        : mapping?.schedule === "daily"
+          ? "daily"
+          : "manual",
+    scheduleEnabled: mapping?.scheduleEnabled ?? false,
     propertyRows,
     linkRows: linkRowsFor(objectType, linkTypes, objectTypes, mapping ?? undefined),
   };

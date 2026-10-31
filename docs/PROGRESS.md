@@ -10,17 +10,25 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | D1 完成（后端 + 映射 UI）；下一步 D2 集成中枢；多租户/认证延后到 D9 |
+| 当前里程碑   | D2 集成中心 v1：同步调度与失败重试完成；连接器/质量/血缘待做；认证延后 D9 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
-| Demo 路线 | D0 完成；D1 完成（后端 + Web 工作台）；D2–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
+| Demo 路线 | D0 完成；D1 完成；D2 进行中（调度/重试已交付）；D3–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
 | 产品化    | 原 E4（认证/多租户/成员/组/Onboarding）延后到 D9               |
 | 工作区     | 本文件提交后应保持 clean                                |
 
 
 ### 本轮已完成
 
+- **D2-T1 完成：同步调度、单飞（防止并发重复运行）与失败重试**
+  - 迁移 `0007_sync_scheduling`：`object_mappings` 增加 `schedule`（manual/hourly/daily）、`schedule_enabled`、`next_run_at`、`last_scheduled_at`；`sync_runs` 增加 `trigger_type`（manual/scheduled/retry）、`attempt`、`retry_of`、`job_id`。
+  - 服务层：`IntegrationService.schedule_due()` 复用 `job_queue` 为到期映射入队 `sync_mapping` 任务；同一映射最多一个 pending/running 任务，入队后自动推进 `next_run_at`。
+  - 单飞：`sync_mapping` 先对映射行加锁并检查 `running` 运行，手动/定时并发时返回 `SYNC_ALREADY_RUNNING`（409）。
+  - 重试：每欠尝试生成独立 `sync_runs`，失败后由 worker 指数退避重试；后续运行标记 `trigger=retry`、`attempt` 递增并通过 `retry_of` 关联上一次失败运行。
+  - worker：注册 `sync_mapping` handler，并按 `SYNC_SCHEDULE_INTERVAL`（默认 30s）周期调用 `schedule_due()`。
+  - API/UI：映射读写返回计划字段；工作台可设置小时/每日计划并启用；映射卡显示计划与下次运行；运行列表/详情显示手动、定时或重试次数。
+  - 验收：`tests/test_integration_sync_pg.py` 6/6（新增调度入队幂等、源故障后重试成功、运行中拒绝并发）；真实 worker 处理 `sync_mapping` 任务成功；浏览器保存每日计划后卡片显示「每日」与下次计划，定时运行详情显示「定时调度」。
 - **D1 映射 UI 完成：数据集成工作台（连接 → 数据集 → 映射 → 预览/同步 → 运行详情）**
   - 新增 `/ontology/integrations` 页面与 `集成` 导航项，服务端读取连接/数据集/映射/最近运行，客户端工作台负责表单与操作。
   - 连接：新增 PostgreSQL 连接（DSN 或主机/库/用户字段）、一键测试；读取只显示脱敏 DSN。
@@ -332,7 +340,7 @@ npm run build
 | E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等  | 完成并验收      |
 | D0 | 差距盘点、演示定义、路线图                    | 完成         |
 | D1 | 本体数据绑定：数据集、字段映射、同步骨架             | 完成并验收     |
-| D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 待开始        |
+| D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 调度/重试完成；连接器/质量/血缘待做 |
 | D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 待开始        |
 | D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 待开始        |
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 待开始        |
@@ -342,7 +350,7 @@ npm run build
 | D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）    | 延后         |
 | —  | 审批箱 UI、API Key、Helm/监控/备份/压测        | 产品化后       |
 
-D1 已完成并验收（后端 + 映射 UI）。下一步进入 D2 集成中心 v1；每完成一个任务后暂停复盘，不自动跨里程碑。D0/D1 的完整盘点和制造业案例见
+D1 已完成并验收（后端 + 映射 UI），D2 已开始（同步调度与失败重试）。每完成一个任务后暂停复盘，不自动跨里程碑。D0/D1 的完整盘点和制造业案例见
 `docs/palantir-gap-and-demo-roadmap.md`。
 
 ### 3.2 认证与多租户（延后到 D9）
@@ -1078,6 +1086,16 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`lint`、`typecheck`、`next build` 通过；headless Chrome CDP 真实点击完成连接创建/测试、数据集创建/剖析、映射保存/校验/预览/增量同步；两次同步与对象 revision 变化符合后端语义。
 - 限制：D1 仅执行 PostgreSQL 源；REST/CSV 连接器、调度与字段级血缘在 D2 接入。
 
+### 9.7 D2-T1 交付记录：同步调度与失败重试（2026-10-31）
+
+- 迁移 `0007_sync_scheduling`：映射计划字段与运行触发/重试字段；`alembic check` 无漂移，`0007 → 0006 → 0007` 往返通过。
+- 调度：启用小时/每日计划的映射由 `IntegrationService.schedule_due()` 扫描 `next_run_at`，写入 `job_queue`；`ix_object_mappings_due` 支撑扫描，JSONB `mappingId` 去重避免同一映射重复入队。
+- 执行：worker 注册 `sync_mapping`，每次尝试独立写 `sync_runs`；`trigger=manual/scheduled/retry`，`attempt` 递增，`retry_of` 指向同一 job 的上一次失败运行。
+- 单飞：启动前锁定映射行并检查 running 运行；并发手动同步返回 409 `SYNC_ALREADY_RUNNING`。
+- 配置：`SYNC_SCHEDULE_INTERVAL`（默认 30s）控制 worker 调度扫描频率；已写入 `.env.example` 与 Compose。
+- 验收：`test_integration_sync_pg.py` 6/6；演示库每日计划保存成功；worker 实际消费 `sync_mapping` 并生成 `trigger=scheduled` 运行。
+- 限制：本任务只做调度/重试；REST/CSV 连接器、剖析质量指标与血缘视图仍在 D2 后续任务。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1207,7 +1225,8 @@ npm run build
 - [x] D0 差距盘点与演示定义（`docs/palantir-gap-and-demo-roadmap.md`）
 - [x] D1 本体数据绑定：连接、数据集、映射校验、预览/同步、对象浏览（后端垂直切片）
 - [x] D1 映射 UI：连接/数据集管理、字段映射表单、预览与同步运行页
-- [ ] D2 集成中心 v1：连接器、调度、质量、血缘
+- [x] D2-T1 同步调度与失败重试：计划配置、job_queue 入队、单飞、重试链路
+- [ ] D2 其余：REST/CSV 连接器、剖析质量指标、血缘视图
 - [ ] D3 制造业 pack + 4 个模拟系统 + 演示数据
 - [ ] D4 写回与 outbox 投递、补偿
 - [ ] D5 运行时 v2：查询、对象集、派生、检索

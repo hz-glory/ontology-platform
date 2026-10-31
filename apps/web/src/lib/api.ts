@@ -549,6 +549,10 @@ export type ObjectMapping = {
   lastWatermark: string | null;
   lastSyncedAt: string | null;
   lastRunId: string | null;
+  schedule: string;
+  scheduleEnabled: boolean;
+  nextRunAt: string | null;
+  lastScheduledAt: string | null;
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -583,6 +587,8 @@ export type ObjectMappingInput = {
   tombstoneColumn?: string | null;
   batchSize?: number;
   conflictPolicy?: string;
+  schedule?: "manual" | "hourly" | "daily";
+  scheduleEnabled?: boolean;
   properties: PropertyMappingInput[];
   links?: LinkMappingInput[];
 };
@@ -635,6 +641,10 @@ export type SyncRun = {
   watermarkAfter: string | null;
   stats: SyncRunStats;
   error: string | null;
+  trigger: string;
+  attempt: number;
+  retryOf: string | null;
+  jobId: string | null;
   startedAt: string;
   finishedAt: string | null;
   createdAt: string;

@@ -25,6 +25,7 @@ from odp_db.import_service import (
     purge_expired_job,
     run_import_job,
 )
+from odp_db.integration_service import IntegrationService, run_sync_job
 from odp_db.models import JobQueue
 from odp_db.session import SessionLocal
 
@@ -35,6 +36,7 @@ HANDLERS: dict[str, Handler] = {
     "import_csv": run_import_job,
     "materialize_links": materialize_links_job,
     "purge_expired": purge_expired_job,
+    "sync_mapping": run_sync_job,
 }
 
 
@@ -140,10 +142,23 @@ def run_forever() -> None:
         extra={
             "worker_id": _worker_id(),
             "poll_interval": settings.worker_poll_interval,
+            "schedule_interval": settings.sync_schedule_interval,
         },
     )
 
+    next_schedule_tick = 0.0
     while not stop:
+        now = time.monotonic()
+        if now >= next_schedule_tick:
+            next_schedule_tick = now + settings.sync_schedule_interval
+            try:
+                with SessionLocal() as session:
+                    queued = IntegrationService(session).schedule_due()
+                if queued:
+                    logger.info("sync.scheduled", extra={"jobs": len(queued)})
+            except Exception:
+                logger.exception("sync.schedule_error")
+
         try:
             worked = process_one()
         except Exception:

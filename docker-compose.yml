@@ -16,6 +16,7 @@ x-python-env: &python-env
   MCP_PUBLIC_URL: http://localhost:8001/mcp
   WORKER_POLL_INTERVAL: "1.0"
   WORKER_MAX_ATTEMPTS: "8"
+  SYNC_SCHEDULE_INTERVAL: "30.0"
   IMPORT_STORAGE_DIR: /var/lib/odp/imports
 
 services:

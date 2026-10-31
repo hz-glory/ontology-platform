@@ -6,11 +6,12 @@ import os
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, text, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -18,7 +19,12 @@ from odp_api.dependencies import get_principal
 from odp_api.main import app
 from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
-from odp_db.models import Project, Tenant
+from odp_db.integration_service import (
+    IntegrationService,
+    SyncFailed,
+    run_sync_job,
+)
+from odp_db.models import JobQueue, ObjectMapping, Project, SyncRun, Tenant
 from odp_db.ontology_service import OntologyService
 from odp_db.session import get_session
 
@@ -613,3 +619,159 @@ def test_mapping_validation_reports_actionable_issues(sync_context: SyncContext)
     assert machine_mapping.status_code == 422, machine_mapping.text
     codes = {issue["code"] for issue in machine_mapping.json()["error"]["details"]}
     assert "DATASET_NOT_PROFILED" in codes
+
+
+def _enable_schedule(
+    sync_context: SyncContext,
+    schedule: str = "hourly",
+) -> dict[str, Any]:
+    client = sync_context.client
+    body = {
+        **_mapping_body(sync_context.dataset_id),
+        "schedule": schedule,
+        "scheduleEnabled": True,
+    }
+    response = client.put(
+        f"/api/v1/projects/{sync_context.project_id}/object-mappings/{sync_context.mapping_id}",
+        json=body,
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _force_due_and_queue(sync_context: SyncContext) -> uuid.UUID:
+    with sync_context.session_factory() as session:
+        session.execute(
+            update(ObjectMapping)
+            .where(ObjectMapping.id == uuid.UUID(sync_context.mapping_id))
+            .values(next_run_at=datetime.now(UTC) - timedelta(minutes=5))
+        )
+        session.commit()
+        queued = IntegrationService(session).schedule_due()
+        assert len(queued) == 1
+        # A second tick in the same interval must not enqueue a duplicate.
+        assert IntegrationService(session).schedule_due() == []
+        return queued[0]
+
+
+def test_mapping_schedule_advances_and_queues_once(sync_context: SyncContext) -> None:
+    mapping = _enable_schedule(sync_context)
+    assert mapping["schedule"] == "hourly"
+    assert mapping["scheduleEnabled"] is True
+    assert mapping["nextRunAt"] is not None
+
+    job_id = _force_due_and_queue(sync_context)
+
+    with sync_context.session_factory() as session:
+        job = session.get(JobQueue, job_id)
+        assert job is not None
+        assert job.type == "sync_mapping"
+        assert job.status == "pending"
+        assert job.payload["mappingId"] == sync_context.mapping_id
+        assert job.payload["jobId"] == str(job_id)
+
+    refreshed = sync_context.client.get(
+        f"/api/v1/projects/{sync_context.project_id}/object-mappings/{sync_context.mapping_id}"
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["scheduleEnabled"] is True
+    assert refreshed.json()["nextRunAt"] is not None
+
+
+def test_scheduled_run_retries_after_source_failure(sync_context: SyncContext) -> None:
+    _enable_schedule(sync_context, "daily")
+    job_id = _force_due_and_queue(sync_context)
+    base = f"/api/v1/projects/{sync_context.project_id}"
+
+    engine = _engine_or_skip()
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                f'ALTER TABLE "{sync_context.source_schema}".work_order '
+                "RENAME TO work_order_offline"
+            )
+        )
+    try:
+        with sync_context.session_factory() as session:
+            job = session.get(JobQueue, job_id)
+            assert job is not None
+            payload = dict(job.payload)
+            with pytest.raises(SyncFailed):
+                run_sync_job(payload, session)
+            job = session.get(JobQueue, job_id)
+            assert job is not None
+            job.attempts = 1
+            session.commit()
+            with pytest.raises(SyncFailed):
+                run_sync_job(payload, session)
+    finally:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    f'ALTER TABLE "{sync_context.source_schema}".work_order_offline '
+                    "RENAME TO work_order"
+                )
+            )
+
+    runs = sync_context.client.get(
+        f"{base}/object-mappings/{sync_context.mapping_id}/runs"
+    ).json()["items"]
+    assert len(runs) == 2
+    first, second = runs[1], runs[0]
+    assert first["status"] == "failed"
+    assert first["trigger"] == "scheduled"
+    assert first["attempt"] == 1
+    assert second["status"] == "failed"
+    assert second["trigger"] == "retry"
+    assert second["attempt"] == 2
+    assert second["retryOf"] == first["id"]
+
+    with sync_context.session_factory() as session:
+        job = session.get(JobQueue, job_id)
+        assert job is not None
+        payload = dict(job.payload)
+        job.attempts = 2
+        session.commit()
+        run_sync_job(payload, session)
+
+    runs = sync_context.client.get(
+        f"{base}/object-mappings/{sync_context.mapping_id}/runs"
+    ).json()["items"]
+    assert len(runs) == 3
+    recovered = runs[0]
+    assert recovered["status"] == "succeeded"
+    assert recovered["trigger"] == "retry"
+    assert recovered["attempt"] == 3
+    assert recovered["stats"]["created"] == 4
+    assert recovered["retryOf"] == second["id"]
+    assert recovered["jobId"] == str(job_id)
+
+
+def test_manual_sync_is_rejected_while_a_run_is_active(
+    sync_context: SyncContext,
+) -> None:
+    with sync_context.session_factory() as session:
+        mapping = session.get(ObjectMapping, uuid.UUID(sync_context.mapping_id))
+        assert mapping is not None
+        session.add(
+            SyncRun(
+                tenant_id=mapping.tenant_id,
+                project_id=mapping.project_id,
+                mapping_id=mapping.id,
+                mode="incremental",
+                status="running",
+                stats_json={},
+                trigger_type="manual",
+                attempt=1,
+            )
+        )
+        session.commit()
+
+    response = _sync(
+        sync_context.client,
+        sync_context.project_id,
+        sync_context.mapping_id,
+        "incremental",
+    )
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "SYNC_ALREADY_RUNNING"
