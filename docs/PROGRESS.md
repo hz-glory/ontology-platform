@@ -10,10 +10,12 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | E4：认证、租户、成员、组、Onboarding（进行中，T1 未开始）        |
+| 当前里程碑   | D1：本体数据绑定（D0 差距盘点已完成）；多租户/认证延后到 D9       |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
+| Demo 路线 | D0 完成；D1–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
+| 产品化    | 原 E4（认证/多租户/成员/组/Onboarding）延后到 D9               |
 | 工作区     | 本文件提交后应保持 clean                                |
 
 
@@ -313,16 +315,25 @@ npm run build
 | E1 | 本体建模核心：pack、草稿、校验、diff、发布、版本、设计器 | 完成并验收      |
 | E2 | 对象数据核心：对象/关系实例、手工录入、CSV、对象浏览器    | 完成并验收      |
 | E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等  | 完成并验收      |
-| E4 | 认证、租户、成员、组、Onboarding（原 M1）      | **当前**      |
-| E5 | 审批箱、高风险自批限制                      | 延后         |
-| E6 | REST OpenAPI、API Key、MCP runtime | 延后         |
-| E7 | FDE support、Helm、监控、备份、压测        | 延后         |
+| D0 | 差距盘点、演示定义、路线图                    | 完成         |
+| D1 | 本体数据绑定：数据集、字段映射、同步骨架             | **当前**      |
+| D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 待开始        |
+| D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 待开始        |
+| D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 待开始        |
+| D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 待开始        |
+| D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 待开始        |
+| D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot   | 待开始        |
+| D8 | 演示硬化、脚本、打包、性能基线                  | 待开始        |
+| D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）    | 延后         |
+| —  | 审批箱 UI、API Key、Helm/监控/备份/压测        | 产品化后       |
 
-当前推进 E4；每完成一个任务后暂停复盘，不自动跨里程碑。
+当前推进 D1；每完成一个任务后暂停复盘，不自动跨里程碑。D0 的完整盘点和制造业案例见
+`docs/palantir-gap-and-demo-roadmap.md`。
 
-### 3.2 E4 认证范围（已展开）
+### 3.2 认证与多租户（延后到 D9）
 
-E4 详细任务、决策与验收标准见第 8 节。范围对应 PRD 5.1–5.3、7.3：
+用户决定：多租户/认证当前不重要，放到产品成型后再做。演示阶段继续使用显式 `AUTH_MODE=dev`。
+详细任务保留在第 8 节，启动时间改为 D8 演示完成之后。范围对应 PRD 5.1–5.3、7.3：
 
 - `users` / `user_identities` / `sessions` / `auth_tokens` / `invitations`
 - `memberships` / `groups` / `group_members`
@@ -806,7 +817,7 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 
 ## 7. 下次继续的确切步骤
 
-一次只做一项；每项完成、验证、提交后再进入下一项。E3 已完成并验收，**E4 任务清单与认证边界已在第 8 节展开**；下一步从 E4-T1 开始。以下 E1/E2 记录保留作为历史。
+一次只做一项；每项完成、验证、提交后再进入下一项。E1–E3 已完成并验收，D0 差距盘点已完成；**下一步从 D1（本体数据绑定）开始**。认证/多租户延后到 D9。以下 E1/E2 记录保留作为历史。
 
 - [x] **T1：Ontology kernel**
   - 新建 `packages/core/odp_core/ontology/`：
@@ -884,9 +895,12 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
   - 业务对象/关系详情、搜索高亮、缩放平移、移动端浏览。
   - 类型检查、lint、生产构建和 headless Chrome 验证。
 
-> E4 任务清单已展开；等待确认认证边界后从 E4-T1 开始，不自动跨任务。
+> 演示路线见第 9 节；D1 从“数据集 + 字段映射 + 同步骨架”开始，不自动跨任务。
 
-## 8. E4 认证、租户、成员、组、Onboarding（进行中）
+## 8. E4 认证、租户、成员、组、Onboarding（延后，D9）
+
+> 状态：**延后**。用户决定先把产品做到可完整演示（D1–D8），再启动认证/多租户。
+> 演示阶段继续使用 `AUTH_MODE=dev`；以下任务清单保留，届时按 D9 执行。
 
 PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/projects 端点）、11.2。
 
@@ -894,7 +908,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 
 > 新用户注册 → 验证邮箱 → onboarding 创建租户/项目/首个对象类型 → 登录 Web → 邀请成员并分组 → 角色/组权限在 API 和动作执行中立即生效 → 移除成员后其会话失效；跨租户访问不泄露存在性；归档项目只读。
 
-### 8.1 任务拆分
+### 8.1 任务拆分（D9 启动后执行）
 
 一次只做一项；每项实现、验证、提交后暂停。
 
@@ -981,7 +995,51 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - T11 前 `make check`（含 PostgreSQL）与 `make web-check` 全绿；Web E2E 不调用 dev context。
 - 生产守卫测试：`APP_ENV=production` + `AUTH_MODE=dev` 启动失败；`AUTH_MODE=jwt` 缺密钥/hash 配置失败。
 
-## 9. 环境恢复提示
+## 9. Demo 路线 D1–D8（当前重点）
+
+> 完整盘点、两套建设方法、制造业案例与演示脚本见
+> `docs/palantir-gap-and-demo-roadmap.md`。本节只保留执行顺序和门禁。
+
+### 9.1 目标
+
+在 D8 达到“可完整演示”：
+
+- 4 个模拟业务系统（ERP/MES/CRM/HRM）→ 自动同步 → 20+ 对象、30+ 关系、12 个动作。
+- 3 个 AI 场景：交付承诺、质量根因、供应链风险。
+- AI 只读有引用；写操作必须走 Action + 审批 + 审计 + 写回。
+- 一键 reset；20 分钟脚本可重复执行。
+
+### 9.2 里程碑
+
+| 阶段 | 内容 | 验收 |
+|---|---|---|
+| D0 | 差距盘点、演示定义、路线图 | 本文档 + 路线图评审通过 |
+| D1 | 本体数据绑定：`connections`/`datasets`/`object_mappings`/`property_mappings`/`sync_runs`；映射校验；对象同步；设计器 Mapping 页 | `WorkOrder` 从模拟 MES 同步 1,000 行，重复同步幂等 |
+| D2 | 集成中心 v1：PostgreSQL/REST/CSV 连接器、剖析、增量同步、调度、质量、血缘 | 两个模拟 schema 增量同步；失败重试；血缘可查 |
+| D3 | 制造业 pack + 4 个模拟系统 + 确定性数据 + 映射配置 | `make demo-seed` 后订单→工单→设备→缺陷→人员可追溯 |
+| D4 | outbox 投递 + 写回适配器 + 重试/DLQ + 补偿 | 动作同时写本体和 MES/ERP；重试不重复；DLQ 可重放 |
+| D5 | Query Type、派生属性、对象集/聚合、全文/语义检索、KPI | 10 万对象列表 p95 < 300ms；聚合 < 1s |
+| D6 | 模型网关、工具注册、Agent、RAG、MCP、护栏、评测 | 5 个 golden 问题正确引用；提案→审批→写回；注入被拒 |
+| D7 | 控制塔、订单 360、质量调查台、供应链风险板、Copilot、血缘页 | 业务用户不打开设计器完成 3 条任务流 |
+| D8 | 固定数据、一键 reset、20 分钟脚本、失败场景、性能基线、Compose demo profile | 连续 3 次彩排无手工修数据 |
+| D9 | 认证/多租户/成员/组/Onboarding（原 E4） | 见第 8 节 |
+
+### 9.3 顺序理由
+
+1. **先数据后 AI**：没有真实映射和增量同步，AI 只能回答“平台里的假数据”。
+2. **先写回后 Agent**：动作不能写回 ERP/MES，演示就停在“平台内状态变化”。
+3. **先运行时 v2 后 Agent**：Agent 需要查询函数、聚合和检索。
+4. **多租户最后**：单客户演示用 `AUTH_MODE=dev` 足够；提前做会消耗 2–3 个迭代。
+
+### 9.4 D1 启动清单
+
+- [ ] 定稿 `backing/mapping` schema 扩展（路线图 5.3）。
+- [ ] 迁移 `0006_datasets_and_mappings` + 模型 + 映射校验。
+- [ ] 用 `mes.work_order` 打通：连接 → 数据集 → 映射 → 同步 → 对象浏览。
+- [ ] 映射错误结构化（路径、列、原因、修复建议）。
+- [ ] 验收后提交，再进入 D2。
+
+## 10. 环境恢复提示
 
 ### Python
 
@@ -1040,7 +1098,7 @@ npm run typecheck
 npm run build
 ```
 
-## 10. 已知注意点
+## 11. 已知注意点
 
 - 本机 `brew` 在 Intel macOS 上安装 `postgresql@16 node@22` 很慢且最终被中止；不要依赖 brew 完成验证。
 - `schema/validate.py` 现在是 `odp_core.ontology` 的 CLI；必须用 `uv run python schema/validate.py`（或安装 `odp-core` 后运行）。
@@ -1060,7 +1118,7 @@ npm run build
 - 零售 pack 的 `AssignSupplier` 有两个 `objectRef` 参数。T5 决策：保留模板和现有 schema，模板安装返回 `ACTION_TARGET_AMBIGUOUS` warning，索引中的 `target_object_type` 暂为 null；显式 target 或多目标动作语义留待后续处理。
 - `audit_events` 的 append-only trigger 会阻止租户硬删除时的级联删除；MVP 暂不支持租户硬删除，启用前需要先定义审计保留/法务保留策略。
 
-## 11. 当前待办勾选
+## 12. 当前待办勾选
 
 ### E0 已完成
 
@@ -1105,21 +1163,20 @@ npm run build
 - [x] E3-T4 执行日志 + Web 动作入口
 - [x] E3-T5 E3 验收与收口（`tests/test_e3_acceptance_pg.py`、迁移往返/seed、Web E2E）
 
-### E4 认证、租户、成员、组、Onboarding（进行中）
+### Demo 路线（当前）
 
-- [ ] E4-T1 认证与租户数据模型 + 迁移 `0006_auth_tenancy`
-- [ ] E4-T2 密码注册/登录/刷新/登出/会话管理
-- [ ] E4-T3 邮箱验证、密码重置、邀请令牌与事务邮件
-- [ ] E4-T4 API 认证边界与租户隔离
-- [ ] E4-T5 租户与成员 API
-- [ ] E4-T6 组 API + 动作组权限生效
-- [ ] E4-T7 项目 API、上限与归档只读
-- [ ] E4-T8 Onboarding API + Web 认证页与会话
-- [ ] E4-T9 成员/组/项目设置 Web UI
-- [ ] E4-T10 OIDC 登录（Google / Microsoft / Keycloak）
-- [ ] E4-T11 E4 验收与收口
+- [x] D0 差距盘点与演示定义（`docs/palantir-gap-and-demo-roadmap.md`）
+- [ ] D1 本体数据绑定：数据集、映射、同步骨架
+- [ ] D2 集成中心 v1：连接器、调度、质量、血缘
+- [ ] D3 制造业 pack + 4 个模拟系统 + 演示数据
+- [ ] D4 写回与 outbox 投递、补偿
+- [ ] D5 运行时 v2：查询、对象集、派生、检索
+- [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测
+- [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot
+- [ ] D8 演示硬化、脚本、打包
+
 ### 延后（不是取消）
 
-- [ ] E5 审批箱 UI / 高风险自批限制
-- [ ] E6 REST OpenAPI / API Key / MCP runtime
-- [ ] E7 FDE / Helm / 监控 / 备份
+- [ ] D9 认证、租户、成员、组、Onboarding（原 E4）
+- [ ] 审批箱 UI / 高风险自批限制
+- [ ] REST OpenAPI / API Key / FDE support / Helm / 监控 / 备份 / 压测

@@ -1,0 +1,846 @@
+# 距离 Palantir 还有多远：能力盘点、演示路线与制造业案例
+
+> 状态：规划稿（2026-10-31）
+> 目标读者：产品、架构、交付、前端/后端/数据工程
+> 关联文档：`docs/odp-prd.md`（功能契约）、`docs/PROGRESS.md`（执行顺序）、
+> `palantir-l0-basic-plan.md` 与 `palantir-ui-reverse.md`（用户提供的参考稿，未纳入仓库）
+>
+> 结论先行：**我们不需要、也不应该做 Palantir 的全量克隆。** 要拿到“可完整给客户演示”的状态，
+> 缺的不是更多 schema 字段，而是把「数据接入 → 本体映射 → 对象索引 → 动作写回 → AI 调用」
+> 这条闭环打通。当前闭环只完成了中间一段（本体 + 动作），两端都还是断的。
+
+---
+
+## 0. 一页纸结论
+
+### 0.1 当前位置
+
+| 层 | 现状 | 判断 |
+|---|---|---|
+| 本体元模型 | Object/Link/Action/Interface/SharedProperty/Query/Backing/Projections 的 schema 已存在；草稿、校验、diff、发布、版本、回滚、模板可用 | **强**（约 70%） |
+| 动作运行时 | 参数校验、CEL、声明式规则、事务、幂等、审计、outbox 写入、审批、执行日志 | **较强**（约 60%） |
+| 对象数据 | JSONB 对象表、revision、软删除、手工表单、CSV 导入、关系表、列表筛选 | **中**（约 40%） |
+| 数据接入 | 仅 CSV；没有连接器、数据集、字段映射、增量同步、CDC、调度、血缘 | **弱**（约 10%） |
+| 对象索引/查询 | JSONB + GIN + ILIKE；没有物化宽表、函数查询、对象集、聚合、语义/全文检索 | **弱**（约 25%） |
+| 动作写回 | outbox 只写不投递；没有外部系统适配器、重试/DLQ、补偿 | **弱**（约 20%） |
+| AI | 无模型网关、无 agent 运行时、无工具注册、无 RAG、无评测；MCP 仍为 501 | **无**（约 5%） |
+| 治理 | 角色粗粒度、审计可写可查；classification/sensitive 未执行、无对象级权限、无分支/提案 | **弱**（约 25%） |
+| 应用体验 | 设计器、对象浏览器、动作表单、执行日志、图谱；缺控制塔、调查工作台、Copilot | **中**（约 35%） |
+| 多租户/认证 | 明确延后；`AUTH_MODE=dev` 仅本地 | **暂不需要**（演示可用 dev） |
+
+> 百分比是主观估计，用于排序，不作为对外承诺。
+
+### 0.2 三条最重要的判断
+
+1. **本体不是“建模页面”，而是“数据 + 身份 + 关系 + 写路径 + 治理”的组合。**
+   我们已经有“形状”，缺的是每个 Object Type 背后的数据集、字段映射、刷新状态和写回绑定。
+2. **Palantir 的护城河在闭环，不在原语。**
+   单看 object/link/action，我们已经接近；但客户演示时真正震撼的是“ERP 里的订单、MES 里的工单、
+   CRM 里的客户、HRM 里的人，在同一个对象视图里被串起来，AI 基于它给出建议并安全执行”。
+3. **演示不需要 Palantir 的规模，但需要它的“因果链”。**
+   演示数据可以只有几十万行，但必须能回答：这条数据从哪来、多久没更新、谁改过、
+   AI 为什么这么建议、执行后写回了哪个系统、失败了怎么重试。
+
+### 0.3 建议的终点（Demo Complete）
+
+在 **D8** 达成：
+
+- 4 个模拟业务系统（ERP/MES/CRM/HRM）→ 自动同步 → 20+ 对象类型、30+ 关系、12 个动作。
+- 2–3 个 AI 场景可演示：交付承诺、质量根因、供应链风险。
+- AI 的读操作有引用，写操作必须走 Action + 审批 + 审计 + 写回。
+- 一条命令重置演示数据；20 分钟脚本可重复执行。
+- 多租户、SSO、API Key、计费、Helm 等产品化能力**不在演示范围内**，演示后进入 D9。
+
+---
+
+## 1. 评估基准：Palantir 本体平台的四层闭环
+
+把 Palantir Foundry 拆成四个互相咬合的循环，比逐页对比 UI 更有意义：
+
+```
+① 数据接入循环
+   Source → Connection → Raw/Staging Dataset → Pipeline/Transform → Clean Dataset
+        → 调度、增量、血缘、质量、权限
+
+② 本体循环
+   Dataset → Object Type (backing + property mapping + PK/title)
+        → Link Type (FK / join) → Action Type (rules/criteria/side effects)
+        → Object Storage/Index → 查询/对象集
+
+③ 应用循环
+   Object View / Explorer / Workshop / OSDK / MCP
+        → 人机界面、API、agent 工具
+
+④ AI 循环
+   LLM + Ontology Tools + Retrieval + Evals + Guardrails
+        → 建议/归因/生成 → 只能通过 Action 写回
+```
+
+四层之上还有两层横切能力：
+
+- **治理**：markings、classification、行/列级权限、用途授权、审计、保留、出口控制。
+- **工程**：分支/提案、依赖图、影响分析、版本/升级、监控、成本、部署。
+
+**我们的现状**：② 的中后段较强，① 几乎没有，③ 只有只读页面，④ 为零。
+所以路线必须**先补 ①，再把 ② 补成“数据绑定版”，然后才做 ③/④**。反过来先做 AI，会得到
+一个“会说话但不知道企业发生了什么”的 demo。
+
+---
+
+## 2. 能力差距矩阵
+
+图例：✅ 已有；◐ 部分；✗ 缺失。优先级：**P0** = 演示必需；**P1** = 演示加分/产品化前；**P2** = 暂不做。
+
+### 2.1 本体建模与配置
+
+| 能力 | Palantir 对应 | 现状 | 差距 | 优先级 |
+|---|---|---|---|---|
+| Object Type 基本结构 | Object Type | ✅ apiName/PK/title/properties/status/interface/backing 声明 | 无 | — |
+| Property 类型系统 | Property / Value Type | ◐ 基础类型 + enum/array/struct/objectRef/shared | 单位、精度、时区、货币、附件、时间序列、geopoint 未执行 | P1 |
+| 属性来源映射 | Property mapping | ✗ schema 只有声明，没有列/表达式映射 | 无法把数据列变成属性 | **P0** |
+| 派生属性 | Derived property | ✗ | 无法表达“按 BOM 汇总成本”“OEE” | P1 |
+| Link Type | Link Type | ◐ 方向/基数/FK/join 声明；实例表可用 | 链接属性、来源、时间窗、反向外键自动推导不足 | P1 |
+| Interface | Interface | ◐ 属性契约、对象实现校验 | 接口动作、接口对象集、接口级权限缺失 | P2 |
+| Shared Property | Shared Property Type | ✅ | 无 | — |
+| Action Type | Action Type | ✅ 参数/规则/条件/副作用/权限/治理 | 缺函数规则、外部写回、补偿、dry-run、批量 | **P0/P1** |
+| Query Type / Function | Query / Function | ◐ 可声明、参与 diff | **无执行运行时** | P1 |
+| Object Set | Object Set | ✗ 只有列表筛选 | 无保存的对象集、聚合、跨类型集合 | P1 |
+| Backing / 数据集 | Dataset / Virtual Table / Stream | ◐ schema 有 `backing` | **没有真实数据集、刷新、物化** | **P0** |
+| 类型分组/领域 | Type Group | ✗ | 20+ 对象时导航会失控 | P1 |
+| 默认系统动作生成 | Generated actions | ◐ 系统录入语义已内置 | 未作为可查看/可定制的 ActionType 暴露 | P1 |
+| 模型分支/提案 | Branch / Proposal | ✗ 只有单 draft | 无评审、无影响范围、无按 delta 合并 | P1 |
+| Overlay / 行业包升级 | Marketplace / Model Pack | ◐ 模板安装一次 | 无 L2 overlay、无升级/迁移 | P1 |
+| 依赖图/影响分析 | Blast radius | ◐ diff + 发布校验 | 无“改这个字段影响哪些动作/页面/同步” | P1 |
+| AI 辅助建模 | AIP-assisted modeling | ✗ | 从 DDL/文档生成 pack、建议映射 | P2 |
+| 模型导出 | Export | ✅ YAML/JSON | RDF/JSON-LD 未做 | P2 |
+
+### 2.2 数据接入、映射与集成
+
+| 能力 | Palantir 对应 | 现状 | 差距 | 优先级 |
+|---|---|---|---|---|
+| 连接器框架 | Data Connection | ✗ | 无 connection/dataset/secret/测试连接 | **P0** |
+| 关系库连接器 | PostgreSQL/Oracle/SQL Server | ✗ | 演示至少需要 PostgreSQL 模拟 ERP/MES | **P0** |
+| REST/JSON 连接器 | REST API source | ✗ | CRM/HRM 常用 | **P0** |
+| 文件/SFTP 连接器 | File source | ◐ CSV 手工上传 | 无目录监听、增量文件、编码/分隔符配置 | P1 |
+| 企业应用连接器 | SAP/Oracle/Salesforce/Workday | ✗ | 演示用模拟 schema；真实连接器后续 | P1 |
+| 数据集/字段剖析 | Dataset profiling | ✗ | 类型、空值率、基数、样例 | **P0** |
+| 对象/属性映射 | Ontology mapping | ✗ | 字段→属性、表达式、枚举、单位、默认值 | **P0** |
+| 主键/外键推导 | Key mapping | ✗ | 自动建议 + 人工确认 | **P0** |
+| 全量/增量同步 | Batch / Incremental | ✗ | watermark、CDC、tombstone、幂等 upsert | **P0** |
+| 调度与重试 | Schedules | ◐ job_queue 有 worker | 无同步计划、失败重试、DLQ | **P0** |
+| 实体解析/去重 | Entity resolution | ✗ | 供应商/客户多源合并、黄金记录 | P1 |
+| 多源冲突策略 | Source priority | ✗ | 按属性优先级/最后写入/人工裁决 | P1 |
+| 数据质量 | Data health | ✗ | 必填/类型/枚举/唯一/引用完整性、隔离区 | **P0** |
+| 血缘 | Lineage | ✗ | source→dataset→object→action→external | **P0** |
+| 写回外部系统 | Writeback | ✗ outbox 只写入库 | 适配器、签名、重试、DLQ、补偿 | **P0** |
+| 流式/Kafka | Streaming | ✗ | 演示不需要，P2 | P2 |
+| CDC/Debezium | CDC | ✗ | P1 再做 | P1 |
+
+### 2.3 对象存储、查询与索引
+
+| 能力 | Palantir 对应 | 现状 | 差距 | 优先级 |
+|---|---|---|---|---|
+| 对象当前态 | Object Storage | ✅ JSONB + revision + 软删 | 无宽表/列存，复杂聚合弱 | — |
+| 唯一/软删/幂等 | — | ✅ | 无 | — |
+| 物化索引 | OSv2 index | ✗ | 列表/关系查询主要靠 JSONB GIN | P1 |
+| 对象集与聚合 | Object Set | ✗ | 无法“按产线聚合 OEE/缺陷率” | P1 |
+| 全文/模糊检索 | Search | ◐ title/PK ILIKE + pg_trgm 可选 | 无中文分词、属性级搜索、排序相关性 | P1 |
+| 语义检索 | Vector property / RAG | ✗ | 无 pgvector/embedding | P1 |
+| 历史/时间旅行 | Dataset transactions | ◐ 对象 revision + 审计 | 无对象历史视图、无快照回放 | P2 |
+| 附件/媒体 | Media reference | ✗ schema 有类型 | 无对象存储、无预览 | P2 |
+| 时间序列/geotime | Time series | ✗ | 制造业传感器需要 | P2 |
+| 大数据量 | OSv2 | ✗ 目标 <100 万对象 | 演示可接受；产品化再换列存/Trino | P2 |
+
+### 2.4 动作、函数与写回
+
+| 能力 | Palantir 对应 | 现状 | 差距 | 优先级 |
+|---|---|---|---|---|
+| 参数/条件/规则 | Action Type | ✅ | 每个动作最多一个 objectRef | — |
+| 事务/回滚/幂等 | Action runtime | ✅ | 无 | — |
+| 审批/quorum | Approvals | ✅ 运行时 | 无审批箱 UI、无超时升级 | P1 |
+| outbox 投递 | Side effects | ◐ 只写 outbox | 无 consumer、重试、DLQ、查询 | **P0** |
+| 外部写回绑定 | Writeback | ✗ | Action→ERP/MES 的适配与确认 | **P0** |
+| 补偿动作 | Compensation | ◐ schema 有声明 | 无执行、无窗口校验 | P1 |
+| 函数规则 | Function rule | ◐ schema 可声明 | 无运行时；发布时应明确拒绝 | P1 |
+| Query/Function | Query Type | ✗ | 无 SQL/Python 查询执行 | P1 |
+| dry-run/影响预览 | Action preview | ◐ test 只校验参数/条件 | 不展示将改哪些对象、写回什么 | P1 |
+| 批量动作 | Bulk actions | ✗ | 演示可选 | P2 |
+| 定时/触发动作 | Automations | ✗ | 质量告警、补货建议需要 | P2 |
+| 动作日志 | Action Log | ✅ execution 日志 + 详情 | 缺“作为对象类型”的查询/图表 | P1 |
+
+### 2.5 AI 能力
+
+| 能力 | Palantir 对应 | 现状 | 差距 | 优先级 |
+|---|---|---|---|---|
+| 模型网关 | AIP model catalog | ✗ | 多供应商、密钥、配额、成本、重试 | **P0** |
+| 工具注册 | Ontology tools | ✗ | 从 Action/Query 自动生成 JSON Schema 工具 | **P0** |
+| Agent 运行时 | Agent Studio | ✗ | 规划、工具调用、引用、对话持久化、流式 | **P0** |
+| RAG/检索 | AIP retrieval | ✗ | 对象/文档 embedding、权限过滤、引用 | P1 |
+| 写操作审批 | Human-in-the-loop | ◐ Action 审批已有 | Agent 提案→审批→执行链路未接 | **P0** |
+| MCP runtime | Ontology MCP | ✗ 501 | Streamable HTTP、工具发现、鉴权 | **P0** |
+| 评测 | AIP Evals | ✗ | 场景集、工具调用准确率、回归 | P1 |
+| 可观测 | Langfuse/OTel | ✗ | trace、token、延迟、失败原因 | P1 |
+| 护栏 | Guardrails | ✗ | 禁 raw SQL、prompt injection、PII、预算 | **P0** |
+| 自动化 agent | Automations | ✗ | 定时巡检、异常触发 | P2 |
+
+### 2.6 应用与体验
+
+| 能力 | Palantir 对应 | 现状 | 差距 | 优先级 |
+|---|---|---|---|---|
+| 本体设计器 | Ontology Manager | ✅ 表单 + YAML + diff | 无映射/数据集/权限/影响分析页 | P1（映射页 P0） |
+| 对象浏览器 | Object Explorer | ✅ 列表/筛选/详情/关系/审计 | 无保存视图、聚合、跨对象探索 | P1 |
+| 对象 360 | Object View | ◐ 详情页 | 缺跨系统时间线、KPI、AI 摘要 | P1 |
+| 运营控制塔 | Workshop/Quiver 替代 | ✗ | OTIF、在制品、设备、质量 | **P0** |
+| 质量调查工作台 | Investigation | ✗ | 缺陷聚合、根因假设、隔离动作 | **P0** |
+| 供应链风险板 | — | ✗ | PO/库存/订单影响链 | **P0** |
+| Copilot 侧栏 | AIP Threads | ✗ | 对话 + 工具 + 引用 + 审批 | **P0** |
+| 审批箱 | Action inbox | ✗ | E5 范围，演示可先用执行详情 | P1 |
+| 同步/血缘管理页 | Data Connection/Compass | ✗ | 连接、运行、错误、血缘 | **P0** |
+| 通知/收件箱 | Notifications | ✗ | 审批提醒、同步失败 | P1 |
+| 移动端 | — | ✗ | P2 | P2 |
+
+### 2.7 治理、安全与运维
+
+| 能力 | Palantir 对应 | 现状 | 差距 | 优先级 |
+|---|---|---|---|---|
+| 认证/多租户 | Control Panel | ✗（延后） | 演示用 dev；产品化再做 | D9 |
+| 角色权限 | RBAC | ◐ 租户角色枚举 | 组权限未落地（原 E4）；无对象/属性级 | P1 |
+| classification/sensitive | Markings | ◐ schema 有字段 | 查询/导出/日志未强制 | P1 |
+| 审计 | Audit | ✅ 不可变审计 + API | 无审计 UI/导出 | P1 |
+| 数据保留/删除 | Retention | ◐ 导入 7 天清理 | 对象/审计保留策略 | P2 |
+| 分支/提案 | Branching | ✗ | 变更评审 | P1 |
+| 监控/指标 | Apollo | ◐ health/log | 无 Prometheus/OTel、同步/agent 指标 | P1 |
+| 部署 | Apollo/Helm | ◐ Compose + CI | 无 Helm 实际验证、无备份演练 | P2 |
+| 性能/规模 | OSv2 | ✗ | 演示 10 万级可接受 | P2 |
+
+---
+
+## 3. “距离”怎么定义
+
+### 3.1 Demo Parity（客户演示）
+
+目标：**让客户在 20 分钟内看到自己的业务被串起来，并看到 AI 安全地改变现实系统。**
+
+需要的不是 100 个功能，而是 6 个“必须为真”：
+
+1. 数据是“活”的：至少 4 个系统、增量同步、失败可见、血缘可查。
+2. 模型是“有底”的：20+ 对象、30+ 关系、每个对象有数据来源和映射。
+3. 写路径是“闭环”的：动作改本体 + 写回源系统 + 审计 + 幂等。
+4. AI 是“有据”的：回答引用对象、建议基于数据、写操作必须审批。
+5. 体验是“任务导向”的：控制塔/调查台/Copilot，而不是只有建模器。
+6. 演示是“可重复”的：一键 reset、固定数据、无手工 SQL。
+
+按这个标准，当前大约完成 **35%**；主要缺口集中在 D1–D4。
+
+### 3.2 Production Parity（可对外售卖）
+
+Demo 之后还要补：认证/多租户、对象/行/列级权限、API Key、审计导出、SSO/SCIM、
+高可用、备份恢复、容量/成本、连接器矩阵、合规、SLA。这是 D9 之后的事，
+不在本轮承诺内。
+
+### 3.3 明确不追的 Palantir 能力
+
+- Workshop 式低代码页面搭建器、Slate 自定义前端、Quiver BI 画布。
+- Foundry 级数据工程（Spark/Iceberg/Trino/Pipeline Builder 全量）。
+- 图数据库与图算法（对象关系用 PostgreSQL 足够，深链再评估 AGE）。
+- Marketplace 交易、移动端原生 App、实时协同编辑。
+- 任意用户代码执行/容器。
+
+这些不是“不会”，而是**不能用它们拖慢演示闭环**。
+
+---
+
+## 4. 演示路线 D1–D9
+
+### 4.1 顺序与理由
+
+```
+D1 本体数据绑定 ──► D2 集成中心 ──► D3 制造业包+模拟系统
+                                        │
+                                        ▼
+D4 写回与 outbox 投递 ──► D5 运行时 v2（查询/对象集/检索）
+                                        │
+                                        ▼
+D6 AI 运行时 ──► D7 演示应用 ──► D8 演示硬化/脚本
+                                        │
+                                        ▼
+D9 认证/多租户/产品化（原 E4）
+```
+
+理由：
+
+- **先 D1 再 D2**：没有“对象←数据集”的映射模型，连接器同步出来的数据无处安放。
+- **D3 与 D2 可部分并行**：制造业 pack 可以先定义目标模型，模拟系统按 pack 造数据。
+- **D4 在 D6 前**：AI 的动作如果没有外部写回， demo 会停在“改了平台里的数据”，冲击力减半。
+- **D5 在 D6 前**：Agent 需要查询函数、聚合和检索，否则只能做单对象问答。
+- **D9 放最后**：多租户/认证不影响单客户演示；提前做会消耗 2–3 个迭代。
+
+### 4.2 里程碑与任务
+
+#### D0：差距盘点与演示定义（本次）
+
+- [x] 能力矩阵、路线图、制造业案例、演示脚本。
+- 产出：本文件 + `docs/PROGRESS.md` 顺序调整。
+- 验收：团队能据此排期；D1 的范围无需再讨论。
+
+#### D1：本体数据绑定（Ontology ↔ Dataset）
+
+- [ ] 迁移 `0006_datasets_and_mappings`：
+  - `connections`（类型、配置、密钥引用、状态）
+  - `datasets`（项目、来源、物理引用、主键、watermark、行数、新鲜度、状态）
+  - `dataset_columns`（名称、类型、可空、样例、分类）
+  - `object_mappings`（对象类型、数据集、同步模式、冲突策略、tombstone、过滤条件）
+  - `property_mappings`（属性、列/表达式、转换、单位、枚举映射、默认值）
+  - `link_mappings`（关系、FK/join、方向）
+  - `sync_runs` / `sync_errors`
+- [ ] 映射校验：PK/title 必须映射；required 必须有映射或默认值；类型兼容；enum/单位可转换；链接 FK 类型一致。
+- [ ] `backing` 从“声明”变成“可执行”：对象发布前必须绑定完整映射（或显式 virtual/derived）。
+- [ ] 对象同步服务：按主键 upsert、hash 跳过未变、revision、tombstone、幂等重放、错误行隔离。
+- [ ] 设计器新增 Mapping 页：字段映射表、样例预览、同步状态、映射问题列表。
+- [ ] 验收：定义 `WorkOrder` → 绑定模拟 MES 表 → 同步 1,000 行 → 对象浏览器可见 → 重复同步不产生重复/无谓 revision。
+
+#### D2：集成中心 v1
+
+- [ ] 连接器接口与实现：PostgreSQL、REST/JSON、CSV/文件；连接测试；只读凭据。
+- [ ] 数据集剖析：列类型、空值率、基数、样例、主键建议。
+- [ ] 同步任务：全量/增量（watermark）、批量、断点续跑、重试、DLQ、tombstone。
+- [ ] 调度：复用 `job_queue`，支持手动/每小时/每日；运行历史与错误详情。
+- [ ] 数据质量：必填/类型/枚举/唯一/引用完整性；错误行隔离与下载。
+- [ ] 血缘：connection → dataset → object type → action → external target；Web 可查。
+- [ ] 验收：两个 PostgreSQL schema（模拟 ERP/MES）→ 定时增量同步 → 失败注入后重试成功 → 血缘页面能追到源表。
+
+#### D3：制造业本体包 + 模拟系统
+
+- [ ] 新增 `schema/examples/discrete-manufacturing.pack.yaml`：20+ 对象、30+ 关系、12 个动作、Shared Types、Interfaces、Query Types。
+- [ ] 4 个模拟源：
+  - `erp`：客户、销售订单、物料、BOM、库存、采购、供应商、生产订单。
+  - `mes`：工单、工序、设备、停机、报工、质量测量。
+  - `crm`：客户、商机、服务工单、安装底座。
+  - `hrm`：员工、班次、技能、资质。
+- [ ] 确定性数据生成器（固定 seed）：3 工厂、50 产品、300 物料、40 供应商、2,000 销售订单、5,000 生产订单、20,000 工单、50 设备、300 员工、12 个月缺陷/维修历史。
+- [ ] 映射配置 YAML + 一键导入；演示租户/项目 seed。
+- [ ] 验收：`make demo-seed` 后，从销售订单可一路点到工单、设备、批次、缺陷、员工资质。
+
+#### D4：写回与 outbox 投递
+
+- [ ] outbox consumer：投递状态、重试（指数退避）、最大次数、DLQ、手工重放。
+- [ ] 适配器：`rest`（JSON/HMAC）、`postgres`（upsert/存储过程）、`mock`（演示用 MES/ERP 端点）。
+- [ ] Action 写回绑定：目标系统、操作、字段映射、幂等键透传、响应映射。
+- [ ] 补偿：`governance.compensation` 可执行；窗口校验；补偿也走审计/日志。
+- [ ] 执行详情展示：本体写入、outbox、外部确认/失败原因。
+- [ ] 验收：`ReleaseProductionOrder` 同时更新本体 + 调 MES mock + 写 ERP 表；重试不重复；断网后进入 DLQ 并可重放。
+
+#### D5：运行时 v2（查询、对象集、检索）
+
+- [ ] Query Type 执行：参数化 SQL（只读、白名单、超时/行数限制）；输出 struct/object set。
+- [ ] 派生属性：SQL/CEL 表达式；可物化或读时计算；发布校验。
+- [ ] Object Set：保存筛选、聚合（count/sum/avg/min/max/group by）、跨对象集合。
+- [ ] 搜索：pg_trgm + tsvector（中文可用 simple/zhparser 可选）；属性级过滤；相关度排序；分面。
+- [ ] KPI 视图：OTIF、OEE、缺陷率、库存周转、供应商准时率。
+- [ ] 性能：10 万对象列表 p95 < 300ms；聚合 < 1s（演示规模）。
+- [ ] 验收：Copilot 可直接调用“某产线本周 OEE”“某客户所有逾期订单”等查询。
+
+#### D6：AI 运行时
+
+- [ ] 模型网关：OpenAI-compatible + 本地模型；项目级配置；密钥加密；token/成本/延迟记录；超时与重试。
+- [ ] 工具注册：Action/Query → JSON Schema 工具；按权限过滤；写工具默认只生成“提案”。
+- [ ] Agent 运行时：规划 → 工具调用 → 引用 → 提案 → 等待审批 → 执行；对话持久化；流式输出。
+- [ ] RAG：对象标题/描述/备注/文档 embedding（pgvector）；权限过滤；引用必须带对象 ID。
+- [ ] MCP runtime：Streamable HTTP `/mcp`；runtime/builder profile；复用同一 service。
+- [ ] 护栏：禁 raw SQL/任意 HTTP；prompt injection 检测；PII 脱敏；预算/步数/超时；高危动作强制审批。
+- [ ] 评测：10 个制造业场景（问题、期望工具、期望对象、期望动作），CI 回归。
+- [ ] 验收：5 个 golden 问题回答正确且引用可点；agent 提案 → 审批 → 写回成功；注入攻击被拒。
+
+#### D7：演示应用
+
+- [ ] 运营控制塔：OTIF、在制品、设备状态、缺陷率、库存风险；下钻到对象。
+- [ ] 订单 360：销售订单 → BOM → 库存 → 采购 → 工单 → 设备 → 风险；跨系统时间线。
+- [ ] 质量调查工作台：缺陷聚合、按设备/批次/班次/资质切片、根因假设、隔离/维修动作。
+- [ ] 供应链风险板：供应商延迟 → PO → 生产订单 → 客户订单影响链。
+- [ ] Copilot 侧栏：引用、工具调用轨迹、动作提案、审批。
+- [ ] 同步/血缘页：连接、运行、错误、数据新鲜度。
+- [ ] 验收：业务用户不打开设计器也能完成 3 条任务流。
+
+#### D8：演示硬化与脚本
+
+- [ ] 固定演示数据 + 一键 reset（<2 分钟）。
+- [ ] 20 分钟脚本、失败场景（同步失败、写回失败、审批拒绝）。
+- [ ] 性能基线、错误页、空状态。
+- [ ] Docker Compose demo profile；README/演示手册。
+- [ ] 验收：连续 3 次完整彩排无手工修数据；断网/重启后状态一致。
+
+#### D9：产品化（原 E4 及以后）
+
+- 认证、注册、OIDC、邀请、成员/组、租户隔离、审计导出、API Key、SSO/SCIM、
+  Helm/备份/监控/压测、计费。详见 `docs/PROGRESS.md` 第 8 节。
+
+---
+
+## 5. 如何配置“完整”的本体模型
+
+“完整”不是字段多，而是四层都闭合：
+
+### 5.1 完整性四层标准
+
+| 层 | 必须回答的问题 | 对应产物 |
+|---|---|---|
+| 语义层 | 这是什么？身份是什么？和谁有关系？允许什么动作？ | Object/Link/Action/Interface/Shared/Query |
+| 数据层 | 数据从哪来？字段怎么映射？多久刷新？失败怎么办？ | Connection/Dataset/Mapping/SyncRun/Quality |
+| 治理层 | 谁能读/写？敏感字段如何保护？变更谁批？ | Permission/Classification/Audit/Approval |
+| 运营层 | 改了什么？影响谁？怎么回滚？怎么观测？ | Diff/Blast radius/Lineage/Monitor |
+
+一个 Object Type 只有同时具备「PK + title + 属性映射 + 数据新鲜度 + 权限 + 动作」，
+才算“可运营”；否则只是一个表单。
+
+### 5.2 配置流程（建议做成七步向导）
+
+1. **选领域与行业包**：manufacturing / retail / blank；确定 type groups（生产、质量、供应链、客户、人力）。
+2. **注册数据源**：连接、测试、选表/接口、剖析列。
+3. **生成对象类型**：从表结构建议 PK/title/属性；人工确认；选择 backing 模式（dataset/virtual/derived）。
+4. **配置映射**：列→属性、类型转换、枚举、单位、默认值、PII 分类；主键/水位线；样例预览。
+5. **配置关系**：FK 自动建议；M:N 选择 join 表；链接属性（来源、置信度、有效期）。
+6. **配置动作**：生成 create/update/archive；领域动作（发布工单、隔离批次、催货）；参数/规则/条件/权限/审批/写回/补偿。
+7. **配置查询与视图**：Query Type、派生属性、对象集、搜索字段、默认列表列。
+8. **校验与发布**：schema + 语义 + 映射 + 数据样例 + 依赖影响；diff 评审；发布并构建索引。
+9. **运营**：新鲜度、质量、失败、血缘、审计；变更走分支/提案。
+
+### 5.3 需要新增的模型能力（建议 schema 扩展）
+
+当前 `backing` 只有 `kind/ref/objectStorage/refresh`，不足以描述映射。建议增加：
+
+```yaml
+objectTypes:
+  - apiName: WorkOrder
+    displayName: 工单
+    primaryKey: workOrderId
+    titleKey: workOrderNo
+    backing:
+      kind: dataset
+      ref: dataset://mes/work_order
+      objectStorage: v2
+      refresh: { mode: incremental, schedule: "*/5 * * * *" }
+    mapping:
+      key: { column: wo_id }
+      watermark: { column: updated_at }
+      tombstone: { column: is_deleted }
+      properties:
+        workOrderId: { column: wo_id }
+        workOrderNo: { column: wo_no }
+        status:
+          column: status_code
+          transform: { kind: enum, mapping: { "10": planned, "20": released, "30": in_progress, "40": done } }
+        plannedStart: { column: planned_start, transform: { kind: timestamp, timezone: Asia/Shanghai } }
+        actualMinutes:
+          expression: "actual_end - actual_start"
+          transform: { kind: duration_minutes }
+        materialCost:
+          expression: "SELECT SUM(qty * unit_price) FROM erp.po_line WHERE wo_id = :workOrderId"
+          materialized: true
+    links:
+      - linkType: WorkOrder_Operation
+        foreignKey: { fromProperty: workOrderId, toProperty: workOrderId }
+    actions: [ReleaseWorkOrder, RescheduleWorkOrder, ReportCompletion]
+```
+
+Action 的写回建议：
+
+```yaml
+actionTypes:
+  - apiName: ReleaseWorkOrder
+    writeback:
+      - target: mes
+        operation: create_work_order
+        mapping:
+          workOrderNo: "$workOrder.workOrderNo"
+          productId: "$workOrder.productId"
+          quantity: "$workOrder.quantity"
+          plannedStart: "$workOrder.plannedStart"
+        idempotencyKey: "$action.id"
+        onFailure: retry
+    governance:
+      riskTier: high
+      autonomy: { requiresHumanApproval: true, approval: { roles: [production-manager], quorum: 1, timeout: PT8H } }
+```
+
+> 这些字段不是照抄 Palantir，而是把“数据绑定 + 写回”显式化，保证 API/MCP/UI 都能读到同一份配置。
+
+### 5.4 发布门禁（新增）
+
+在现有 schema + 语义校验之外，增加：
+
+- 每个 active Object Type 必须有 backing 和完整映射（virtual/derived 需显式声明）。
+- PK/title 必须映射；required 属性必须有映射或合法默认值。
+- 映射类型必须兼容（不允许字符串静默变整数）；枚举必须全覆盖或有 fallback。
+- Link 的 FK 类型必须一致；M:N 必须有 join dataset。
+- Action 的 objectRef 必须映射；写回目标必须存在且通过连接测试。
+- 高风险动作必须有审批、审计、补偿声明（可延后执行，但声明必须存在）。
+- 发布前跑一次“样例数据干跑”：取 10 行数据做映射，错误则阻断。
+- 发布生成依赖图与影响范围；被页面/Agent 引用的对象变更需要提示。
+
+---
+
+## 6. 如何把业务系统映射进本体
+
+### 6.1 目标架构
+
+```
+ERP (SAP/用友/金蝶)   MES (Opcenter/自研)   CRM (Salesforce/Dynamics)   HRM (Workday/SAP HCM)
+        │                     │                       │                        │
+        └──────────────┬──────┴───────────┬───────────┴────────────┬───────────┘
+                       ▼                  ▼                        ▼
+                 Connector          Connector                 Connector
+             (JDBC/REST/CSV)     (JDBC/REST)               (REST/OData)
+                       │                  │                        │
+                       └──────────► Staging / Raw Dataset ◄────────┘
+                                          │
+                                   Mapping / Transform
+                              （字段、枚举、单位、实体解析）
+                                          │
+                                   Object Sync (upsert)
+                                          │
+                             Ontology Objects + Links + Index
+                                          │
+                     ┌────────────────────┼────────────────────┐
+                     ▼                    ▼                    ▼
+                 Web / API            Query/Function        AI Agent / MCP
+                                          │
+                                     Action Runtime
+                                          │
+                                    Outbox → Writeback
+                                          │
+                             ERP/MES/CRM/HRM（写回 + 确认）
+```
+
+关键原则：
+
+- **源系统是事实源，本体是业务视图，不是第二套主数据。** 能回写就回写，不能回写就明确“只读镜像”。
+- **同步与写回分离。** 读用连接器/增量；写用 Action → outbox → adapter，绝不直接 UPDATE 源库。
+- **每个字段有来源。** 属性级血缘，冲突可解释。
+- **失败是一等状态。** 同步失败、映射错误、写回失败都要可见、可重试、可隔离。
+
+### 6.2 集成元数据模型
+
+| 实体 | 关键字段 | 作用 |
+|---|---|---|
+| Connection | id, type, config, secret_ref, status, last_tested_at | 数据源/写入目标 |
+| Dataset | id, connection_id, name, kind, physical_ref, schema, pk, watermark, status | 一张表/接口/文件 |
+| DatasetColumn | name, type, nullable, cardinality, sample, classification | 列剖析 |
+| ObjectMapping | object_type, dataset_id, mode, conflict_policy, tombstone, filter | 对象↔数据集 |
+| PropertyMapping | property, column/expression, transform, unit, enum_map, default | 属性↔列 |
+| LinkMapping | link_type, fk/join, from/to, direction | 关系↔键 |
+| SyncRun | mapping_id, mode, watermark, counts, status, error | 同步运行 |
+| SyncError | run_id, row, column, code, raw_value | 行级错误 |
+| WritebackBinding | action_type, target, operation, mapping, idempotency | 动作→外部系统 |
+| DeliveryEvent | outbox_event_id, attempt, status, response, next_retry_at | 投递状态 |
+| LineageEdge | from_node, to_node, kind | 血缘 |
+
+### 6.3 映射规则（最容易踩坑的地方）
+
+| 问题 | 建议 |
+|---|---|
+| 主键不稳定（ERP 内部 ID vs 业务单号） | 优先业务单号；内部 ID 作为 `sourceId`；主键一旦发布不可变 |
+| 枚举编码不一致（10/20/30 vs A/B/C） | 显式 enum map；未知值进 `unmapped` 并告警，不静默丢弃 |
+| 单位/币种 | 映射时统一到 SI/CNY；保留原值与原单位；金额用 decimal 字符串 |
+| 时区 | 源系统本地时间 → UTC 存储；对象属性保留 `timezone` 元数据 |
+| 多源同一实体 | 按税务号/域/名称+地址做实体解析；黄金记录 + 来源优先级 |
+| 多源同一属性 | 属性级 source priority；冲突进人工队列；保留 before/after |
+| 删除 | 源系统软删/硬删 → tombstone 列或同步比对；对象软删，不物理删 |
+| 历史 | 源系统只给当前态 → 本体保留 revision/审计；需要历史则接 CDC/快照 |
+| 大字段/附件 | 对象只存引用；附件进对象存储；不塞 JSONB |
+| PII | 源头分类；映射到 `classification`；日志/导出脱敏 |
+| 跨系统关联 | 先落业务键（订单号、工单号、批次号），再做 FK；不要依赖内部自增 ID |
+| 失败重试 | 行级隔离；幂等 upsert；水位线只在整批成功后推进 |
+
+### 6.4 同步语义
+
+- **首次全量**：分页读取 → 批量 upsert → 记录行数/耗时/错误 → 推进水位线。
+- **增量**：`updated_at > watermark` 或自增 ID；重叠窗口（如 5 分钟）防漏；幂等去重。
+- **变更检测**：内容 hash；未变不升 revision、不写审计，避免噪音。
+- **删除**：tombstone 或全量比对；软删对象；关系级联软删。
+- **并发**：每个 mapping 一把 advisory lock；同一对象类型串行；不同 mapping 并行。
+- **失败**：单行错误进 `sync_errors`，整批可 partial；水位线不前进；重试幂等。
+- **可观测**：每次运行有 counts（read/insert/update/skip/error）、耗时、新鲜度、错误 Top N。
+
+### 6.5 写回语义
+
+- Action 成功提交本体后写 outbox；**不在事务里直接调外部系统**。
+- 消费者按 `delivery` 适配器投递；携带 `idempotencyKey = action.id + binding`。
+- 外部系统必须支持幂等或提供“查询后写”；否则做去重表。
+- 成功 → `delivered`；可重试错误 → 指数退避；永久错误 → DLQ + 人工。
+- 部分成功（多目标）要分别记录；补偿动作按 `compensation.action` 执行。
+- 执行详情展示“本体已写 / 外部待确认 / 外部失败”，避免假成功。
+
+### 6.6 分阶段连接器策略
+
+| 阶段 | 连接器 | 说明 |
+|---|---|---|
+| 演示 | PostgreSQL、REST/JSON、CSV | 模拟 ERP/MES/CRM/HRM；覆盖 80% 映射问题 |
+| 首批客户 | Oracle、SQL Server、SAP OData、Salesforce REST、Workday REST | 只读同步 + 少量写回 |
+| 规模化 | Kafka/CDC、SFTP、对象存储、SaaS 连接器 | 增量/流式；按客户优先级 |
+
+> 不要一开始做 20 个连接器。先把“连接→数据集→映射→同步→血缘”跑通，连接器只是插件。
+
+---
+
+## 7. 制造业演示案例：远航精密制造
+
+### 7.1 公司与痛点
+
+**远航精密制造（虚构）**：离散制造，生产工业泵与阀门，3 个工厂，1,200 人，按订单 + 备货混合。
+
+典型痛点：
+
+- 销售承诺靠 Excel + 电话：不知道库存、采购在途、产线能力，OTIF 只有 78%。
+- 质量问题靠人查：缺陷、批次、设备、班次、人员资质散在 4 个系统，根因定位 2–3 天。
+- 供应商延迟无法量化影响：不知道哪些客户订单会被拖累。
+- 设备维护是事后维修：非计划停机占 12%。
+- 员工技能/资质与排产脱节：关键工序缺持证人员。
+
+### 7.2 演示系统与数据
+
+| 系统 | 模拟内容 | 关键表 |
+|---|---|---|
+| ERP | 客户、销售订单、物料、BOM、库存、采购、供应商、生产订单 | `customer`, `sales_order`, `sales_order_line`, `material`, `bom_item`, `inventory_lot`, `purchase_order`, `po_line`, `supplier`, `production_order` |
+| MES | 工单、工序、设备、报工、停机、质量测量 | `work_order`, `operation`, `machine`, `machine_event`, `production_confirmation`, `quality_measurement` |
+| CRM | 客户、商机、服务工单、安装底座 | `account`, `opportunity`, `service_ticket`, `installed_asset` |
+| HRM | 员工、班次、技能、资质 | `employee`, `shift_assignment`, `skill`, `certification` |
+
+数据规模（演示）：
+
+- 3 plants、6 lines、50 work centers、50 machines。
+- 50 products、300 materials、40 suppliers。
+- 2,000 sales orders（12 个月）、5,000 production orders、20,000 work orders。
+- 300 employees、120 certifications、12 个月缺陷/维修/停机历史。
+- 约 30–50 万行，PostgreSQL 单机足够。
+
+### 7.3 目标本体
+
+#### 对象类型（24 个核心）
+
+| 领域 | 对象 | 主键 | 关键属性 | 来源 |
+|---|---|---|---|---|
+| 产品 | Product | productId | name, category, revision, standardCost, unit | ERP/PLM |
+| 产品 | BOMItem | bomItemId | productId, materialId, quantity, unit, scrapRate | ERP |
+| 物料 | Material | materialId | name, type, unit, safetyStock, standardCost | ERP |
+| 供应链 | Supplier | supplierId | name, riskTier, leadTimeDays, onTimeRate | ERP + 外部风险 |
+| 供应链 | PurchaseOrder | poId | supplierId, status, promisedDate, totalAmount | ERP |
+| 供应链 | PurchaseOrderLine | lineId | poId, materialId, quantity, receivedQty, unitPrice | ERP |
+| 库存 | InventoryLot | lotId | materialId, plantId, quantity, status, qualityStatus, expiryDate | ERP/WMS |
+| 库存 | Warehouse | warehouseId | plantId, name, location | ERP/WMS |
+| 销售 | Customer | customerId | name, segment, region, creditLimit | CRM/ERP |
+| 销售 | SalesOrder | orderId | customerId, status, requestedDate, promisedDate, priority, totalAmount | ERP |
+| 销售 | SalesOrderLine | lineId | orderId, productId, quantity, unitPrice, dueDate | ERP |
+| 销售 | Shipment | shipmentId | orderId, status, carrier, eta, trackingNo | ERP/TMS |
+| 生产 | Plant | plantId | name, location, timezone | ERP |
+| 生产 | ProductionLine | lineId | plantId, name, capacityPerShift | MES |
+| 生产 | WorkCenter | workCenterId | lineId, name, capacityHoursPerDay, costRate | MES |
+| 生产 | Machine | machineId | workCenterId, name, model, status, oee, lastMaintenanceAt | MES |
+| 生产 | Tool | toolId | name, status, calibrationDueAt | MES |
+| 生产 | ProductionOrder | productionOrderId | productId, plantId, quantity, status, plannedStart, plannedEnd, erpOrderNo | ERP |
+| 生产 | WorkOrder | workOrderId | productionOrderId, workCenterId, machineId, status, plannedStart, plannedEnd, actualStart, actualEnd | MES |
+| 生产 | Operation | operationId | workOrderId, sequence, name, standardMinutes, status | MES |
+| 人力 | Employee | employeeId | name, plantId, role, shiftPattern, status | HRM |
+| 人力 | Shift | shiftId | plantId, name, startTime, endTime | HRM |
+| 人力 | Skill | skillId | name, category | HRM |
+| 人力 | Certification | certificationId | employeeId, skillId, level, expiresAt, status | HRM |
+| 质量 | QualityInspection | inspectionId | workOrderId, lotId, result, defectCode, measuredValue, inspectedAt | MES/QMS |
+| 质量 | Defect | defectId | inspectionId, defectType, severity, rootCauseCode, status | QMS/MES |
+| 维护 | MaintenanceOrder | maintenanceOrderId | machineId, type, status, plannedAt, completedAt, downtimeMinutes | EAM/MES |
+| 服务 | ServiceTicket | ticketId | customerId, productId, severity, status, reportedAt, resolution | CRM |
+
+> 演示可先落 20 个，其余作为 P1；关键是覆盖「客户订单 → 生产 → 质量 → 人力 → 供应」的链路。
+
+#### 关系（30+，核心 12 条）
+
+- `Product → BOMItem → Material`
+- `Supplier → PurchaseOrder → PurchaseOrderLine → Material`
+- `Material → InventoryLot → Warehouse`
+- `Customer → SalesOrder → SalesOrderLine → Product`
+- `SalesOrder → Shipment`
+- `Product → ProductionOrder → WorkOrder → Operation`
+- `WorkCenter → Machine`；`WorkCenter → WorkOrder`
+- `WorkOrder → InventoryLot`（消耗）；`WorkOrder → QualityInspection → Defect`
+- `Defect → Machine / Employee / Shift / InventoryLot`
+- `Employee → Certification → Skill`
+- `Machine → MaintenanceOrder`
+- `Customer → ServiceTicket → Product`
+
+#### 动作（12 个，演示用 8 个）
+
+| 动作 | 目标 | 关键规则 | 审批 | 写回 |
+|---|---|---|---|---|
+| ReleaseProductionOrder | ProductionOrder | 校验 BOM 完整、物料可用、无质量冻结；生成 WorkOrder | 否 | ERP/MES |
+| RescheduleWorkOrder | WorkOrder | 校验设备可用、人员资质、班次 | 否 | MES |
+| AssignOperator | WorkOrder | 校验资质有效期与班次 | 否 | MES/HRM |
+| ReportProductionCompletion | WorkOrder | 生成 InventoryLot、更新 ProductionOrder | 否 | MES/ERP |
+| HoldInventoryLot | InventoryLot | 质量冻结；通知受影响订单 | **是（质量经理）** | ERP/QMS |
+| ReleaseInventoryLot | InventoryLot | 复核结果、审批 | **是** | ERP/QMS |
+| ExpeditePurchaseOrder | PurchaseOrder | 金额阈值；供应商确认 | **是（>50 万）** | ERP |
+| CreateMaintenanceOrder | Machine | 停机/预测触发；排产窗口 | 否 | EAM/MES |
+| ReallocateInventory | InventoryLot | 跨订单分配；优先级 | **是** | ERP |
+| UpdatePromiseDate | SalesOrder | 影响客户承诺；通知 | **是** | ERP/CRM |
+| CloseServiceTicket | ServiceTicket | 关联根因/缺陷/产品版本 | 否 | CRM |
+| ApproveDeviation | QualityInspection | 高风险偏差；双人审批 | **是（quorum 2）** | QMS |
+
+### 7.4 字段映射示例
+
+| 本体属性 | ERP 源 | MES 源 | CRM 源 | HRM 源 | 转换 |
+|---|---|---|---|---|---|
+| SalesOrder.orderId | `sales_order.order_no` | — | — | — | trim/upper |
+| SalesOrder.customerId | `sales_order.customer_no` | — | `account.account_no` | — | 实体解析（税号优先） |
+| SalesOrder.promisedDate | `sales_order.promise_date` | — | — | — | 本地时区→UTC |
+| SalesOrder.status | `sales_order.status_code` | — | — | — | enum map（10→open, 20→released…） |
+| SalesOrderLine.productId | `sales_order_line.material_no` | — | — | — | 物料主数据映射 |
+| WorkOrder.workOrderId | `production_order.wo_ref` | `work_order.wo_id` | — | — | 以 MES 为准 |
+| WorkOrder.machineId | — | `work_order.machine_id` | — | — | 外键 |
+| WorkOrder.status | — | `work_order.status` | — | — | enum map |
+| WorkOrder.plannedStart | — | `work_order.planned_start` | — | — | timestamp + TZ |
+| Defect.defectType | — | `quality_measurement.defect_code` | — | — | 码表 |
+| Employee.employeeId | — | — | — | `employee.emp_no` | 主键 |
+| Certification.expiresAt | — | — | — | `certification.expiry_date` | date |
+| ServiceTicket.ticketId | — | — | `case.case_no` | — | 主键 |
+| Supplier.onTimeRate | `supplier.otd_rate` | — | — | — | decimal 0–1 |
+
+映射配置建议以 YAML 管理（可进 Git、可 review、可测试）：
+
+```yaml
+objectMappings:
+  - objectType: WorkOrder
+    dataset: mes.work_order
+    key: { column: wo_id }
+    watermark: { column: updated_at }
+    tombstone: { column: is_deleted }
+    properties:
+      workOrderId: { column: wo_id }
+      workOrderNo: { column: wo_no }
+      status: { column: status, transform: { kind: enum, mapping: { planned: planned, released: released, running: in_progress, done: completed } } }
+      plannedStart: { column: planned_start, transform: { kind: timestamp, timezone: Asia/Shanghai } }
+      machineId: { column: machine_id }
+    links:
+      - linkType: WorkOrder_Machine
+        foreignKey: { fromProperty: machineId, toProperty: machineId }
+```
+
+### 7.5 AI 新业务场景
+
+#### 场景 A：交付承诺 Copilot（Order Promise）
+
+**用户问题**：“SO-2026-1042 能不能提前两周交付？会影响哪些订单？”
+
+**Agent 步骤**：
+
+1. 查销售订单、行、产品、BOM、库存、在途 PO、生产订单、工单、工作中心能力。
+2. 识别约束：缺料、产线冲突、关键设备维护、资质缺口。
+3. 给出 2–3 个方案（催货、库存重分配、调整排产），标注影响与风险。
+4. 提案动作：`ExpeditePurchaseOrder`、`ReallocateInventory`、`RescheduleWorkOrder`、`UpdatePromiseDate`。
+5. 用户审批 → 执行 → 写回 ERP/MES → 显示执行与外部确认。
+6. 回答必须引用对象 ID（订单、PO、工单、设备）。
+
+**价值**：承诺周期从 2 天 → 10 分钟；OTIF +8–12%。
+
+#### 场景 B：质量根因调查（Quality Investigation）
+
+**触发**：某产线缺陷率从 1.2% 升到 4.8%。
+
+**Agent 步骤**：
+
+1. 聚合缺陷：按设备、批次、班次、操作员、资质、供应商物料。
+2. 发现相关性：M-07 设备 + 批次 L-2231 + B 班 + 2 名操作员缺少新版本认证。
+3. 检索维修记录、参数漂移、来料检验。
+4. 提出根因假设（带证据与置信度）与验证步骤。
+5. 提案：`HoldInventoryLot`、`CreateMaintenanceOrder`、`ApproveDeviation`（如需放行）。
+6. 审批后写回 ERP/QMS/MES；生成调查记录。
+
+**价值**：根因定位 2–3 天 → 2 小时；减少召回范围。
+
+#### 场景 C：供应链风险（Supply Risk）
+
+**触发**：某供应商所在区域台风，PO 预计延迟 10 天。
+
+**Agent 步骤**：
+
+1. 找受影响 PO、物料、库存、生产订单、客户订单。
+2. 计算缺口与影响金额、违约风险。
+3. 建议替代供应商/替代物料/库存重分配/客户改期。
+4. 提案动作并走审批；写回 ERP/CRM。
+
+**价值**：影响分析从 1 天 → 5 分钟；减少停线与违约。
+
+#### 场景 D（加分）：预测性维护与排产
+
+- 设备振动/温度/停机历史 → 故障风险 → `CreateMaintenanceOrder`，并避开关键订单窗口。
+- 技能矩阵 + 资质到期 + 班次 → 排产冲突预警。
+
+#### AI 安全边界
+
+- Agent 只能调用注册工具；**不能 raw SQL、不能任意 HTTP、不能直接改表**。
+- 读操作按权限过滤；写操作只生成提案，必须人工审批；高风险动作强制双人。
+- 所有工具调用、引用、提案、审批、执行写审计/trace。
+- Prompt injection 防护：外部文本不进入系统提示；工具参数白名单；输出结构化。
+
+### 7.6 20 分钟演示脚本
+
+| 时间 | 画面 | 讲解点 |
+|---|---|---|
+| 0–2 min | 运营控制塔 | OTIF、在制、设备、缺陷、库存风险；数据来自 4 个系统 |
+| 2–5 min | 订单 360（SO-2026-1042） | 订单→BOM→库存→PO→工单→设备；数据新鲜度与血缘 |
+| 5–9 min | Copilot 提问“能否提前两周？” | 引用、约束、方案、影响；提案 3 个动作 |
+| 9–11 min | 审批 + 执行 | 审批、写回 ERP/MES、执行日志、外部确认 |
+| 11–15 min | 质量调查 | 缺陷切片、根因假设、隔离批次、维修工单 |
+| 15–18 min | 供应链风险 | 台风影响链、替代方案、客户改期 |
+| 18–20 min | 模型与治理 | 对象/关系/动作、映射、血缘、审计、评测结果 |
+
+### 7.7 演示技术架构
+
+```
+docker compose（demo profile）
+  ├─ postgres（ODP + 4 个模拟 schema）
+  ├─ api（FastAPI）
+  ├─ worker（同步/outbox/agent job）
+  ├─ web（Next.js）
+  ├─ ai-gateway（OpenAI-compatible 代理；可接本地模型）
+  └─ mock-mes / mock-erp-writeback（轻量 FastAPI，记录写回）
+```
+
+- 不引入 Kafka/Temporal/Iceberg/Trino；用 PostgreSQL 队列 + 定时任务。
+- 向量检索用 pgvector；中文检索先用 pg_trgm/simple，必要时 zhparser。
+- 演示数据固定 seed；`make demo-reset` 重建 schema 与数据。
+- 外部系统用模拟器，但接口形状按真实系统设计，后续可替换。
+
+### 7.8 演示成功指标
+
+| 指标 | 目标 |
+|---|---|
+| 数据新鲜度 | 增量同步 < 5 分钟 |
+| 对象规模 | 30–50 万行，列表 p95 < 300ms |
+| 跨系统追溯 | 订单→工单→设备→缺陷→人员 ≤ 3 次点击 |
+| Copilot 引用准确率 | 10 个 golden 问题 ≥ 90% |
+| 动作安全 | 100% 写操作经审批/审计；0 次直写源库 |
+| 写回可靠性 | 重试幂等；失败可见；DLQ 可重放 |
+| 演示可重复性 | reset < 2 分钟；连续 3 次彩排无手工修数据 |
+
+---
+
+## 8. 风险与边界
+
+| 风险 | 应对 |
+|---|---|
+| 连接器范围失控 | 演示只做 PostgreSQL/REST/CSV；真实连接器按客户排期 |
+| 映射语义太复杂 | 先支持列映射+枚举+单位+时间；表达式/实体解析后置 |
+| JSONB 性能 | 演示规模够用；D5 加物化/宽表；产品化再评估列存 |
+| AI 幻觉/越权 | 工具白名单、引用、审批、评测、trace；禁止 raw SQL |
+| 演示数据不真实 | 用行业码表/真实比例；请业务顾问 review |
+| 多租户延后导致返工 | 所有表继续带 tenant/project；权限边界不改；D9 只替换认证依赖 |
+| 范围再次膨胀 | 以 D8 演示脚本为唯一验收；不进入脚本的能力一律 P2 |
+
+---
+
+## 9. 下一步：D1 的具体起点
+
+1. 定稿 `backing/mapping` schema 扩展（本文件 5.3）。
+2. 迁移 `0006_datasets_and_mappings` + 模型 + 校验。
+3. 用 `mes.work_order` 做第一条端到端：连接 → 数据集 → 映射 → 同步 → 对象浏览。
+4. 把映射问题做成结构化错误（路径、列、原因、修复建议）。
+5. 验收后提交，再进入 D2 连接器与调度。
+
+> 一句话：**先把一条真实数据链跑通，再复制到 20 个对象。** 这比先堆 30 个页面更接近可演示的产品。

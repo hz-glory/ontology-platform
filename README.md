@@ -10,7 +10,7 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**E1–E3 complete and accepted** —
+**E1–E3 complete and accepted; demo roadmap defined** —
 repository, local runtime, migrations, health checks, and CI are in place. The
 ontology core includes validation, diff, versioned drafts, publish/rollback,
 template install, seed data, the REST API, Web pages for objects, links, actions,
@@ -58,8 +58,12 @@ from/to, cardinality, foreign keys, many-to-many joins, and reference checks;
 action forms cover parameters, rules, submission criteria, side effects,
 permissions, and governance; shared-property forms cover reusable data types and
 reference-safe create/rename/delete; interface forms cover property contracts and
-object implementation references. Authentication and onboarding are deferred until
-after the core modeling loop, but remain release gates.
+object implementation references. D0 adds the Palantir gap analysis and a
+customer-demo route (D1–D8) covering dataset-backed ontology mapping, business
+system integration, outbound writeback, query/object-set runtime, an AI tool and
+agent layer with MCP, and a manufacturing demo pack. Authentication, multi-tenancy,
+members, groups, and onboarding are deferred to D9 after the demo is complete,
+but remain release gates.
 
 Current implementation status and the next-session handoff are tracked in
 [`docs/PROGRESS.md`](./docs/PROGRESS.md).
@@ -215,15 +219,18 @@ Deliberately not implemented yet:
 
 ## Next milestone
 
-E1–E3 are complete and accepted. E3 delivers persisted action executions,
-published contracts and preview, CEL parameter and submission-criteria checks,
-ordered declarative rules with atomic writes and rollback, idempotent replay,
-transactional outbox side effects, the approval runtime, execution log REST, and
-the Web action catalog/form plus execution log/detail pages. The E3 acceptance
-suite covers failure rollback, permissions, outbox exactly-once writes, approval
-exactly-once execution, and real-browser preview/execute flows.
-The next milestone is E4 authentication, tenancy, members, groups, and
-onboarding. Docker image builds remain a CI/environment check because this
-machine has no Docker CLI/daemon. Authentication is a release gate and must be
-completed before any real customer deployment. See `docs/PROGRESS.md` for the
-current order.
+E1–E3 are complete and accepted. The next milestone is D1: dataset-backed
+ontology data binding (connections, datasets, property/link mappings, and an
+idempotent object sync skeleton), followed by the integration hub, a
+manufacturing pack with simulated ERP/MES/CRM/HRM sources, outbound writeback,
+query/object-set runtime, and the AI agent layer. The goal is a repeatable
+customer demo by D8; authentication and multi-tenancy move to D9.
+
+The gap analysis, two build tracks (ontology configuration and business-system
+integration), manufacturing case, and 20-minute demo script are in
+[`docs/palantir-gap-and-demo-roadmap.md`](./docs/palantir-gap-and-demo-roadmap.md).
+
+Docker image builds remain a CI/environment check because this machine has no
+Docker CLI/daemon. Authentication remains a release gate and must be completed
+before any real customer deployment. See `docs/PROGRESS.md` for the current
+order.
