@@ -10,7 +10,7 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**E1–E3 complete and accepted; demo roadmap and D1 backend complete** —
+**E1–E3 complete and accepted; demo roadmap and D1 (backend + mapping UI) complete** —
 repository, local runtime, migrations, health checks, and CI are in place. The
 ontology core includes validation, diff, versioned drafts, publish/rollback,
 template install, seed data, the REST API, Web pages for objects, links, actions,
@@ -65,7 +65,10 @@ agent layer with MCP, and a manufacturing demo pack. D1 backend adds
 PostgreSQL source connections, dataset profiling, object/property/link mappings
 with validation and preview, full/incremental object sync with watermarking,
 tombstone soft deletes, idempotent upserts, row-level errors, audit, and outbox
-writes; the mapping UI follows next. Authentication, multi-tenancy,
+writes. D1 UI adds the `/ontology/integrations` workbench: create/test a
+PostgreSQL connection, register and profile a dataset, map object properties and
+outgoing links with transforms/defaults, validate, preview, run full or
+incremental sync, and inspect runs with row-level errors. Authentication, multi-tenancy,
 members, groups, and onboarding are deferred to D9 after the demo is complete,
 but remain release gates.
 
@@ -75,7 +78,7 @@ Current implementation status and the next-session handoff are tracked in
 | Area | Current state |
 |---|---|
 | Python runtime | FastAPI API, worker loop, MCP service shell |
-| Web | Next.js 15 App Router shell, service status page, ontology browser, object data browser and generated manual forms, action catalog and generated action forms with preview/execute, execution log/detail pages, visual ontology map, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer |
+| Web | Next.js 15 App Router shell, service status page, ontology browser, object data browser and generated manual forms, action catalog and generated action forms with preview/execute, execution log/detail pages, visual ontology map, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer, data-integration workbench (connections, datasets, mappings, preview/sync, run history) |
 | Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` + `0003_object_instances` + `0004_csv_imports` + `0005_action_executions` + `0006_datasets_and_mappings` |
 | Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, ontology browser, visual ontology map, YAML draft editing loop, Web version rollback, full T9 form designer, instance-aware destructive publish guards |
 | Objects | Persisted object/link instances, manual create/update/archive, CSV preview/async import, insert/upsert, row-level error reports, cancellation, retention purge, foreign-key relationship materialization, field validation, title recomputation, soft archive, revisions, idempotency, audit, outbox; filters/sorts, object audit timeline, Web data browser and generated forms; archived instances still protect published schema; dataset-driven full/incremental sync with watermark, tombstone, idempotent upsert, and row-level errors |
@@ -224,9 +227,9 @@ Deliberately not implemented yet:
 
 ## Next milestone
 
-E1–E3 are complete and accepted. The next milestone is D1: dataset-backed
-ontology data binding (connections, datasets, property/link mappings, and an
-idempotent object sync skeleton), followed by the integration hub, a
+E1–E3 are complete and accepted, and D1 is complete (backend plus the Web
+integration workbench). The next milestone is D2: the integration hub
+(additional connectors, scheduling, data quality, and lineage), followed by a
 manufacturing pack with simulated ERP/MES/CRM/HRM sources, outbound writeback,
 query/object-set runtime, and the AI agent layer. The goal is a repeatable
 customer demo by D8; authentication and multi-tenancy move to D9.

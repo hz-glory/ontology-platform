@@ -453,6 +453,220 @@ export type PublishResult = {
   diff: OntologyDiff;
 };
 
+export type Connection = {
+  id: string;
+  projectId: string;
+  name: string;
+  type: string;
+  config: Record<string, unknown>;
+  secretRef: string | null;
+  status: string;
+  lastTestedAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ConnectionListResponse = {
+  items: Connection[];
+};
+
+export type ConnectionInput = {
+  name: string;
+  type: string;
+  config: Record<string, unknown>;
+  secretRef?: string | null;
+};
+
+export type DatasetColumn = {
+  id: string;
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  ordinal: number;
+  isPrimaryKey: boolean;
+  sampleValues: unknown[] | null;
+  classification: string | null;
+};
+
+export type Dataset = {
+  id: string;
+  projectId: string;
+  connectionId: string;
+  name: string;
+  kind: string;
+  physicalRef: string;
+  config: Record<string, unknown>;
+  status: string;
+  rowCount: number;
+  lastProfiledAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+  columns: DatasetColumn[];
+};
+
+export type DatasetListResponse = {
+  items: Dataset[];
+};
+
+export type DatasetInput = {
+  connectionId: string;
+  name: string;
+  kind: string;
+  physicalRef: string;
+  config?: Record<string, unknown>;
+};
+
+export type PropertyMapping = {
+  id: string;
+  propertyName: string;
+  columnName: string | null;
+  expression: string | null;
+  transform: Record<string, unknown>;
+  defaultValue: unknown;
+};
+
+export type LinkMapping = {
+  id: string;
+  linkType: string;
+  fromProperty: string;
+  toProperty: string | null;
+};
+
+export type ObjectMapping = {
+  id: string;
+  projectId: string;
+  datasetId: string;
+  name: string;
+  objectType: string;
+  mode: string;
+  keyColumn: string;
+  watermarkColumn: string | null;
+  tombstoneColumn: string | null;
+  batchSize: number;
+  conflictPolicy: string;
+  lastWatermark: string | null;
+  lastSyncedAt: string | null;
+  lastRunId: string | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  properties: PropertyMapping[];
+  links: LinkMapping[];
+};
+
+export type ObjectMappingListResponse = {
+  items: ObjectMapping[];
+};
+
+export type PropertyMappingInput = {
+  propertyName: string;
+  columnName?: string | null;
+  transform?: Record<string, unknown>;
+  defaultValue?: unknown;
+};
+
+export type LinkMappingInput = {
+  linkType: string;
+  fromProperty: string;
+  toProperty?: string | null;
+};
+
+export type ObjectMappingInput = {
+  name?: string;
+  objectType: string;
+  datasetId: string;
+  mode: "full" | "incremental";
+  keyColumn: string;
+  watermarkColumn?: string | null;
+  tombstoneColumn?: string | null;
+  batchSize?: number;
+  conflictPolicy?: string;
+  properties: PropertyMappingInput[];
+  links?: LinkMappingInput[];
+};
+
+export type MappingIssue = {
+  path?: string;
+  code?: string;
+  message?: string;
+  hint?: string;
+  [key: string]: unknown;
+};
+
+export type MappingValidation = {
+  mappingId: string;
+  ok: boolean;
+  issues: MappingIssue[];
+};
+
+export type MappingPreviewRow = {
+  rowNumber: number;
+  primaryKey: string | null;
+  data: Record<string, unknown>;
+  tombstone: boolean;
+  issues: MappingIssue[];
+};
+
+export type MappingPreview = {
+  mappingId: string;
+  rows: MappingPreviewRow[];
+};
+
+export type SyncRunStats = {
+  read: number;
+  created: number;
+  updated: number;
+  skipped: number;
+  deleted: number;
+  errors: number;
+  linksCreated: number;
+  linksDeleted: number;
+};
+
+export type SyncRun = {
+  id: string;
+  projectId: string;
+  mappingId: string;
+  mode: string;
+  status: string;
+  watermarkBefore: string | null;
+  watermarkAfter: string | null;
+  stats: SyncRunStats;
+  error: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  createdAt: string;
+};
+
+export type SyncRunListResponse = {
+  items: SyncRun[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type SyncError = {
+  id: string;
+  rowNumber: number;
+  primaryKey: string | null;
+  column: string | null;
+  property: string | null;
+  code: string;
+  message: string;
+  rawValue: string | null;
+};
+
+export type SyncErrorListResponse = {
+  items: SyncError[];
+};
+
+export type IntegrationListOptions = {
+  limit?: number;
+  offset?: number;
+};
+
 type DevContextResponse = DevContext;
 
 type ObjectTypeListResponse = {
@@ -758,6 +972,190 @@ export async function archiveObjectEntry(
 export async function fetchVersions(projectId: string): Promise<VersionListResponse> {
   return requestJson<VersionListResponse>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/versions`,
+  );
+}
+
+export async function fetchConnections(projectId: string): Promise<ConnectionListResponse> {
+  return requestJson<ConnectionListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/connections`,
+  );
+}
+
+export async function createConnection(
+  projectId: string,
+  input: ConnectionInput,
+): Promise<Connection> {
+  return requestJson<Connection>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/connections`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function testConnection(
+  projectId: string,
+  connectionId: string,
+): Promise<Connection> {
+  return requestJson<Connection>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/connections/${encodeURIComponent(
+      connectionId,
+    )}/test`,
+    { method: "POST" },
+  );
+}
+
+export async function fetchDatasets(projectId: string): Promise<DatasetListResponse> {
+  return requestJson<DatasetListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/datasets`,
+  );
+}
+
+export async function createDataset(
+  projectId: string,
+  input: DatasetInput,
+): Promise<Dataset> {
+  return requestJson<Dataset>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/datasets`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function profileDataset(
+  projectId: string,
+  datasetId: string,
+): Promise<Dataset> {
+  return requestJson<Dataset>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/datasets/${encodeURIComponent(
+      datasetId,
+    )}/profile`,
+    { method: "POST" },
+  );
+}
+
+export async function fetchObjectMappings(
+  projectId: string,
+): Promise<ObjectMappingListResponse> {
+  return requestJson<ObjectMappingListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/object-mappings`,
+  );
+}
+
+export async function createObjectMapping(
+  projectId: string,
+  input: ObjectMappingInput,
+): Promise<ObjectMapping> {
+  return requestJson<ObjectMapping>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/object-mappings`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function updateObjectMapping(
+  projectId: string,
+  mappingId: string,
+  input: ObjectMappingInput,
+): Promise<ObjectMapping> {
+  return requestJson<ObjectMapping>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/object-mappings/${encodeURIComponent(
+      mappingId,
+    )}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function validateObjectMapping(
+  projectId: string,
+  mappingId: string,
+): Promise<MappingValidation> {
+  return requestJson<MappingValidation>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/object-mappings/${encodeURIComponent(
+      mappingId,
+    )}/validate`,
+    { method: "POST" },
+  );
+}
+
+export async function previewObjectMapping(
+  projectId: string,
+  mappingId: string,
+  limit = 10,
+): Promise<MappingPreview> {
+  return requestJson<MappingPreview>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/object-mappings/${encodeURIComponent(
+      mappingId,
+    )}/preview?limit=${limit}`,
+    { method: "POST" },
+  );
+}
+
+export async function syncObjectMapping(
+  projectId: string,
+  mappingId: string,
+  mode: "full" | "incremental",
+): Promise<SyncRun> {
+  return requestJson<SyncRun>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/object-mappings/${encodeURIComponent(
+      mappingId,
+    )}/sync`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode }),
+    },
+  );
+}
+
+export async function fetchSyncRuns(
+  projectId: string,
+  mappingId: string,
+  options: IntegrationListOptions = {},
+): Promise<SyncRunListResponse> {
+  const limit = options.limit ?? 10;
+  const offset = options.offset ?? 0;
+  return requestJson<SyncRunListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/object-mappings/${encodeURIComponent(
+      mappingId,
+    )}/runs?limit=${limit}&offset=${offset}`,
+  );
+}
+
+export async function fetchSyncRun(
+  projectId: string,
+  runId: string,
+): Promise<SyncRun> {
+  return requestJson<SyncRun>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/sync-runs/${encodeURIComponent(
+      runId,
+    )}`,
+  );
+}
+
+export async function fetchSyncErrors(
+  projectId: string,
+  runId: string,
+  options: IntegrationListOptions = {},
+): Promise<SyncErrorListResponse> {
+  const limit = options.limit ?? 100;
+  const offset = options.offset ?? 0;
+  return requestJson<SyncErrorListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/sync-runs/${encodeURIComponent(
+      runId,
+    )}/errors?limit=${limit}&offset=${offset}`,
   );
 }
 

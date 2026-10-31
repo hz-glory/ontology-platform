@@ -10,17 +10,25 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | D1 后端垂直切片完成；下一步 D1 映射 UI；多租户/认证延后到 D9       |
+| 当前里程碑   | D1 完成（后端 + 映射 UI）；下一步 D2 集成中枢；多租户/认证延后到 D9 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
-| Demo 路线 | D0 完成；D1 后端完成；D2–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
+| Demo 路线 | D0 完成；D1 完成（后端 + Web 工作台）；D2–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
 | 产品化    | 原 E4（认证/多租户/成员/组/Onboarding）延后到 D9               |
 | 工作区     | 本文件提交后应保持 clean                                |
 
 
 ### 本轮已完成
 
+- **D1 映射 UI 完成：数据集成工作台（连接 → 数据集 → 映射 → 预览/同步 → 运行详情）**
+  - 新增 `/ontology/integrations` 页面与 `集成` 导航项，服务端读取连接/数据集/映射/最近运行，客户端工作台负责表单与操作。
+  - 连接：新增 PostgreSQL 连接（DSN 或主机/库/用户字段）、一键测试；读取只显示脱敏 DSN。
+  - 数据集：登记表/视图、一键剖析，展示列名、类型、主键、可空性与行数。
+  - 映射：对象类型 × 数据集、主键列、Watermark/Tombstone 列、批量大小、冲突策略，属性列/转换/enum 映射/默认值，出向外键关系；保存后可校验、预览 5 行、全量或增量同步。
+  - 运行：最近运行列表、同步统计、`/integrations/runs/{runId}` 运行详情与行级错误表。
+  - 验收（真实浏览器 + 真实 PostgreSQL）：`mes.supplier` 4 行首次增量同步 `read=4 / created=4`；更新 `SUP-1` 并新增 `SUP-5` 后再次增量同步 `read=2 / created=1 / updated=1`；对象浏览器出现 5 个 `Supplier`，`SUP-1` revision 升到 2；运行详情与错误页正常；`Order` 映射表单正确渲染 `OrderSupplier`/`OrderShipment` 出向关系。
+  - `npm --prefix apps/web run lint|typecheck|build` 全部通过。
 - **D1 后端垂直切片完成：连接 → 数据集 → 映射 → 预览/同步 → 对象浏览**
   - 新增迁移 `0006_datasets_and_mappings` 与 8 张表：`connections`、`datasets`、`dataset_columns`、`object_mappings`、`property_mappings`、`link_mappings`、`sync_runs`、`sync_errors`。
   - 新增 `odp_db.integration_service.IntegrationService`：PostgreSQL 连接测试、数据集剖析、映射 CRUD/校验/预览、全量/增量同步、运行与逐行错误查询。
@@ -323,7 +331,7 @@ npm run build
 | E2 | 对象数据核心：对象/关系实例、手工录入、CSV、对象浏览器    | 完成并验收      |
 | E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等  | 完成并验收      |
 | D0 | 差距盘点、演示定义、路线图                    | 完成         |
-| D1 | 本体数据绑定：数据集、字段映射、同步骨架             | 后端完成，UI 待做 |
+| D1 | 本体数据绑定：数据集、字段映射、同步骨架             | 完成并验收     |
 | D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 待开始        |
 | D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 待开始        |
 | D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 待开始        |
@@ -334,7 +342,7 @@ npm run build
 | D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）    | 延后         |
 | —  | 审批箱 UI、API Key、Helm/监控/备份/压测        | 产品化后       |
 
-当前推进 D1 的映射 UI；后端垂直切片已验收。每完成一个任务后暂停复盘，不自动跨里程碑。D0/D1 的完整盘点和制造业案例见
+D1 已完成并验收（后端 + 映射 UI）。下一步进入 D2 集成中心 v1；每完成一个任务后暂停复盘，不自动跨里程碑。D0/D1 的完整盘点和制造业案例见
 `docs/palantir-gap-and-demo-roadmap.md`。
 
 ### 3.2 认证与多租户（延后到 D9）
@@ -824,7 +832,7 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 
 ## 7. 下次继续的确切步骤
 
-一次只做一项；每项完成、验证、提交后再进入下一项。E1–E3 已完成并验收，D0 差距盘点已完成，**D1 后端垂直切片已完成**；下一步做 D1 映射 UI（连接、数据集、字段映射、预览/同步页面），再进入 D2。认证/多租户延后到 D9。以下 E1/E2 记录保留作为历史。
+一次只做一项；每项完成、验证、提交后再进入下一项。E1–E3 已完成并验收，D0 差距盘点已完成，**D1 后端与映射 UI 均已完成**；下一步进入 D2 集成中心 v1（连接器、调度、质量、血缘）。认证/多租户延后到 D9。以下 E1/E2 记录保留作为历史。
 
 - [x] **T1：Ontology kernel**
   - 新建 `packages/core/odp_core/ontology/`：
@@ -1045,7 +1053,8 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - [x] 用 `mes.work_order` 打通：连接 → 数据集 → 映射 → 同步 → 对象浏览。
 - [x] 映射错误结构化（路径、列、原因、修复建议）。
 - [x] 后端验收后提交，再进入 D1 映射 UI。
-- [ ] D1 映射 UI：连接/数据集管理、字段映射表单、预览与同步运行页。
+- [x] D1 映射 UI：连接/数据集管理、字段映射表单、预览与同步运行页。
+- [x] 真实浏览器 E2E：首次增量同步 4 行，二次增量同步 2 行（1 新建 / 1 更新），对象浏览与运行详情正常。
 
 ### 9.5 D1 后端交付记录（2026-10-31）
 
@@ -1058,6 +1067,16 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - API：连接 CRUD/test、数据集 CRUD/profile、映射 CRUD/validate/preview/sync、运行列表/详情/错误列表。
 - 验收：`tests/test_integration_sync_pg.py` 3/3 通过；全量 `make check` **187 passed**（含 ruff、mypy、schema validation）；真实 PostgreSQL 16.2 上迁移往返与 `alembic check` 通过。
 - Docker 仍无法本机执行（无 CLI/daemon），Compose/Dockerfile 保持静态验证，CI 负责真实构建。
+
+### 9.6 D1 映射 UI 交付记录（2026-10-31）
+
+- 页面：`/w/{tenant}/p/{project}/ontology/integrations` 与 `/integrations/runs/{runId}`；`OntologyNav` 新增 `集成`。
+- 组件：`apps/web/src/components/ontology/integrations/IntegrationWorkbench.tsx`；类型与表单构造在 `apps/web/src/lib/integrations.ts`；API client 在 `apps/web/src/lib/api.ts`。
+- 服务端动作：`integrations/actions.ts` 包装连接创建/测试、数据集创建/剖析、映射保存/校验/预览/同步，统一返回结构化失败并 `revalidatePath`。
+- 交互细节：新建连接后自动刷新并默认选中；未剖析数据集提示先剖析；主键列由主键属性的源列驱动；保存后保留表单与 mapping id，可连续校验/预览/同步。
+- 运行详情：统计卡、运行元信息、watermark before/after、结果说明与逐行错误表。
+- 验证：`lint`、`typecheck`、`next build` 通过；headless Chrome CDP 真实点击完成连接创建/测试、数据集创建/剖析、映射保存/校验/预览/增量同步；两次同步与对象 revision 变化符合后端语义。
+- 限制：D1 仅执行 PostgreSQL 源；REST/CSV 连接器、调度与字段级血缘在 D2 接入。
 
 ## 10. 环境恢复提示
 
@@ -1187,7 +1206,7 @@ npm run build
 
 - [x] D0 差距盘点与演示定义（`docs/palantir-gap-and-demo-roadmap.md`）
 - [x] D1 本体数据绑定：连接、数据集、映射校验、预览/同步、对象浏览（后端垂直切片）
-- [ ] D1 映射 UI：连接/数据集管理、字段映射表单、预览与同步运行页
+- [x] D1 映射 UI：连接/数据集管理、字段映射表单、预览与同步运行页
 - [ ] D2 集成中心 v1：连接器、调度、质量、血缘
 - [ ] D3 制造业 pack + 4 个模拟系统 + 演示数据
 - [ ] D4 写回与 outbox 投递、补偿
