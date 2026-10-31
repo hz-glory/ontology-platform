@@ -13,14 +13,20 @@ from odp_api.main import app
 from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
 from odp_db.action_service import (
+    ActionApprovalView,
+    ActionCancellationForbidden,
     ActionContract,
     ActionCriterionFailed,
+    ActionExecutionNotFound,
+    ActionExecutionPage,
     ActionExecutionView,
     ActionParameterView,
     ActionPreview,
     ActionTargetView,
     ActionValidationFailed,
     ActionValidationIssue,
+    ApprovalNotPending,
+    SelfApprovalForbidden,
 )
 
 
@@ -233,6 +239,7 @@ def _execution() -> ActionExecutionView:
         error=None,
         audit_event_ids=(str(uuid.uuid4()), str(uuid.uuid4())),
         approval=None,
+        requested_by="action-api-test",
         created_at=now,
         updated_at=now,
     )
@@ -343,3 +350,228 @@ def test_action_routes_are_in_openapi(client: TestClient) -> None:
     assert "/api/v1/projects/{project_id}/actions/{action_type}/contract" in paths
     assert "/api/v1/projects/{project_id}/actions/{action_type}/test" in paths
     assert "/api/v1/projects/{project_id}/actions/{action_type}/execute" in paths
+    assert "/api/v1/projects/{project_id}/action-executions/inbox" in paths
+    assert (
+        "/api/v1/projects/{project_id}/action-executions/{execution_id}/approve"
+        in paths
+    )
+    assert (
+        "/api/v1/projects/{project_id}/action-executions/{execution_id}/reject"
+        in paths
+    )
+    assert (
+        "/api/v1/projects/{project_id}/action-executions/{execution_id}/cancel"
+        in paths
+    )
+
+
+def _approval(status: str = "pending") -> ActionApprovalView:
+    return ActionApprovalView(
+        id=uuid.uuid4(),
+        status=status,
+        required_roles=("finance-approver",),
+        required_groups=("finance",),
+        quorum=2,
+        approval_count=1,
+        timeout="PT24H",
+        requested_by="action-api-test",
+        decided_at=None,
+    )
+
+
+def _pending_execution() -> ActionExecutionView:
+    execution = _execution()
+    return ActionExecutionView(
+        id=execution.id,
+        action_type=execution.action_type,
+        action_version=execution.action_version,
+        status="pending_approval",
+        target=execution.target,
+        parameters=execution.parameters,
+        result=None,
+        error=None,
+        audit_event_ids=execution.audit_event_ids,
+        approval=_approval(),
+        requested_by=execution.requested_by,
+        created_at=execution.created_at,
+        updated_at=execution.updated_at,
+    )
+
+
+def test_inbox_endpoint_returns_pending_approvals(client: TestClient) -> None:
+    project_id = uuid.uuid4()
+    execution = _pending_execution()
+    calls: dict[str, Any] = {}
+
+    class FakeService:
+        def list_approval_inbox(
+            self,
+            requested_project_id: uuid.UUID,
+            principal: Principal,
+            *,
+            limit: int,
+            offset: int,
+        ) -> ActionExecutionPage:
+            calls.update(
+                project_id=requested_project_id,
+                principal=principal,
+                limit=limit,
+                offset=offset,
+            )
+            return ActionExecutionPage(
+                items=(execution,), total=1, limit=limit, offset=offset
+            )
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+
+    response = client.get(
+        f"/api/v1/projects/{project_id}/action-executions/inbox",
+        params={"limit": 20, "offset": 5},
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["total"] == 1
+    assert payload["limit"] == 20
+    assert payload["offset"] == 5
+    assert payload["items"][0]["id"] == str(execution.id)
+    assert payload["items"][0]["status"] == "pending_approval"
+    assert payload["items"][0]["requestedBy"] == "action-api-test"
+    assert payload["items"][0]["approval"]["status"] == "pending"
+    assert payload["items"][0]["approval"]["requestedBy"] == "action-api-test"
+    assert payload["items"][0]["approval"]["quorum"] == 2
+    assert calls["project_id"] == project_id
+    assert calls["limit"] == 20
+    assert calls["offset"] == 5
+
+
+@pytest.mark.parametrize(
+    ("action", "method_name", "result_status"),
+    [
+        ("approve", "approve_execution", "succeeded"),
+        ("reject", "reject_execution", "rejected"),
+        ("cancel", "cancel_execution", "cancelled"),
+    ],
+)
+def test_decision_endpoints_forward_comment(
+    client: TestClient,
+    action: str,
+    method_name: str,
+    result_status: str,
+) -> None:
+    project_id = uuid.uuid4()
+    execution = _pending_execution()
+    calls: dict[str, Any] = {}
+
+    class FakeService:
+        def __getattr__(self, name: str) -> Any:
+            def handler(*args: Any, **kwargs: Any) -> ActionExecutionView:
+                calls["method"] = name
+                calls["args"] = args
+                calls["comment"] = kwargs.get("comment")
+                return ActionExecutionView(
+                    id=execution.id,
+                    action_type=execution.action_type,
+                    action_version=execution.action_version,
+                    status=result_status,
+                    target=execution.target,
+                    parameters=execution.parameters,
+                    result=None,
+                    error=None,
+                    audit_event_ids=execution.audit_event_ids,
+                    approval=_approval("approved"),
+                    requested_by=execution.requested_by,
+                    created_at=execution.created_at,
+                    updated_at=execution.updated_at,
+                )
+
+            return handler
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+
+    response = client.post(
+        f"/api/v1/projects/{project_id}/action-executions/{execution.id}/{action}",
+        json={"comment": f"{action} comment"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == result_status
+    assert calls["method"] == method_name
+    assert calls["args"][0] == project_id
+    assert calls["args"][1] == execution.id
+    assert calls["comment"] == f"{action} comment"
+
+
+def test_decision_endpoint_allows_missing_body(client: TestClient) -> None:
+    execution = _pending_execution()
+    calls: dict[str, Any] = {}
+
+    class FakeService:
+        def approve_execution(
+            self,
+            project_id: uuid.UUID,
+            execution_id: uuid.UUID,
+            principal: Principal,
+            *,
+            comment: str | None,
+        ) -> ActionExecutionView:
+            calls["comment"] = comment
+            return execution
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+
+    response = client.post(
+        f"/api/v1/projects/{uuid.uuid4()}/action-executions/{execution.id}/approve"
+    )
+
+    assert response.status_code == 200, response.text
+    assert calls["comment"] is None
+
+
+@pytest.mark.parametrize(
+    ("error", "status_code", "code"),
+    [
+        (
+            ActionExecutionNotFound(uuid.uuid4()),
+            404,
+            "ACTION_NOT_FOUND",
+        ),
+        (
+            ApprovalNotPending(uuid.uuid4(), "succeeded"),
+            409,
+            "APPROVAL_NOT_PENDING",
+        ),
+        (
+            SelfApprovalForbidden(uuid.uuid4()),
+            403,
+            "SELF_APPROVAL_FORBIDDEN",
+        ),
+        (
+            ActionCancellationForbidden(uuid.uuid4()),
+            403,
+            "FORBIDDEN",
+        ),
+    ],
+)
+def test_decision_endpoint_maps_domain_errors(
+    client: TestClient,
+    error: Exception,
+    status_code: int,
+    code: str,
+) -> None:
+    class FakeService:
+        def approve_execution(self, *args: Any, **kwargs: Any) -> ActionExecutionView:
+            raise error
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+
+    response = client.post(
+        f"/api/v1/projects/{uuid.uuid4()}/action-executions/{uuid.uuid4()}/approve"
+    )
+
+    assert response.status_code == status_code, response.text
+    assert response.json()["error"]["code"] == code

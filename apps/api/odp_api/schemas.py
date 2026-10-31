@@ -237,6 +237,8 @@ class ActionApprovalResponse(ApiModel):
     quorum: int
     approval_count: int
     timeout: str | None = None
+    requested_by: str
+    decided_at: datetime | None = None
 
 
 class ActionExecutionResponse(ApiModel):
@@ -250,8 +252,20 @@ class ActionExecutionResponse(ApiModel):
     error: dict[str, Any] | None = None
     audit_event_ids: list[str]
     approval: ActionApprovalResponse | None = None
+    requested_by: str
     created_at: datetime
     updated_at: datetime
+
+
+class ActionDecisionRequest(ApiModel):
+    comment: str | None = Field(default=None, max_length=2048)
+
+
+class ActionExecutionListResponse(ApiModel):
+    items: list[ActionExecutionResponse]
+    total: int
+    limit: int
+    offset: int
 
 
 class ObjectCreateRequest(ApiModel):

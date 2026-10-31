@@ -10,7 +10,7 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | E3：动作运行时核心（进行中，T1 已完成）；认证/成员仍延后              |
+| 当前里程碑   | E3：动作运行时核心（进行中，T3 已完成）；认证/成员仍延后              |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | 工作区     | 本文件提交后应保持 clean                                |
@@ -627,7 +627,7 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
   - `createObject` / `modifyObject` / `deleteObject` / `createLink` / `deleteLink` 规则按顺序执行，单事务完成。
   - 每个被修改对象写 before/after 审计；`action.succeeded` / `action.failed`；失败回滚业务写入但保留 execution。
   - 系统数据录入动作继续走 `ObjectService`，不新建第二套入口。
-- [ ] **E3-T3：副作用与审批运行时**
+- [x] **E3-T3：副作用与审批运行时**
   - `sideEffects` 每条生成且仅生成一条 outbox 事件，模板化 idempotency key。
   - `pending_approval` 分支：approve / reject / cancel、quorum、自批限制、行锁与状态机，审批通过后只执行一次。
   - 审批 UI 留给 E5；E3 只提供运行时与 API。
@@ -705,9 +705,47 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 - 迁移 head 保持 `0005_action_executions`；`alembic check` 无漂移；演示库 `/odp` 已升级到 head。
 - 线上 API 重启后对 `SH-SMOKE-1` 执行 `UpdateShipmentStatus`：`planned → in_transit` 成功，返回目标、规则结果与 3 个审计 ID；同 key 重放返回同一 execution；非法 `in_transit → planned` 返回 422 `ACTION_CRITERION_FAILED` 且对象 revision 不变，重放返回持久化 failed 视图；时间戳统一为 UTC。
 
+### 6.6 E3-T3 关键决策
+
+1. **审批 API 边界**
+   - 新增 `GET /projects/{id}/action-executions/inbox` 与 `POST .../{execution_id}/approve|reject|cancel`。
+   - 审批箱只返回当前 principal 有权处理的 `pending_approval` 项；直接处理无权审批项返回 403。
+   - 审批 UI 留给 E5；T3 只交付运行时与 API。
+2. **状态机与并发**
+   - approve/reject/cancel 先对 execution 加 `FOR UPDATE`，再锁 approval；所有判断基于锁后状态。
+   - quorum 通过时先提交票、approval `approved` 与 execution `approved`，随后用 `approved → running` 原子抢占并执行；并发审批只有一个请求能抢占。
+   - `execute` 重放遇到 `approved` execution 会恢复执行（崩溃恢复）；其他非 `pending` 状态返回已保存视图。
+   - 审批通过失败时写 `failed` + `action.failed`，不重复写业务数据。
+3. **审批规则**
+   - quorum N 需要 N 张不同主体 approve；同一主体重复投票返回 `APPROVAL_NOT_PENDING`。
+   - 任一 reject 立即将 approval/execution 置为 `rejected`；reject 必须带非空 comment。
+   - high/critical 风险禁止申请人自批，返回 `SELF_APPROVAL_FORBIDDEN`；仅申请人可取消自己的待审批请求。
+   - `owner/admin` 在 E4 租户组落地前继续豁免审批角色检查；审批角色/组快照保存在 approval 上。
+4. **事务性 outbox**
+   - 每条 `sideEffects` 在动作事务内写入且仅写入一条 `outbox_events`；动作回滚时 outbox 一并回滚。
+   - idempotency key 支持 `$param`、`$param.path`、`$now`、`$uuid`、`$action.*` 模板；整值引用保留类型，嵌入字符串引用转为文本。
+   - 未声明 key 时使用 `action_type:execution_id:index`；同一 execution 内重复 key 追加 `:{index}`，超 255 字符改用 SHA-256。
+   - `type=event` + `delivery=outbox` 写声明 payload；webhook/notification 包装为 `{type, delivery, url, template, payload}` 记录但不投递（P1）。
+   - outbox 查询 API 与 worker 投递不在 T3 范围。
+5. **审计与视图**
+   - 审批动作写 `action.approved` / `action.rejected` / `action.cancelled`；`action.cancelled` 是对 PRD 审计事件列表的扩展。
+   - execution/approval 视图新增 `requestedBy`，approval 增加 `decidedAt`；inbox 返回分页执行视图。
+
+### 6.7 E3-T3 验证记录（2026-10-31）
+
+- `tests/test_action_service_pg.py` 扩至 **16 项**：outbox 每副作用恰好一条且重放不新增、审批 quorum 后执行一次、重复审批 409、拒绝需 comment 且不写业务数据、仅申请人可取消、非授权用户不可见/不可审批、两票 quorum、`approved` 崩溃恢复重放。
+- `tests/test_api_actions.py` 扩至 **16 项**：inbox 分页与 `requestedBy`/`decidedAt`、approve/reject/cancel 路由转发 comment、无 body 审批、404/409/403 错误映射、新路由进入 OpenAPI。
+- 全量 `make check`（`ODP_TEST_DATABASE_URL` 指向 PostgreSQL）通过 **177 passed**；ruff、mypy、schema validation 通过；`alembic check` 无漂移，迁移 head 保持 `0005_action_executions`。
+- 本机 PostgreSQL 环境重启后原数据目录丢失；使用 uv 缓存中的 PostgreSQL 16.2 二进制重建 `/private/tmp/odp-pgdata`，重建 `odp_test`/`odp` 并重新迁移、seed。该恢复仅影响本地演示环境，不改仓库配置。
+- 线上 API smoke（demo 库新增临时 `SmokeApprove`，medium risk / quorum 1）：
+  - `execute` 返回 `pending_approval`，inbox 可见；approve 后 `succeeded`，对象 revision 2，outbox 恰好一条。
+  - 同幂等键重放返回同一 execution；再次 approve 返回 409 `APPROVAL_NOT_PENDING`，对象 revision 不变。
+  - reject 缺 comment 返回 422；带 comment 后 `rejected` 且对象保持 revision 1；cancel 后 `cancelled` 且对象保持 revision 1。
+  - 审计包含 `action.requested`、`action.approved`、`action.rejected`、`action.cancelled`、`action.succeeded` 各预期数量。
+
 ## 7. 下次继续的确切步骤
 
-一次只做一项；每项完成、验证、提交后再进入下一项。下一项是 **E3（动作运行时核心）**；以下 E1/E2 记录保留作为历史。
+一次只做一项；每项完成、验证、提交后再进入下一项。下一项是 **E3-T4（执行日志与 Web 动作入口）**；以下 E1/E2 记录保留作为历史。
 
 - [x] **T1：Ontology kernel**
   - 新建 `packages/core/odp_core/ontology/`：
@@ -907,7 +945,7 @@ npm run build
 
 - [x] E3-T1 执行持久化 + 动作契约/预览（迁移 `0005_action_executions`）
 - [x] E3-T2 动作执行核心：执行 API、CEL、规则、审计、幂等
-- [ ] E3-T3 副作用 outbox + 审批运行时
+- [x] E3-T3 副作用 outbox + 审批运行时
 - [ ] E3-T4 执行日志 + Web 动作入口
 - [ ] E3-T5 E3 验收与收口
 

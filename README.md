@@ -10,7 +10,7 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**E1 and E2 complete and accepted; E3-T2 delivered** —
+**E1 and E2 complete and accepted; E3-T3 delivered** —
 repository, local runtime, migrations, health checks, and CI are in place. The
 ontology core includes validation, diff, versioned drafts, publish/rollback,
 template install, seed data, the REST API, Web pages for objects, links, actions,
@@ -39,7 +39,10 @@ mode with REST contract and preview endpoints. E3-T2 adds action execution via
 validation, ordered declarative rules (`createObject`, `modifyObject`,
 `deleteObject`, `createLink`, `deleteLink`), object and action audit events,
 atomic business writes, failure rollback with a persisted `failed` execution,
-and idempotent replay of the original outcome.
+and idempotent replay of the original outcome. E3-T3 adds the approval runtime
+(`inbox`, `approve`, `reject`, `cancel`; quorum; row locking; high-risk
+self-approval blocking; exactly-once execution) and transactional outbox writes
+for every declared side effect with templated idempotency keys.
 Object forms cover basics, properties, primary/title keys, new object types,
 and interface assignment; link forms cover
 from/to, cardinality, foreign keys, many-to-many joins, and reference checks;
@@ -187,7 +190,7 @@ Implemented:
 Deliberately not implemented yet:
 
 - Registration, login, sessions, invitations.
-- Action execution approval runtime, side-effect outbox delivery, and execution log/query APIs (E3-T3 onward).
+- Outbox worker delivery/query APIs and execution log/query REST endpoints (E3-T4 onward; delivery is P1).
 - S3/MinIO-backed import storage adapter; the service uses a local filesystem adapter behind the same interface.
 - Real MCP protocol handling. `POST /mcp` returns `501 MCP_NOT_IMPLEMENTED`.
 
@@ -207,7 +210,8 @@ E1 and E2 are complete and accepted. E3-T1 action execution persistence,
 contracts, preview, target resolution, permissions, and approval snapshots are
 implemented and verified. E3-T2 adds the execution core: `POST .../execute`,
 CEL validation, declarative rules, audit, atomic writes, failure rollback, and
-idempotent outcomes. The next task is E3-T3 approval runtime and side-effect
-outbox delivery. Docker image builds remain a CI/environment check because this machine
+idempotent outcomes. E3-T3 adds the approval runtime and transactional side-effect
+outbox writes. The next task is E3-T4 execution log REST and the Web action entry.
+Docker image builds remain a CI/environment check because this machine
 has no Docker CLI/daemon. Authentication is deferred and must be completed before any real
 customer deployment. See `docs/PROGRESS.md` for the current order.

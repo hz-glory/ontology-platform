@@ -25,6 +25,7 @@ from odp_core.enums import (
     MANAGER_ROLES,
     MEMBER_ROLES,
     OPERATOR_ROLES,
+    ActionApprovalStatus,
     ActionExecutionStatus,
     OntologyVersionStatus,
     ProjectStatus,
@@ -32,6 +33,7 @@ from odp_core.enums import (
 from odp_core.ids import uuid7
 from odp_db.models import (
     ActionApproval,
+    ActionApprovalVote,
     ActionExecution,
     ActionTypeIndex,
     AuditEvent,
@@ -40,6 +42,7 @@ from odp_db.models import (
     ObjectRecord,
     ObjectTypeIndex,
     OntologyVersion,
+    OutboxEvent,
     Project,
 )
 from odp_db.object_service import (
@@ -61,6 +64,12 @@ from odp_db.ontology_service import (
 
 _NUMERIC_PATTERN = re.compile(r"^-?\d+(?:\.\d+)?$")
 _REQUIRED_PATTERN = re.compile(r"'(.+)' is a required property")
+_SIDE_EFFECT_REF_PATTERN = re.compile(
+    r"^\$[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*$"
+)
+_SIDE_EFFECT_TOKEN_PATTERN = re.compile(
+    r"\$([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)"
+)
 
 
 class ActionServiceError(OntologyServiceError):
@@ -190,6 +199,72 @@ class ActionRuleFailed(ActionValidationFailed):
         self.rule_type = rule_type
 
 
+class ActionExecutionNotFound(ActionServiceError):
+    code = "ACTION_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, execution_id: uuid.UUID) -> None:
+        super().__init__(
+            "action execution not found",
+            details=[{"executionId": str(execution_id)}],
+        )
+
+
+class ApprovalNotPending(ActionServiceError):
+    code = "APPROVAL_NOT_PENDING"
+    status_code = 409
+
+    def __init__(self, execution_id: uuid.UUID, status: str) -> None:
+        super().__init__(
+            "approval is not pending",
+            details=[{"executionId": str(execution_id), "status": status}],
+        )
+
+
+class SelfApprovalForbidden(ActionServiceError):
+    code = "SELF_APPROVAL_FORBIDDEN"
+    status_code = 403
+
+    def __init__(self, execution_id: uuid.UUID) -> None:
+        super().__init__(
+            "the requester cannot approve their own high-risk action",
+            details=[{"executionId": str(execution_id)}],
+        )
+
+
+class ActionApprovalPermissionDenied(ActionServiceError):
+    code = "FORBIDDEN"
+    status_code = 403
+
+    def __init__(
+        self,
+        required_roles: Sequence[str],
+        required_groups: Sequence[str],
+        principal_roles: Sequence[str],
+    ) -> None:
+        super().__init__(
+            "principal does not satisfy the approval requirement",
+            details=[
+                {
+                    "requiredRoles": list(required_roles),
+                    "requiredGroups": list(required_groups),
+                    "principalRoles": list(principal_roles),
+                }
+            ],
+        )
+
+
+class ActionCancellationForbidden(ActionServiceError):
+    code = "FORBIDDEN"
+    status_code = 403
+
+    def __init__(self, execution_id: uuid.UUID) -> None:
+        super().__init__(
+            "only the requester can cancel this approval",
+            details=[{"executionId": str(execution_id)}],
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class ActionValidationIssue:
     path: str
@@ -261,6 +336,8 @@ class ActionApprovalView:
     quorum: int
     approval_count: int
     timeout: str | None
+    requested_by: str
+    decided_at: datetime | None
 
     @classmethod
     def from_record(cls, record: ActionApproval) -> ActionApprovalView:
@@ -272,6 +349,8 @@ class ActionApprovalView:
             quorum=record.quorum,
             approval_count=record.approval_count,
             timeout=record.timeout,
+            requested_by=record.requested_by_subject,
+            decided_at=record.decided_at,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -283,6 +362,8 @@ class ActionApprovalView:
             "quorum": self.quorum,
             "approvalCount": self.approval_count,
             "timeout": self.timeout,
+            "requestedBy": self.requested_by,
+            "decidedAt": _utc(self.decided_at).isoformat() if self.decided_at else None,
         }
 
 
@@ -354,6 +435,7 @@ class ActionExecutionView:
     error: dict[str, Any] | None
     audit_event_ids: tuple[str, ...]
     approval: ActionApprovalView | None
+    requested_by: str
     created_at: datetime
     updated_at: datetime
 
@@ -369,9 +451,18 @@ class ActionExecutionView:
             "error": copy.deepcopy(self.error),
             "auditEventIds": list(self.audit_event_ids),
             "approval": self.approval.to_dict() if self.approval is not None else None,
+            "requestedBy": self.requested_by,
             "createdAt": _utc(self.created_at).isoformat(),
             "updatedAt": _utc(self.updated_at).isoformat(),
         }
+
+
+@dataclass(frozen=True, slots=True)
+class ActionExecutionPage:
+    items: tuple[ActionExecutionView, ...]
+    total: int
+    limit: int
+    offset: int
 
 
 def build_parameter_schema(
@@ -694,6 +785,8 @@ class ActionService:
             principal,
             idempotency_key=idempotency_key,
         )
+        if started.status == ActionExecutionStatus.APPROVED.value:
+            return self._run_approved_execution(started.id, principal)
         if started.status != ActionExecutionStatus.PENDING.value:
             return started
 
@@ -709,6 +802,343 @@ class ActionService:
             raise
         return self._execution_view_by_id(execution.id)
 
+    def _run_approved_execution(
+        self,
+        execution_id: uuid.UUID,
+        principal: Principal,
+    ) -> ActionExecutionView:
+        """Run an execution whose approval quorum has been reached, exactly once."""
+
+        execution = self._claim_execution(
+            execution_id, from_status=ActionExecutionStatus.APPROVED
+        )
+        if execution is None:
+            return self._execution_view_by_id(execution_id)
+        try:
+            self._run_execution(execution, principal)
+        except Exception as exc:
+            self.session.rollback()
+            self._fail_execution(execution.id, exc)
+            raise
+        return self._execution_view_by_id(execution.id)
+
+    # ------------------------------------------------------------------
+    # Approval branch
+    # ------------------------------------------------------------------
+
+    def list_approval_inbox(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> ActionExecutionPage:
+        """Return pending approvals the principal is allowed to decide."""
+
+        require_role(principal, OPERATOR_ROLES)
+        project = self._project(project_id, principal)
+        rows = self.session.execute(
+            select(ActionExecution, ActionApproval)
+            .join(ActionApproval, ActionApproval.execution_id == ActionExecution.id)
+            .where(
+                ActionExecution.project_id == project.id,
+                ActionExecution.status == ActionExecutionStatus.PENDING_APPROVAL.value,
+                ActionApproval.status == ActionApprovalStatus.PENDING.value,
+            )
+            .order_by(ActionExecution.created_at.desc(), ActionExecution.id.desc())
+        )
+        visible = [
+            (execution, approval)
+            for execution, approval in rows
+            if self._can_approve(principal, approval)
+        ]
+        page = visible[offset : offset + limit]
+        return ActionExecutionPage(
+            items=tuple(
+                self._execution_view(execution, approval=approval)
+                for execution, approval in page
+            ),
+            total=len(visible),
+            limit=limit,
+            offset=offset,
+        )
+
+    def approve_execution(
+        self,
+        project_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        principal: Principal,
+        *,
+        comment: str | None = None,
+    ) -> ActionExecutionView:
+        """Record an approval vote and run the action when quorum is reached."""
+
+        run = False
+        with self._write():
+            project, execution, approval = self._lock_pending_approval(
+                project_id, execution_id, principal
+            )
+            self._require_approver(principal, approval)
+            self._forbid_self_approval(principal, execution)
+            if self._has_voted(approval, principal):
+                raise ApprovalNotPending(execution.id, "already_voted")
+
+            now = datetime.now(UTC)
+            before_count = approval.approval_count
+            self.session.add(
+                ActionApprovalVote(
+                    tenant_id=project.tenant_id,
+                    project_id=project.id,
+                    approval_id=approval.id,
+                    voter_actor_type=principal.actor_type.value,
+                    voter_actor_id=principal.actor_id,
+                    voter_subject=principal.subject,
+                    decision="approve",
+                    comment=_clean_comment(comment),
+                )
+            )
+            approval.approval_count += 1
+            execution.updated_at = now
+            if approval.approval_count >= approval.quorum:
+                approval.status = ActionApprovalStatus.APPROVED.value
+                approval.decided_at = now
+                execution.status = ActionExecutionStatus.APPROVED.value
+                run = True
+            self._approval_audit(
+                project,
+                principal,
+                execution,
+                approval,
+                event_type="action.approved",
+                decision="approve",
+                comment=_clean_comment(comment),
+                before_status=ActionExecutionStatus.PENDING_APPROVAL.value,
+                before_count=before_count,
+            )
+            self.session.flush()
+            view = self._execution_view(execution, approval=approval)
+
+        if run:
+            return self._run_approved_execution(execution.id, principal)
+        return view
+
+    def reject_execution(
+        self,
+        project_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        principal: Principal,
+        *,
+        comment: str | None = None,
+    ) -> ActionExecutionView:
+        """Reject a pending approval; the action performs no business writes."""
+
+        cleaned = _clean_comment(comment)
+        if not cleaned:
+            raise ActionValidationFailed(
+                [
+                    ActionValidationIssue(
+                        path="comment",
+                        code="MISSING_REQUIRED",
+                        message="a rejection comment is required",
+                    )
+                ]
+            )
+        with self._write():
+            project, execution, approval = self._lock_pending_approval(
+                project_id, execution_id, principal
+            )
+            self._require_approver(principal, approval)
+            if self._has_voted(approval, principal):
+                raise ApprovalNotPending(execution.id, "already_voted")
+
+            now = datetime.now(UTC)
+            self.session.add(
+                ActionApprovalVote(
+                    tenant_id=project.tenant_id,
+                    project_id=project.id,
+                    approval_id=approval.id,
+                    voter_actor_type=principal.actor_type.value,
+                    voter_actor_id=principal.actor_id,
+                    voter_subject=principal.subject,
+                    decision="reject",
+                    comment=cleaned,
+                )
+            )
+            approval.status = ActionApprovalStatus.REJECTED.value
+            approval.decided_at = now
+            execution.status = ActionExecutionStatus.REJECTED.value
+            execution.finished_at = now
+            execution.updated_at = now
+            self._approval_audit(
+                project,
+                principal,
+                execution,
+                approval,
+                event_type="action.rejected",
+                decision="reject",
+                comment=cleaned,
+                before_status=ActionExecutionStatus.PENDING_APPROVAL.value,
+                before_count=approval.approval_count,
+            )
+            self.session.flush()
+            return self._execution_view(execution, approval=approval)
+
+    def cancel_execution(
+        self,
+        project_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        principal: Principal,
+        *,
+        comment: str | None = None,
+    ) -> ActionExecutionView:
+        """Cancel the requester's own pending approval."""
+
+        with self._write():
+            project, execution, approval = self._lock_pending_approval(
+                project_id, execution_id, principal
+            )
+            if principal.subject != execution.actor_subject:
+                raise ActionCancellationForbidden(execution.id)
+            now = datetime.now(UTC)
+            cleaned = _clean_comment(comment)
+            approval.status = ActionApprovalStatus.CANCELLED.value
+            approval.decided_at = now
+            execution.status = ActionExecutionStatus.CANCELLED.value
+            execution.finished_at = now
+            execution.updated_at = now
+            self._approval_audit(
+                project,
+                principal,
+                execution,
+                approval,
+                event_type="action.cancelled",
+                decision="cancel",
+                comment=cleaned,
+                before_status=ActionExecutionStatus.PENDING_APPROVAL.value,
+                before_count=approval.approval_count,
+            )
+            self.session.flush()
+            return self._execution_view(execution, approval=approval)
+
+    def _lock_pending_approval(
+        self,
+        project_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        principal: Principal,
+    ) -> tuple[Project, ActionExecution, ActionApproval]:
+        require_role(principal, OPERATOR_ROLES)
+        project = self._project(project_id, principal)
+        execution = self.session.scalar(
+            select(ActionExecution)
+            .where(
+                ActionExecution.id == execution_id,
+                ActionExecution.project_id == project.id,
+            )
+            .with_for_update()
+        )
+        if execution is None:
+            raise ActionExecutionNotFound(execution_id)
+        approval = self.session.scalar(
+            select(ActionApproval)
+            .where(ActionApproval.execution_id == execution.id)
+            .with_for_update()
+        )
+        if (
+            approval is None
+            or execution.status != ActionExecutionStatus.PENDING_APPROVAL.value
+            or approval.status != ActionApprovalStatus.PENDING.value
+        ):
+            raise ApprovalNotPending(execution.id, execution.status)
+        return project, execution, approval
+
+    @staticmethod
+    def _can_approve(principal: Principal, approval: ActionApproval) -> bool:
+        if not principal.roles.isdisjoint(MANAGER_ROLES):
+            return True
+        required_roles = set(approval.required_roles or ())
+        required_groups = set(approval.required_groups or ())
+        if not required_roles and not required_groups:
+            return True
+        principal_roles = {role.value for role in principal.roles}
+        principal_groups = set(getattr(principal, "groups", ()) or ())
+        return bool(principal_roles & required_roles) or bool(
+            principal_groups & required_groups
+        )
+
+    def _require_approver(self, principal: Principal, approval: ActionApproval) -> None:
+        if self._can_approve(principal, approval):
+            return
+        raise ActionApprovalPermissionDenied(
+            approval.required_roles,
+            approval.required_groups,
+            sorted(role.value for role in principal.roles),
+        )
+
+    def _has_voted(self, approval: ActionApproval, principal: Principal) -> bool:
+        return (
+            self.session.scalar(
+                select(ActionApprovalVote.id).where(
+                    ActionApprovalVote.approval_id == approval.id,
+                    ActionApprovalVote.voter_subject == principal.subject,
+                )
+            )
+            is not None
+        )
+
+    @staticmethod
+    def _forbid_self_approval(principal: Principal, execution: ActionExecution) -> None:
+        governance = execution.action_config.get("governance")
+        governance = governance if isinstance(governance, dict) else {}
+        if (
+            governance.get("riskTier") in {"high", "critical"}
+            and principal.subject == execution.actor_subject
+        ):
+            raise SelfApprovalForbidden(execution.id)
+
+    def _approval_audit(
+        self,
+        project: Project,
+        principal: Principal,
+        execution: ActionExecution,
+        approval: ActionApproval,
+        *,
+        event_type: str,
+        decision: str,
+        comment: str | None,
+        before_status: str,
+        before_count: int,
+    ) -> None:
+        audit = AuditEvent(
+            tenant_id=project.tenant_id,
+            project_id=project.id,
+            actor_type=principal.actor_type.value,
+            actor_id=principal.actor_id,
+            event_type=event_type,
+            resource_type="action_execution",
+            resource_id=str(execution.id),
+            before={
+                "status": before_status,
+                "approvalStatus": ActionApprovalStatus.PENDING.value,
+                "approvalCount": before_count,
+            },
+            after={
+                "status": execution.status,
+                "approvalStatus": approval.status,
+                "approvalCount": approval.approval_count,
+                "decision": decision,
+                "comment": comment,
+            },
+            event_metadata={
+                "actionType": execution.action_type,
+                "actionVersion": execution.action_version,
+                "approvalId": str(approval.id),
+            },
+        )
+        self.session.add(audit)
+        self.session.flush()
+        execution.audit_event_ids = [*execution.audit_event_ids, str(audit.id)]
+
     # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
@@ -722,13 +1152,18 @@ class ActionService:
             self.session.rollback()
             raise
 
-    def _claim_execution(self, execution_id: uuid.UUID) -> ActionExecution | None:
+    def _claim_execution(
+        self,
+        execution_id: uuid.UUID,
+        *,
+        from_status: ActionExecutionStatus = ActionExecutionStatus.PENDING,
+    ) -> ActionExecution | None:
         now = datetime.now(UTC)
         result = self.session.execute(
             update(ActionExecution)
             .where(
                 ActionExecution.id == execution_id,
-                ActionExecution.status == ActionExecutionStatus.PENDING.value,
+                ActionExecution.status == from_status.value,
             )
             .values(
                 status=ActionExecutionStatus.RUNNING.value,
@@ -745,7 +1180,7 @@ class ActionService:
     def _execution_view_by_id(self, execution_id: uuid.UUID) -> ActionExecutionView:
         execution = self.session.get(ActionExecution, execution_id)
         if execution is None:
-            raise ActionServiceError("action execution not found")
+            raise ActionExecutionNotFound(execution_id)
         return self._execution_view(execution)
 
     def _run_execution(self, execution: ActionExecution, principal: Principal) -> None:
@@ -1372,7 +1807,154 @@ class ActionService:
             else:
                 raise ActionRuleNotSupported(index, str(rule_type))
 
-        return {"rules": outcomes, "objects": records, "links": links}
+        side_effects = self._write_side_effects(
+            project, contract, execution, context, created
+        )
+        return {
+            "rules": outcomes,
+            "objects": records,
+            "links": links,
+            "sideEffects": side_effects,
+        }
+
+    def _write_side_effects(
+        self,
+        project: Project,
+        contract: ActionContract,
+        execution: ActionExecution,
+        context: Mapping[str, Any],
+        created: Mapping[str, dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Write one transactional outbox row per declared side effect."""
+
+        written: list[dict[str, Any]] = []
+        used_keys: set[str] = set()
+        for index, effect in enumerate(contract.side_effects):
+            if not isinstance(effect, Mapping):
+                continue
+            effect_type = str(effect.get("type") or "event")
+            delivery = str(effect.get("delivery") or "outbox")
+            topic = effect.get("topic")
+            if not isinstance(topic, str) or not topic:
+                topic = str(effect.get("url") or effect_type)
+            try:
+                payload = self._resolve_side_effect_value(
+                    effect.get("payload") or {},
+                    context,
+                    created,
+                    index=index,
+                )
+                raw_key = effect.get("idempotencyKey")
+                if isinstance(raw_key, str) and raw_key:
+                    key = self._resolve_side_effect_template(
+                        raw_key, context, created, index=index
+                    )
+                else:
+                    key = f"{execution.action_type}:{execution.id}:{index}"
+            except ActionRuleFailed as exc:
+                raise ActionValidationFailed(
+                    [
+                        ActionValidationIssue(
+                            path=f"sideEffects[{index}]",
+                            code="INVALID_SIDE_EFFECT",
+                            message=exc.message,
+                        )
+                    ]
+                ) from exc
+
+            if not isinstance(payload, dict):
+                payload = {"value": payload}
+            if effect_type != "event" or delivery != "outbox":
+                payload = {
+                    "type": effect_type,
+                    "delivery": delivery,
+                    "url": effect.get("url"),
+                    "template": effect.get("template"),
+                    "payload": payload,
+                }
+            if key in used_keys:
+                key = f"{key}:{index}"
+            used_keys.add(key)
+            if len(key) > 255:
+                key = hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+            event = OutboxEvent(
+                tenant_id=project.tenant_id,
+                project_id=project.id,
+                topic=topic[:120],
+                payload=copy.deepcopy(payload),
+                status="pending",
+                idempotency_key=key,
+            )
+            self.session.add(event)
+            self.session.flush()
+            written.append(
+                {
+                    "index": index,
+                    "type": effect_type,
+                    "delivery": delivery,
+                    "topic": topic[:120],
+                    "idempotencyKey": key,
+                    "outboxEventId": str(event.id),
+                }
+            )
+        return written
+
+    def _resolve_side_effect_value(
+        self,
+        value: Any,
+        context: Mapping[str, Any],
+        created: Mapping[str, dict[str, Any]],
+        *,
+        index: int,
+    ) -> Any:
+        if isinstance(value, dict):
+            return {
+                str(name): self._resolve_side_effect_value(
+                    item, context, created, index=index
+                )
+                for name, item in value.items()
+            }
+        if isinstance(value, list):
+            return [
+                self._resolve_side_effect_value(item, context, created, index=index)
+                for item in value
+            ]
+        if not isinstance(value, str):
+            return copy.deepcopy(value)
+        if _SIDE_EFFECT_REF_PATTERN.fullmatch(value):
+            return self._resolve_value(
+                value, context, created, index=index, rule_type="sideEffect"
+            )
+        return self._resolve_side_effect_template(
+            value, context, created, index=index
+        )
+
+    def _resolve_side_effect_template(
+        self,
+        template: str,
+        context: Mapping[str, Any],
+        created: Mapping[str, dict[str, Any]],
+        *,
+        index: int,
+    ) -> str:
+        def replace(match: re.Match[str]) -> str:
+            resolved = self._resolve_value(
+                f"${match.group(1)}",
+                context,
+                created,
+                index=index,
+                rule_type="sideEffect",
+            )
+            if resolved is None:
+                return ""
+            if isinstance(resolved, bool):
+                return "true" if resolved else "false"
+            if isinstance(resolved, (dict, list)):
+                return json.dumps(resolved, ensure_ascii=False, sort_keys=True)
+            return str(resolved)
+
+        return _SIDE_EFFECT_TOKEN_PATTERN.sub(replace, template)
 
     def _rule_object(
         self,
@@ -1848,6 +2430,7 @@ class ActionService:
             error=copy.deepcopy(execution.error),
             audit_event_ids=tuple(execution.audit_event_ids),
             approval=(ActionApprovalView.from_record(approval) if approval is not None else None),
+            requested_by=execution.actor_subject,
             created_at=execution.created_at,
             updated_at=execution.updated_at,
         )
@@ -1965,6 +2548,13 @@ def _utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
+
+
+def _clean_comment(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned or None
 
 
 def _iso_timestamp(value: datetime) -> str:

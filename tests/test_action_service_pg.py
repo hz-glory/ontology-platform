@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
 from odp_db.action_service import (
+    ActionApprovalPermissionDenied,
+    ActionCancellationForbidden,
     ActionCriterionFailed,
     ActionExecutionConflict,
     ActionPermissionDenied,
@@ -22,13 +24,17 @@ from odp_db.action_service import (
     ActionTargetAmbiguous,
     ActionTargetNotFound,
     ActionValidationFailed,
+    ApprovalNotPending,
+    SelfApprovalForbidden,
 )
 from odp_db.models import (
     ActionApproval,
+    ActionApprovalVote,
     ActionExecution,
     AuditEvent,
     ObjectLink,
     ObjectRecord,
+    OutboxEvent,
     Project,
     Tenant,
 )
@@ -191,6 +197,35 @@ def _shipment_parameters(*, status: str = "in_transit") -> dict[str, Any]:
     }
 
 
+def _principal(tenant_id: uuid.UUID, subject: str) -> Principal:
+    return Principal(
+        subject=subject,
+        actor_type=ActorType.DEVELOPMENT,
+        roles=frozenset({Role.OWNER}),
+        tenant_id=tenant_id,
+        is_development=True,
+    )
+
+
+def _create_refund(project_context: ProjectContext, primary_key: str) -> None:
+    with _session() as session:
+        ObjectService(session).create_object(
+            project_context.project_id,
+            "Refund",
+            {
+                "refundId": primary_key,
+                "refundNumber": f"REF-{primary_key}",
+                "amount": {"amount": "25.00", "currency": "CNY"},
+                "status": "pending",
+                "reason": "damaged item",
+                "requestedAt": "2026-10-28T10:00:00Z",
+                "orderId": "O-1",
+            },
+            project_context.principal,
+            idempotency_key=f"create-{primary_key}",
+        )
+
+
 def _publish_actions(
     project_id: uuid.UUID,
     principal: Principal,
@@ -312,11 +347,121 @@ def _custom_actions() -> list[dict[str, Any]]:
                 "autonomy": {"requiresHumanApproval": False},
             },
         },
+        {
+            "apiName": "ApproveRefundGated",
+            "displayName": "Approve refund with approval",
+            "description": "Approve a refund after a human approval.",
+            "status": "active",
+            "parameters": [
+                {
+                    "name": "refund",
+                    "displayName": "Refund",
+                    "dataType": {"type": "objectRef", "objectType": "Refund"},
+                    "required": True,
+                },
+                {
+                    "name": "approvedAmount",
+                    "displayName": "Approved amount",
+                    "dataType": {"type": "shared", "sharedPropertyType": "Money"},
+                    "required": True,
+                },
+                {
+                    "name": "reason",
+                    "displayName": "Reason",
+                    "dataType": {"type": "string"},
+                    "required": True,
+                },
+            ],
+            "rules": [
+                {
+                    "type": "modifyObject",
+                    "object": "$refund",
+                    "assignments": {
+                        "status": "approved",
+                        "approvedAmount": "$approvedAmount",
+                        "decidedAt": "$now",
+                        "decisionNotes": "$reason",
+                    },
+                }
+            ],
+            "permissions": {"execute": {"roles": ["finance-approver"]}},
+            "audit": {"enabled": True},
+            "governance": {
+                "riskTier": "high",
+                "autonomy": {
+                    "maxLevel": "L3",
+                    "requiresHumanApproval": True,
+                    "approval": {
+                        "roles": ["finance-approver"],
+                        "quorum": 1,
+                        "timeout": "PT24H",
+                    },
+                },
+            },
+            "sideEffects": [
+                {
+                    "type": "event",
+                    "topic": "retail.refund.approved.test",
+                    "payload": {
+                        "refundId": "$refund.refundId",
+                        "approvedAmount": "$approvedAmount",
+                    },
+                    "delivery": "outbox",
+                    "idempotencyKey": "$refund.refundId:$action.id",
+                }
+            ],
+        },
+        {
+            "apiName": "ApproveShipmentQuorum",
+            "displayName": "Approve shipment with two approvers",
+            "description": "Deliver a shipment after two human approvals.",
+            "status": "active",
+            "parameters": [
+                {
+                    "name": "shipment",
+                    "displayName": "Shipment",
+                    "dataType": {"type": "objectRef", "objectType": "Shipment"},
+                    "required": True,
+                }
+            ],
+            "rules": [
+                {
+                    "type": "modifyObject",
+                    "object": "$shipment",
+                    "assignments": {"status": "delivered"},
+                }
+            ],
+            "permissions": {"execute": {"roles": ["logistics-operator"]}},
+            "governance": {
+                "riskTier": "medium",
+                "autonomy": {
+                    "requiresHumanApproval": True,
+                    "approval": {
+                        "roles": ["logistics-approver"],
+                        "quorum": 2,
+                        "timeout": "PT24H",
+                    },
+                },
+            },
+        },
     ]
 
 
 def _count(session: Session, model: type[Any]) -> int:
     return int(session.scalar(select(func.count()).select_from(model)) or 0)
+
+
+def _side_effect_events(
+    session: Session, project_id: uuid.UUID, topic: str
+) -> list[OutboxEvent]:
+    return list(
+        session.scalars(
+            select(OutboxEvent).where(
+                OutboxEvent.project_id == project_id,
+                OutboxEvent.topic == topic,
+            )
+        )
+    )
 
 
 def test_contract_and_preview_do_not_write(project_context: ProjectContext) -> None:
@@ -693,7 +838,7 @@ def test_execute_criterion_failure_rolls_back_business_writes(
         ActionService(session).execute(
             project_context.project_id,
             "UpdateShipmentStatus",
-            _shipment_parameters(status="delivered"),
+            _shipment_parameters(status="planned"),
             project_context.principal,
             idempotency_key="shipment-bad-1",
         )
@@ -753,7 +898,7 @@ def test_execute_criterion_failure_rolls_back_business_writes(
         replay = ActionService(session).execute(
             project_context.project_id,
             "UpdateShipmentStatus",
-            _shipment_parameters(status="delivered"),
+            _shipment_parameters(status="planned"),
             project_context.principal,
             idempotency_key="shipment-bad-1",
         )
@@ -898,3 +1043,598 @@ def test_execute_creates_updates_and_deletes_rules(project_context: ProjectConte
             )
         )
         assert len(archived) == 1
+
+
+def test_execute_writes_one_outbox_event_per_side_effect(
+    project_context: ProjectContext,
+) -> None:
+    with _session() as session:
+        execution = ActionService(session).execute(
+            project_context.project_id,
+            "UpdateShipmentStatus",
+            _shipment_parameters(),
+            project_context.principal,
+            idempotency_key="shipment-outbox-1",
+        )
+    assert execution.status == "succeeded"
+    assert execution.result is not None
+    assert execution.result["sideEffects"] == [
+        {
+            "index": 0,
+            "type": "event",
+            "delivery": "outbox",
+            "topic": "retail.shipment.status_changed",
+            "idempotencyKey": f"SH-1:{execution.id}",
+            "outboxEventId": execution.result["sideEffects"][0]["outboxEventId"],
+        }
+    ]
+
+    with _session() as session:
+        events = _side_effect_events(
+            session,
+            project_context.project_id,
+            "retail.shipment.status_changed",
+        )
+        assert len(events) == 1
+        event = events[0]
+        assert event.status == "pending"
+        assert event.attempts == 0
+        assert event.idempotency_key == f"SH-1:{execution.id}"
+        assert event.payload == {
+            "shipmentId": "SH-1",
+            "from": "planned",
+            "to": "in_transit",
+        }
+        assert str(event.id) == execution.result["sideEffects"][0]["outboxEventId"]
+
+    with _session() as session:
+        replay = ActionService(session).execute(
+            project_context.project_id,
+            "UpdateShipmentStatus",
+            _shipment_parameters(),
+            project_context.principal,
+            idempotency_key="shipment-outbox-1",
+        )
+    assert replay.id == execution.id
+
+    with pytest.raises(ActionCriterionFailed), _session() as session:
+        ActionService(session).execute(
+            project_context.project_id,
+            "UpdateShipmentStatus",
+            _shipment_parameters(status="planned"),
+            project_context.principal,
+            idempotency_key="shipment-outbox-bad-1",
+        )
+
+    with _session() as session:
+        assert (
+            len(
+                _side_effect_events(
+                    session,
+                    project_context.project_id,
+                    "retail.shipment.status_changed",
+                )
+            )
+            == 1
+        )
+
+
+def test_approval_runs_after_quorum_and_writes_once(
+    project_context: ProjectContext,
+) -> None:
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        _custom_actions(),
+    )
+    approver = _principal(project_context.tenant_id, "e3-finance-approver")
+
+    with _session() as session:
+        pending = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveRefundGated",
+            _parameters(),
+            project_context.principal,
+            idempotency_key="gated-approval-1",
+        )
+    assert pending.status == "pending_approval"
+    assert pending.approval is not None
+    assert pending.approval.status == "pending"
+    assert pending.approval.approval_count == 0
+    assert pending.approval.requested_by == project_context.principal.subject
+    assert pending.requested_by == project_context.principal.subject
+
+    with _session() as session:
+        inbox = ActionService(session).list_approval_inbox(
+            project_context.project_id, approver
+        )
+    assert inbox.total == 1
+    assert inbox.items[0].id == pending.id
+
+    with pytest.raises(SelfApprovalForbidden), _session() as session:
+        ActionService(session).approve_execution(
+            project_context.project_id,
+            pending.id,
+            project_context.principal,
+            comment="self",
+        )
+
+    with _session() as session:
+        refund = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == project_context.project_id,
+                ObjectRecord.object_type == "Refund",
+                ObjectRecord.primary_key == "RF-1",
+            )
+        )
+        assert refund is not None
+        assert refund.data["status"] == "pending"
+        assert refund.revision == 1
+        assert (
+            _side_effect_events(
+                session,
+                project_context.project_id,
+                "retail.refund.approved.test",
+            )
+            == []
+        )
+
+    with _session() as session:
+        done = ActionService(session).approve_execution(
+            project_context.project_id,
+            pending.id,
+            approver,
+            comment="approved by finance",
+        )
+    assert done.id == pending.id
+    assert done.status == "succeeded"
+    assert done.approval is not None
+    assert done.approval.status == "approved"
+    assert done.approval.approval_count == 1
+    assert done.result is not None
+    assert [rule["type"] for rule in done.result["rules"]] == ["modifyObject"]
+
+    with _session() as session:
+        refund = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == project_context.project_id,
+                ObjectRecord.object_type == "Refund",
+                ObjectRecord.primary_key == "RF-1",
+            )
+        )
+        assert refund is not None
+        assert refund.data["status"] == "approved"
+        assert refund.data["decisionNotes"] == "approved by finance"
+        assert refund.data["approvedAmount"] == {
+            "amount": 50.0,
+            "currency": "CNY",
+        }
+        assert refund.revision == 2
+
+        approval = session.scalar(
+            select(ActionApproval).where(ActionApproval.execution_id == pending.id)
+        )
+        assert approval is not None
+        assert approval.status == "approved"
+        assert approval.approval_count == 1
+        assert approval.decided_at is not None
+
+        votes = list(
+            session.scalars(
+                select(ActionApprovalVote).where(
+                    ActionApprovalVote.approval_id == approval.id
+                )
+            )
+        )
+        assert len(votes) == 1
+        assert votes[0].voter_subject == approver.subject
+        assert votes[0].decision == "approve"
+        assert votes[0].comment == "approved by finance"
+
+        events = _side_effect_events(
+            session,
+            project_context.project_id,
+            "retail.refund.approved.test",
+        )
+        assert len(events) == 1
+        assert events[0].idempotency_key == f"RF-1:{pending.id}"
+        assert events[0].payload == {
+            "refundId": "RF-1",
+            "approvedAmount": {"amount": 50.0, "currency": "CNY"},
+        }
+
+        audits = list(
+            session.scalars(
+                select(AuditEvent).where(
+                    AuditEvent.resource_id == str(pending.id)
+                )
+            )
+        )
+        assert {audit.event_type for audit in audits} == {
+            "action.requested",
+            "action.approved",
+            "action.succeeded",
+        }
+        assert set(done.audit_event_ids) == {str(audit.id) for audit in audits} | {
+            str(
+                session.scalar(
+                    select(AuditEvent.id).where(
+                        AuditEvent.project_id == project_context.project_id,
+                        AuditEvent.event_type == "object.updated",
+                        AuditEvent.resource_id == str(refund.id),
+                    )
+                )
+            )
+        }
+
+    with pytest.raises(ApprovalNotPending), _session() as session:
+        ActionService(session).approve_execution(
+            project_context.project_id,
+            pending.id,
+            approver,
+            comment="again",
+        )
+
+    with _session() as session:
+        replay = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveRefundGated",
+            _parameters(),
+            project_context.principal,
+            idempotency_key="gated-approval-1",
+        )
+        assert replay.id == pending.id
+        assert replay.status == "succeeded"
+        refund = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.object_type == "Refund",
+                ObjectRecord.primary_key == "RF-1",
+            )
+        )
+        assert refund is not None
+        assert refund.revision == 2
+
+
+def test_reject_and_cancel_do_not_write_business_data(
+    project_context: ProjectContext,
+) -> None:
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        _custom_actions(),
+    )
+    _create_refund(project_context, "RF-2")
+    _create_refund(project_context, "RF-3")
+    approver = _principal(project_context.tenant_id, "e3-finance-approver")
+
+    with _session() as session:
+        rejected_request = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveRefundGated",
+            _parameters(primary_key="RF-2"),
+            project_context.principal,
+            idempotency_key="gated-reject-1",
+        )
+    assert rejected_request.status == "pending_approval"
+
+    with pytest.raises(ActionValidationFailed), _session() as session:
+        ActionService(session).reject_execution(
+            project_context.project_id,
+            rejected_request.id,
+            approver,
+        )
+
+    with _session() as session:
+        rejected = ActionService(session).reject_execution(
+            project_context.project_id,
+            rejected_request.id,
+            approver,
+            comment="amount does not match",
+        )
+    assert rejected.status == "rejected"
+    assert rejected.approval is not None
+    assert rejected.approval.status == "rejected"
+
+    with _session() as session:
+        refund = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == project_context.project_id,
+                ObjectRecord.object_type == "Refund",
+                ObjectRecord.primary_key == "RF-2",
+            )
+        )
+        assert refund is not None
+        assert refund.data["status"] == "pending"
+        assert refund.revision == 1
+        assert (
+            _side_effect_events(
+                session,
+                project_context.project_id,
+                "retail.refund.approved.test",
+            )
+            == []
+        )
+        audit = session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.resource_id == str(rejected_request.id),
+                AuditEvent.event_type == "action.rejected",
+            )
+        )
+        assert audit is not None
+        assert audit.after is not None
+        assert audit.after["comment"] == "amount does not match"
+
+    with pytest.raises(ApprovalNotPending), _session() as session:
+        ActionService(session).reject_execution(
+            project_context.project_id,
+            rejected_request.id,
+            approver,
+            comment="again",
+        )
+
+    with _session() as session:
+        cancelled_request = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveRefundGated",
+            _parameters(primary_key="RF-3"),
+            project_context.principal,
+            idempotency_key="gated-cancel-1",
+        )
+    assert cancelled_request.status == "pending_approval"
+
+    with pytest.raises(ActionCancellationForbidden), _session() as session:
+        ActionService(session).cancel_execution(
+            project_context.project_id,
+            cancelled_request.id,
+            approver,
+        )
+
+    with _session() as session:
+        cancelled = ActionService(session).cancel_execution(
+            project_context.project_id,
+            cancelled_request.id,
+            project_context.principal,
+            comment="no longer needed",
+        )
+    assert cancelled.status == "cancelled"
+    assert cancelled.approval is not None
+    assert cancelled.approval.status == "cancelled"
+
+    with _session() as session:
+        refund = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == project_context.project_id,
+                ObjectRecord.object_type == "Refund",
+                ObjectRecord.primary_key == "RF-3",
+            )
+        )
+        assert refund is not None
+        assert refund.data["status"] == "pending"
+        assert refund.revision == 1
+        assert (
+            _side_effect_events(
+                session,
+                project_context.project_id,
+                "retail.refund.approved.test",
+            )
+            == []
+        )
+        inbox = ActionService(session).list_approval_inbox(
+            project_context.project_id, approver
+        )
+        assert inbox.total == 0
+
+
+def test_approval_quorum_requires_two_distinct_votes(
+    project_context: ProjectContext,
+) -> None:
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        _custom_actions(),
+    )
+    first = _principal(project_context.tenant_id, "e3-quorum-a")
+    second = _principal(project_context.tenant_id, "e3-quorum-b")
+
+    with _session() as session:
+        pending = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveShipmentQuorum",
+            {"shipment": {"objectType": "Shipment", "primaryKey": "SH-1"}},
+            project_context.principal,
+            idempotency_key="quorum-1",
+        )
+    assert pending.status == "pending_approval"
+    assert pending.approval is not None
+    assert pending.approval.quorum == 2
+
+    with _session() as session:
+        after_first = ActionService(session).approve_execution(
+            project_context.project_id,
+            pending.id,
+            first,
+        )
+    assert after_first.status == "pending_approval"
+    assert after_first.approval is not None
+    assert after_first.approval.approval_count == 1
+
+    with _session() as session:
+        shipment = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.object_type == "Shipment",
+                ObjectRecord.primary_key == "SH-1",
+            )
+        )
+        assert shipment is not None
+        assert shipment.data["status"] == "planned"
+
+    with pytest.raises(ApprovalNotPending), _session() as session:
+        ActionService(session).approve_execution(
+            project_context.project_id,
+            pending.id,
+            first,
+        )
+
+    with _session() as session:
+        after_second = ActionService(session).approve_execution(
+            project_context.project_id,
+            pending.id,
+            second,
+            comment="second approval",
+        )
+    assert after_second.status == "succeeded"
+    assert after_second.approval is not None
+    assert after_second.approval.status == "approved"
+    assert after_second.approval.approval_count == 2
+
+    with _session() as session:
+        shipment = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.object_type == "Shipment",
+                ObjectRecord.primary_key == "SH-1",
+            )
+        )
+        assert shipment is not None
+        assert shipment.data["status"] == "delivered"
+        assert shipment.revision == 2
+
+
+def test_unauthorized_user_cannot_see_or_decide_approval(
+    project_context: ProjectContext,
+) -> None:
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        _custom_actions(),
+    )
+    outsider = Principal(
+        subject="e3-outsider",
+        actor_type=ActorType.DEVELOPMENT,
+        roles=frozenset({Role.OPERATOR}),
+        tenant_id=project_context.tenant_id,
+        is_development=True,
+    )
+
+    with _session() as session:
+        pending = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveRefundGated",
+            _parameters(),
+            project_context.principal,
+            idempotency_key="gated-outsider-1",
+        )
+    assert pending.status == "pending_approval"
+
+    with _session() as session:
+        inbox = ActionService(session).list_approval_inbox(
+            project_context.project_id, outsider
+        )
+    assert inbox.total == 0
+
+    with pytest.raises(ActionApprovalPermissionDenied), _session() as session:
+        ActionService(session).approve_execution(
+            project_context.project_id,
+            pending.id,
+            outsider,
+            comment="not my role",
+        )
+
+    with _session() as session:
+        refund = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == project_context.project_id,
+                ObjectRecord.object_type == "Refund",
+                ObjectRecord.primary_key == "RF-1",
+            )
+        )
+        assert refund is not None
+        assert refund.data["status"] == "pending"
+        assert refund.revision == 1
+
+
+def test_execute_replay_resumes_approved_execution_once(
+    project_context: ProjectContext,
+) -> None:
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        _custom_actions(),
+    )
+
+    with _session() as session:
+        pending = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveRefundGated",
+            _parameters(),
+            project_context.principal,
+            idempotency_key="gated-recovery-1",
+        )
+    assert pending.status == "pending_approval"
+
+    # Simulate a crash after the quorum commit but before the claim/run step.
+    with _session() as session:
+        execution = session.get(ActionExecution, pending.id)
+        approval = session.scalar(
+            select(ActionApproval).where(ActionApproval.execution_id == pending.id)
+        )
+        assert execution is not None
+        assert approval is not None
+        execution.status = "approved"
+        approval.status = "approved"
+        approval.approval_count = 1
+        session.commit()
+
+    with _session() as session:
+        resumed = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveRefundGated",
+            _parameters(),
+            project_context.principal,
+            idempotency_key="gated-recovery-1",
+        )
+    assert resumed.id == pending.id
+    assert resumed.status == "succeeded"
+
+    with _session() as session:
+        refund = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == project_context.project_id,
+                ObjectRecord.object_type == "Refund",
+                ObjectRecord.primary_key == "RF-1",
+            )
+        )
+        assert refund is not None
+        assert refund.data["status"] == "approved"
+        assert refund.revision == 2
+        assert (
+            len(
+                _side_effect_events(
+                    session,
+                    project_context.project_id,
+                    "retail.refund.approved.test",
+                )
+            )
+            == 1
+        )
+
+    with _session() as session:
+        replay = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveRefundGated",
+            _parameters(),
+            project_context.principal,
+            idempotency_key="gated-recovery-1",
+        )
+    assert replay.id == pending.id
+    assert replay.status == "succeeded"
+
+    with _session() as session:
+        refund = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == project_context.project_id,
+                ObjectRecord.object_type == "Refund",
+                ObjectRecord.primary_key == "RF-1",
+            )
+        )
+        assert refund is not None
+        assert refund.revision == 2
