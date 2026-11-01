@@ -52,7 +52,7 @@ export default async function IntegrationsPage({ params }: IntegrationsPageProps
       <PageHeader
         eyebrow="Data integration"
         title="数据集成"
-        description="把 ERP/MES/CRM/HRM 源表绑定到已发布本体。连接 → 数据集 → 映射 → 校验/预览 → 同步 → 对象浏览。当前执行 PostgreSQL 源；REST/CSV 在 D2 后续接入。"
+        description="把 ERP/MES/CRM/HRM 源表或 API 绑定到已发布本体。连接 → 数据集 → 映射 → 校验/预览 → 同步 → 对象浏览。当前执行 PostgreSQL 与 REST/JSON（GET）；CSV/文件连接器与质量指标在 D2 后续接入。"
         actions={
           <>
             <Badge tone="accent">{connections.items.length} 连接</Badge>

@@ -10,17 +10,26 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | D2 集成中心 v1：调度/重试与血缘视图完成；连接器/质量待做；认证延后 D9 |
+| 当前里程碑   | D2 集成中心 v1：调度/重试、血缘、REST/JSON 完成；CSV/质量待做；认证延后 D9 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
-| Demo 路线 | D0 完成；D1 完成；D2 进行中（调度/重试、血缘已交付）；D3–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
+| Demo 路线 | D0 完成；D1 完成；D2 进行中（调度/重试、血缘、REST/JSON 已交付）；D3–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
 | 产品化    | 原 E4（认证/多租户/成员/组/Onboarding）延后到 D9               |
 | 工作区     | 本文件提交后应保持 clean                                |
 
 
 ### 本轮已完成
 
+- **D2-T3 完成：REST/JSON 连接器（连接测试、剖析、预览、增量同步）**
+  - 连接类型 `rest`：`baseUrl` + 可选 `headers`、`testPath`、`timeoutSeconds`；连接测试读取测试路径并校验 JSON；`Authorization`、token 等请求头读取时脱敏。
+  - 数据集类型 `api`：`physicalRef` 为相对路径或绝对 URL；`config` 支持 `recordsPath`、`params`、`headers`、`primaryKey`、`watermarkParam`。当前仅执行 GET，响应上限 50 MB，超时默认 10 秒。
+  - 剖析：读取 JSON 数组，按字段出现顺序推断类型、可空性与样例；未声明主键时按 `id` / `*Id` / `*_id` 且值唯一的列推断。
+  - 同步：全量读取；增量先按 watermark 客户端过滤，并在配置了 `watermarkParam` 时把上次 watermark 作为查询参数发送；watermark 统一为 UTC ISO 时间；行错误隔离、tombstone、跳过未变对象、调度与血缘复用既有链路。
+  - 约束：PostgreSQL 数据集必须为 `table|view`，REST 必须为 `api`；CSV/文件连接器仍返回 `CONNECTOR_NOT_READY`。
+  - Web：连接表单支持 PostgreSQL / REST 切换与 REST 字段；数据集表单按连接类型切换 `table/view` 或 `api`，并暴露 recordsPath、主键列、watermark 参数与请求参数；数据集卡片展示 REST 配置摘要。
+  - 验收：新增 `tests/test_integration_rest_pg.py` 3/3（本地 HTTP 源验证连接测试、剖析、预览、全量/增量、watermark 参数、失败状态与类型校验）；全量 `make check` **194 passed**；演示库通过 UI 创建 REST 连接与数据集并剖析 5 行/7 列，随后将 Supplier 映射临时指向 REST 数据集完成全量同步（读 5、跳过 5），再把映射恢复至 `mes.supplier`。
+  - 限制：REST 连接器 v1 只支持 GET，不含分页、POST 查询、OAuth 刷新与字段级质量指标；CSV/文件和剖析质量指标仍在 D2 后续。
 - **D2-T2 完成：数据血缘视图（连接 → 数据集 → 对象类型 → 动作）**
   - 新增 `GET /api/v1/projects/{project_id}/lineage`：按连接分组数据集，再挂载对象映射与目标动作；附带对象数、字段/关系数、最近运行状态、运行时间、剖析行数与列数。
   - 未绑定数据源的对象类型单独返回，页面以警示面板展示，便于在 D3 前补齐映射。
@@ -346,7 +355,7 @@ npm run build
 | E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等  | 完成并验收      |
 | D0 | 差距盘点、演示定义、路线图                    | 完成         |
 | D1 | 本体数据绑定：数据集、字段映射、同步骨架             | 完成并验收     |
-| D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 调度/重试、血缘完成；连接器/质量待做 |
+| D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 调度/重试、血缘、REST/JSON 完成；CSV/质量待做 |
 | D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 待开始        |
 | D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 待开始        |
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 待开始        |
@@ -356,7 +365,7 @@ npm run build
 | D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）    | 延后         |
 | —  | 审批箱 UI、API Key、Helm/监控/备份/压测        | 产品化后       |
 
-D1 已完成并验收（后端 + 映射 UI），D2 已交付同步调度/重试与血缘视图。每完成一个任务后暂停复盘，不自动跨里程碑。D0/D1 的完整盘点和制造业案例见
+D1 已完成并验收（后端 + 映射 UI），D2 已交付同步调度/重试、血缘视图与 REST/JSON 连接器。每完成一个任务后暂停复盘，不自动跨里程碑。D0/D1 的完整盘点和制造业案例见
 `docs/palantir-gap-and-demo-roadmap.md`。
 
 ### 3.2 认证与多租户（延后到 D9）
@@ -1110,6 +1119,16 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验收：`test_integration_sync_pg.py` 7/7；演示库显示 MES 演示库 → MES supplier → Supplier（5 对象、5 字段、每日计划、最近运行成功），并列出 Order/Refund/RefundDecision/SKU/Shipment 5 个未映射类型；浏览器聚焦交互与截图通过。
 - 限制：血缘末端目前到动作；外部写回目标（ERP/MES 表或 API）在 D4 outbox 投递后补充。REST/CSV 连接器与剖析质量指标仍属 D2 后续。
 
+### 9.9 D2-T3 交付记录：REST/JSON 连接器（2026-11-01）
+
+- 连接：`type=rest`，配置 `baseUrl`、`testPath`、`timeoutSeconds`（0.5–60 秒）、`headers`；连接测试实际发起 GET 并校验 JSON。
+- 数据集：`kind=api`，`physicalRef` 支持相对路径与绝对 URL；`recordsPath` 支持点号路径；`params` 与数据集级 `headers` 合并到请求；`primaryKey` 可显式声明；`watermarkParam` 指定增量查询参数。
+- 剖析：从响应记录提取字段、类型、可空性、最多 3 个样例与行数；主键未声明时做唯一性推断。
+- 同步：客户端 watermark 过滤 + 可选服务端参数；按 watermark/主键稳定排序；watermark 统一 UTC；错误行写 `sync_errors`，部分失败不推进 watermark。
+- 安全：`Authorization`、`api-key` 等请求头在连接读取时脱敏；响应体上限 50 MB；仅 GET。
+- 验收：`tests/test_integration_rest_pg.py` 3/3；全量 `make check` **194 passed**；演示库 REST 连接 → 数据集 → 剖析 5 行/7 列 → Supplier 映射全量同步 → 恢复 PostgreSQL 映射全量同步均成功；Web lint/typecheck/build 通过，headless Chrome 完成表单创建、连接测试、数据集创建与剖析。
+- 限制：GET-only、无分页/游标、无 OAuth 刷新、无 CSV/文件连接器与质量指标。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1241,7 +1260,8 @@ npm run build
 - [x] D1 映射 UI：连接/数据集管理、字段映射表单、预览与同步运行页
 - [x] D2-T1 同步调度与失败重试：计划配置、job_queue 入队、单飞、重试链路
 - [x] D2-T2 数据血缘：connection → dataset → object type → action，Web 可查
-- [ ] D2 其余：REST/CSV 连接器、剖析质量指标
+- [x] D2-T3 REST/JSON 连接器：连接测试、recordsPath 剖析、预览、全量/增量与 watermark 参数
+- [ ] D2 其余：CSV/文件连接器、剖析质量指标
 - [ ] D3 制造业 pack + 4 个模拟系统 + 演示数据
 - [ ] D4 写回与 outbox 投递、补偿
 - [ ] D5 运行时 v2：查询、对象集、派生、检索

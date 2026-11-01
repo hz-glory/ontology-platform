@@ -115,6 +115,9 @@ function ConnectionSection({
   const [pending, startTransition] = useTransition();
   const [showForm, setShowForm] = useState(connections.length === 0);
   const [name, setName] = useState("MES");
+  const [connectionType, setConnectionType] = useState<"postgresql" | "rest">(
+    "postgresql",
+  );
   const [mode, setMode] = useState<"dsn" | "fields">("dsn");
   const [dsn, setDsn] = useState("");
   const [host, setHost] = useState("127.0.0.1");
@@ -122,43 +125,90 @@ function ConnectionSection({
   const [database, setDatabase] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:9000");
+  const [testPath, setTestPath] = useState("/health");
+  const [timeoutSeconds, setTimeoutSeconds] = useState("10");
+  const [headersJson, setHeadersJson] = useState("");
   const [failure, setFailure] = useState<ActionFailure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   function submit() {
     setFailure(null);
     setNotice(null);
-    const config: Record<string, unknown> =
-      mode === "dsn"
-        ? { dsn: dsn.trim() }
-        : {
-            host: host.trim(),
-            port: port.trim(),
-            database: database.trim(),
-            username: username.trim(),
-            password,
-          };
-    if (mode === "dsn" && !dsn.trim()) {
-      setFailure({
-        ok: false,
-        code: "DSN_REQUIRED",
-        message: "请填写 PostgreSQL DSN",
-        details: [],
-      });
-      return;
+    let config: Record<string, unknown>;
+    if (connectionType === "rest") {
+      if (!baseUrl.trim()) {
+        setFailure({
+          ok: false,
+          code: "BASE_URL_REQUIRED",
+          message: "请填写 REST Base URL",
+          details: [],
+        });
+        return;
+      }
+      let headers: Record<string, string> = {};
+      if (headersJson.trim()) {
+        try {
+          const parsed: unknown = JSON.parse(headersJson);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            throw new Error("headers must be an object");
+          }
+          headers = Object.fromEntries(
+            Object.entries(parsed as Record<string, unknown>).map(([key, value]) => [
+              key,
+              String(value),
+            ]),
+          );
+        } catch {
+          setFailure({
+            ok: false,
+            code: "INVALID_HEADERS",
+            message: "Headers 必须是 JSON 对象，例如 {\"Authorization\":\"Bearer …\"}",
+            details: [],
+          });
+          return;
+        }
+      }
+      config = {
+        baseUrl: baseUrl.trim(),
+        testPath: testPath.trim() || undefined,
+        timeoutSeconds: Number(timeoutSeconds) || 10,
+        ...(Object.keys(headers).length > 0 ? { headers } : {}),
+      };
+    } else {
+      config =
+        mode === "dsn"
+          ? { dsn: dsn.trim() }
+          : {
+              host: host.trim(),
+              port: port.trim(),
+              database: database.trim(),
+              username: username.trim(),
+              password,
+            };
+      if (mode === "dsn" && !dsn.trim()) {
+        setFailure({
+          ok: false,
+          code: "DSN_REQUIRED",
+          message: "请填写 PostgreSQL DSN",
+          details: [],
+        });
+        return;
+      }
     }
     startTransition(async () => {
       const result = await createConnectionAction({
         tenant,
         project,
         name: name.trim(),
-        type: "postgresql",
+        type: connectionType,
         config,
       });
       if (result.ok) {
         setNotice(`连接 ${result.data.name} 已创建，请测试连通性。`);
         setDsn("");
         setPassword("");
+        setHeadersJson("");
         setShowForm(false);
         router.refresh();
       } else {
@@ -172,7 +222,7 @@ function ConnectionSection({
       <SectionHeader
         eyebrow="Step 1 · Source"
         title="连接"
-        description="登记 ERP/MES/CRM/HRM 源库。D1 只执行 PostgreSQL；REST 与 CSV 连接器在 D2 接入。读取接口会脱敏 DSN 与密码。"
+        description="登记 ERP/MES/CRM/HRM 源库或 API。PostgreSQL 源读取表/视图；REST/JSON 源读取 GET 接口并支持 recordsPath、请求参数与 watermark 增量。读取接口会脱敏 DSN、密码与 Authorization。"
         count={`${connections.length} 个连接`}
         action={
           <button
@@ -190,10 +240,12 @@ function ConnectionSection({
       {showForm ? (
         <Panel>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-base font-semibold">新增 PostgreSQL 连接</h3>
-            <Badge tone="accent">postgresql</Badge>
+            <h3 className="text-base font-semibold">
+              新增 {connectionType === "rest" ? "REST/JSON" : "PostgreSQL"} 连接
+            </h3>
+            <Badge tone="accent">{connectionType}</Badge>
           </div>
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <div className="mt-4 grid gap-4 md:grid-cols-3">
             <label className="space-y-1">
               <span className={labelClass}>名称</span>
               <input
@@ -204,52 +256,120 @@ function ConnectionSection({
               />
             </label>
             <label className="space-y-1">
-              <span className={labelClass}>填写方式</span>
+              <span className={labelClass}>类型</span>
               <select
                 className={inputClass}
-                value={mode}
+                value={connectionType}
                 onChange={(event) =>
-                  setMode(event.target.value === "fields" ? "fields" : "dsn")
+                  setConnectionType(
+                    event.target.value === "rest" ? "rest" : "postgresql",
+                  )
                 }
               >
-                <option value="dsn">DSN</option>
-                <option value="fields">主机 / 数据库 / 用户</option>
+                <option value="postgresql">PostgreSQL</option>
+                <option value="rest">REST / JSON</option>
               </select>
             </label>
+            {connectionType === "postgresql" ? (
+              <label className="space-y-1">
+                <span className={labelClass}>填写方式</span>
+                <select
+                  className={inputClass}
+                  value={mode}
+                  onChange={(event) =>
+                    setMode(event.target.value === "fields" ? "fields" : "dsn")
+                  }
+                >
+                  <option value="dsn">DSN</option>
+                  <option value="fields">主机 / 数据库 / 用户</option>
+                </select>
+              </label>
+            ) : (
+              <label className="space-y-1">
+                <span className={labelClass}>超时（秒）</span>
+                <input
+                  className={inputClass}
+                  value={timeoutSeconds}
+                  onChange={(event) => setTimeoutSeconds(event.target.value)}
+                  inputMode="decimal"
+                />
+              </label>
+            )}
           </div>
 
-          {mode === "dsn" ? (
-            <label className="mt-4 block space-y-1">
-              <span className={labelClass}>DSN</span>
-              <textarea
-                className={`${inputClass} min-h-20 font-mono text-xs`}
-                value={dsn}
-                onChange={(event) => setDsn(event.target.value)}
-                placeholder="postgresql+psycopg://user:password@host:5432/database"
-              />
-              <span className="block text-xs text-ink/40">
-                本地演示可直接使用测试库 DSN；提交后 API 只回显 {"***"}。
-              </span>
-            </label>
+          {connectionType === "postgresql" ? (
+            mode === "dsn" ? (
+              <label className="mt-4 block space-y-1">
+                <span className={labelClass}>DSN</span>
+                <textarea
+                  className={`${inputClass} min-h-20 font-mono text-xs`}
+                  value={dsn}
+                  onChange={(event) => setDsn(event.target.value)}
+                  placeholder="postgresql+psycopg://user:password@host:5432/database"
+                />
+                <span className="block text-xs text-ink/40">
+                  本地演示可直接使用测试库 DSN；提交后 API 只回显 {"***"}。
+                </span>
+              </label>
+            ) : (
+              <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+                <Field label="Host" value={host} onChange={setHost} />
+                <Field label="Port" value={port} onChange={setPort} />
+                <Field label="Database" value={database} onChange={setDatabase} />
+                <Field label="Username" value={username} onChange={setUsername} />
+                <Field
+                  label="Password"
+                  value={password}
+                  onChange={setPassword}
+                  type="password"
+                />
+              </div>
+            )
           ) : (
-            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-              <Field label="Host" value={host} onChange={setHost} />
-              <Field label="Port" value={port} onChange={setPort} />
-              <Field label="Database" value={database} onChange={setDatabase} />
-              <Field label="Username" value={username} onChange={setUsername} />
-              <Field
-                label="Password"
-                value={password}
-                onChange={setPassword}
-                type="password"
-              />
+            <div className="mt-4 space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="space-y-1">
+                  <span className={labelClass}>Base URL</span>
+                  <input
+                    className={inputClass}
+                    value={baseUrl}
+                    onChange={(event) => setBaseUrl(event.target.value)}
+                    placeholder="https://mes.example.com/api"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className={labelClass}>测试路径</span>
+                  <input
+                    className={inputClass}
+                    value={testPath}
+                    onChange={(event) => setTestPath(event.target.value)}
+                    placeholder="/health"
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <span className={labelClass}>Headers（JSON，可选）</span>
+                <textarea
+                  className={`${inputClass} min-h-20 font-mono text-xs`}
+                  value={headersJson}
+                  onChange={(event) => setHeadersJson(event.target.value)}
+                  placeholder={'{"Authorization": "Bearer demo-token"}'}
+                />
+                <span className="block text-xs text-ink/40">
+                  请求测试与读取数据集时统一附加；Authorization、token 等字段读取时脱敏。
+                </span>
+              </label>
             </div>
           )}
 
           <div className="mt-5 flex justify-end">
             <button
               type="button"
-              disabled={pending || !name.trim()}
+              disabled={
+                pending ||
+                !name.trim() ||
+                (connectionType === "rest" && !baseUrl.trim())
+              }
               onClick={submit}
               className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
@@ -262,7 +382,7 @@ function ConnectionSection({
       {connections.length === 0 ? (
         <EmptyState
           title="还没有数据源连接"
-          description="先创建一个 PostgreSQL 连接，再登记数据集并剖析字段。"
+          description="先创建一个 PostgreSQL 或 REST/JSON 连接，再登记数据集并剖析字段。"
         />
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
@@ -380,6 +500,10 @@ function DatasetSection({
   const [name, setName] = useState("MES work orders");
   const [physicalRef, setPhysicalRef] = useState("mes.work_order");
   const [kind, setKind] = useState("table");
+  const [recordsPath, setRecordsPath] = useState("data.items");
+  const [primaryKey, setPrimaryKey] = useState("");
+  const [watermarkParam, setWatermarkParam] = useState("since");
+  const [paramsJson, setParamsJson] = useState("");
   const [failure, setFailure] = useState<ActionFailure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // The connection list can arrive after this section first rendered (a new
@@ -389,6 +513,10 @@ function DatasetSection({
     connections.some((connection) => connection.id === connectionId)
       ? connectionId
       : (connections[0]?.id ?? "");
+  const selectedConnection = connections.find(
+    (connection) => connection.id === selectedConnectionId,
+  );
+  const isRest = selectedConnection?.type === "rest";
 
   function submit() {
     setFailure(null);
@@ -402,14 +530,44 @@ function DatasetSection({
       });
       return;
     }
+    let config: Record<string, unknown> | undefined;
+    if (isRest) {
+      let params: Record<string, unknown> = {};
+      if (paramsJson.trim()) {
+        try {
+          const parsed: unknown = JSON.parse(paramsJson);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            throw new Error("params must be an object");
+          }
+          params = parsed as Record<string, unknown>;
+        } catch {
+          setFailure({
+            ok: false,
+            code: "INVALID_PARAMS",
+            message: "请求参数必须是 JSON 对象，例如 {\"region\":\"APAC\"}",
+            details: [],
+          });
+          return;
+        }
+      }
+      config = {
+        ...(recordsPath.trim() ? { recordsPath: recordsPath.trim() } : {}),
+        ...(primaryKey.trim() ? { primaryKey: primaryKey.trim() } : {}),
+        ...(watermarkParam.trim()
+          ? { watermarkParam: watermarkParam.trim() }
+          : {}),
+        ...(Object.keys(params).length > 0 ? { params } : {}),
+      };
+    }
     startTransition(async () => {
       const result = await createDatasetAction({
         tenant,
         project,
         connectionId: selectedConnectionId,
         name: name.trim(),
-        kind,
+        kind: isRest ? "api" : kind,
         physicalRef: physicalRef.trim(),
+        config,
       });
       if (result.ok) {
         setNotice(`数据集 ${result.data.name} 已创建，请剖析字段。`);
@@ -426,7 +584,7 @@ function DatasetSection({
       <SectionHeader
         eyebrow="Step 2 · Dataset"
         title="数据集"
-        description="数据集指向源库中的表或视图。剖析会读取列、类型、主键与行数；未剖析的数据集不能创建有效映射。"
+        description="数据集指向 PostgreSQL 表/视图或 REST/JSON 接口。剖析会读取列、类型、主键、样例与行数；REST 数据集可配置 recordsPath、请求参数与 watermark 查询参数。未剖析的数据集不能创建有效映射。"
         count={`${datasets.length} 个数据集`}
         action={
           <button
@@ -451,11 +609,24 @@ function DatasetSection({
               <select
                 className={inputClass}
                 value={selectedConnectionId}
-                onChange={(event) => setConnectionId(event.target.value)}
+                onChange={(event) => {
+                  const nextId = event.target.value;
+                  const next = connections.find(
+                    (connection) => connection.id === nextId,
+                  );
+                  setConnectionId(nextId);
+                  if (next?.type === "rest") {
+                    setName("CRM suppliers");
+                    setPhysicalRef("/api/suppliers");
+                  } else {
+                    setName("MES work orders");
+                    setPhysicalRef("mes.work_order");
+                  }
+                }}
               >
                 {connections.map((connection) => (
                   <option key={connection.id} value={connection.id}>
-                    {connection.name}
+                    {connection.name} · {connection.type}
                   </option>
                 ))}
               </select>
@@ -469,26 +640,81 @@ function DatasetSection({
               />
             </label>
             <label className="space-y-1">
-              <span className={labelClass}>物理引用</span>
+              <span className={labelClass}>
+                {isRest ? "接口路径" : "物理引用"}
+              </span>
               <input
                 className={inputClass}
                 value={physicalRef}
                 onChange={(event) => setPhysicalRef(event.target.value)}
-                placeholder="schema.table"
+                placeholder={isRest ? "/api/suppliers" : "schema.table"}
               />
             </label>
             <label className="space-y-1">
               <span className={labelClass}>类型</span>
-              <select
-                className={inputClass}
-                value={kind}
-                onChange={(event) => setKind(event.target.value)}
-              >
-                <option value="table">table</option>
-                <option value="view">view</option>
-              </select>
+              {isRest ? (
+                <input className={inputClass} value="api" readOnly />
+              ) : (
+                <select
+                  className={inputClass}
+                  value={kind}
+                  onChange={(event) => setKind(event.target.value)}
+                >
+                  <option value="table">table</option>
+                  <option value="view">view</option>
+                </select>
+              )}
             </label>
           </div>
+          {isRest ? (
+            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              <label className="space-y-1">
+                <span className={labelClass}>recordsPath</span>
+                <input
+                  className={inputClass}
+                  value={recordsPath}
+                  onChange={(event) => setRecordsPath(event.target.value)}
+                  placeholder="data.items"
+                />
+                <span className="block text-[11px] text-ink/40">
+                  留空时自动查找 items/records/results/rows/data。
+                </span>
+              </label>
+              <label className="space-y-1">
+                <span className={labelClass}>主键列</span>
+                <input
+                  className={inputClass}
+                  value={primaryKey}
+                  onChange={(event) => setPrimaryKey(event.target.value)}
+                  placeholder="supplier_id"
+                />
+                <span className="block text-[11px] text-ink/40">
+                  留空时按 id / *Id / *_id 推断。
+                </span>
+              </label>
+              <label className="space-y-1">
+                <span className={labelClass}>watermark 参数</span>
+                <input
+                  className={inputClass}
+                  value={watermarkParam}
+                  onChange={(event) => setWatermarkParam(event.target.value)}
+                  placeholder="since"
+                />
+                <span className="block text-[11px] text-ink/40">
+                  增量同步时把上次 watermark 作为该查询参数发送。
+                </span>
+              </label>
+              <label className="space-y-1">
+                <span className={labelClass}>请求参数（JSON）</span>
+                <textarea
+                  className={`${inputClass} min-h-[4.5rem] font-mono text-xs`}
+                  value={paramsJson}
+                  onChange={(event) => setParamsJson(event.target.value)}
+                  placeholder={'{"region":"APAC"}'}
+                />
+              </label>
+            </div>
+          ) : null}
           <div className="mt-5 flex justify-end">
             <button
               type="button"
@@ -562,6 +788,11 @@ function DatasetCard({
             <Badge>{dataset.kind}</Badge>
           </div>
           <p className="mt-1 font-mono text-xs text-ink/45">{dataset.physicalRef}</p>
+          {dataset.kind === "api" ? (
+            <p className="mt-1 text-[11px] text-ink/40">
+              {describeRestDataset(dataset.config)}
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-ink/50">
           <span>{dataset.rowCount} 行</span>
@@ -1809,7 +2040,7 @@ function Stat({
 }
 
 function describeConfig(config: Record<string, unknown>): string {
-  const dsn = config.dsn ?? config.url;
+  const dsn = config.dsn ?? config.url ?? config.baseUrl;
   if (typeof dsn === "string") {
     return dsn;
   }
@@ -1820,4 +2051,23 @@ function describeConfig(config: Record<string, unknown>): string {
     config.username ?? config.user,
   ].filter((part) => part !== undefined && part !== null && String(part) !== "");
   return parts.length > 0 ? parts.join(" · ") : "—";
+}
+
+function describeRestDataset(config: Record<string, unknown>): string {
+  const parts = [
+    `recordsPath ${typeof config.recordsPath === "string" ? config.recordsPath : "自动"}`,
+    `主键 ${typeof config.primaryKey === "string" ? config.primaryKey : "自动推断"}`,
+  ];
+  if (typeof config.watermarkParam === "string") {
+    parts.push(`增量参数 ${config.watermarkParam}`);
+  }
+  if (config.params && typeof config.params === "object") {
+    const entries = Object.entries(config.params as Record<string, unknown>);
+    if (entries.length > 0) {
+      parts.push(
+        `参数 ${entries.map(([key, value]) => `${key}=${String(value)}`).join(", ")}`,
+      );
+    }
+  }
+  return parts.join(" · ");
 }

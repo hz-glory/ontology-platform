@@ -10,6 +10,9 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from urllib import error as urlerror
+from urllib import parse as urlparse
+from urllib import request as urlrequest
 
 from sqlalchemy import (
     MetaData,
@@ -79,6 +82,8 @@ _SECRET_KEYS = frozenset(
         "access_token",
         "api_key",
         "apikey",
+        "authorization",
+        "x-api-key",
     }
 )
 _TRUE_VALUES = frozenset({"1", "true", "t", "yes", "y", "on"})
@@ -102,6 +107,8 @@ _TRANSFORM_KINDS = frozenset(
 )
 _SUPPORTED_CONNECTION_TYPES = frozenset({"postgresql"})
 _DEFAULT_MAX_ROWS = 100_000
+_REST_MAX_BYTES = 50 * 1024 * 1024
+_REST_DEFAULT_TIMEOUT = 10.0
 _SCHEDULES = frozenset({"manual", "hourly", "daily"})
 _SCHEDULE_INTERVALS: dict[str, timedelta] = {
     "hourly": timedelta(hours=1),
@@ -237,6 +244,10 @@ class SyncFailed(IntegrationServiceError):
             "object sync failed",
             details=[{"runId": str(run_id), "reason": message}],
         )
+
+
+class _ConnectorError(Exception):
+    """Read failure raised by a non-SQL source connector."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -948,6 +959,13 @@ def _parse_physical_ref(physical_ref: str) -> tuple[str | None, str] | None:
     return schema, name
 
 
+def _valid_rest_ref(physical_ref: str) -> bool:
+    text = physical_ref.strip()
+    if not text or any(character.isspace() for character in text):
+        return False
+    return not text.startswith("//")
+
+
 def _connection_url(connection: Connection) -> str:
     config = connection.config_json
     dsn = config.get("dsn") or config.get("url")
@@ -987,6 +1005,276 @@ def _source_table(engine: Engine, dataset: Dataset) -> Table:
         raise DatasetProfileFailed("physicalRef must be table or schema.table")
     schema, name = parsed
     return Table(name, MetaData(), schema=schema, autoload_with=engine)
+
+
+def _rest_base_url(connection: Connection) -> str:
+    config = connection.config_json
+    base = config.get("baseUrl") or config.get("base_url") or config.get("url")
+    if not isinstance(base, str) or not base.strip():
+        raise _ConnectorError("REST connection needs a baseUrl")
+    return base.strip().rstrip("/")
+
+
+def _rest_headers(connection: Connection) -> dict[str, str]:
+    raw = connection.config_json.get("headers")
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise _ConnectorError("REST connection headers must be an object")
+    return {str(key): str(value) for key, value in raw.items()}
+
+
+def _rest_timeout(connection: Connection) -> float:
+    config = connection.config_json
+    raw = config.get("timeoutSeconds", config.get("timeout_seconds", _REST_DEFAULT_TIMEOUT))
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = _REST_DEFAULT_TIMEOUT
+    return min(max(value, 0.5), 60.0)
+
+
+def _rest_url(connection: Connection, ref: str | None) -> str:
+    base = _rest_base_url(connection)
+    if ref is None or not ref.strip():
+        return base
+    target = ref.strip()
+    if target.startswith(("http://", "https://")):
+        return target
+    return f"{base}/{target.lstrip('/')}"
+
+
+def _rest_request_json(
+    connection: Connection,
+    ref: str | None,
+    *,
+    params: dict[str, Any] | None = None,
+    headers: dict[str, Any] | None = None,
+) -> Any:
+    url = _rest_url(connection, ref)
+    if params:
+        query = urlparse.urlencode(
+            {key: value for key, value in params.items() if value is not None}
+        )
+        if query:
+            url = f"{url}{'&' if '?' in url else '?'}{query}"
+    request_headers = {
+        "Accept": "application/json",
+        "User-Agent": "odp-integration/1.0",
+        **_rest_headers(connection),
+        **{str(key): str(value) for key, value in (headers or {}).items()},
+    }
+    request = urlrequest.Request(url, headers=request_headers, method="GET")
+    try:
+        with urlrequest.urlopen(request, timeout=_rest_timeout(connection)) as response:
+            body = response.read(_REST_MAX_BYTES + 1)
+    except urlerror.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read(512).decode("utf-8", errors="replace").strip()
+        except Exception:  # pragma: no cover - best-effort error detail
+            detail = ""
+        suffix = f": {detail}" if detail else ""
+        raise _ConnectorError(
+            f"REST request failed with HTTP {exc.code} for {url}{suffix}"
+        ) from exc
+    except (urlerror.URLError, TimeoutError) as exc:
+        reason = getattr(exc, "reason", exc)
+        raise _ConnectorError(f"REST request failed for {url}: {reason}") from exc
+    if len(body) > _REST_MAX_BYTES:
+        raise _ConnectorError(
+            f"REST response exceeds {_REST_MAX_BYTES // (1024 * 1024)} MB"
+        )
+    if not body.strip():
+        raise _ConnectorError(f"REST response was empty for {url}")
+    try:
+        return json.loads(body)
+    except json.JSONDecodeError as exc:
+        raise _ConnectorError(f"REST response is not valid JSON for {url}: {exc}") from exc
+
+
+def _rest_records(payload: Any, records_path: Any) -> list[dict[str, Any]]:
+    value = payload
+    if isinstance(records_path, str) and records_path.strip():
+        for part in records_path.strip().strip(".").split("."):
+            if not isinstance(value, dict) or part not in value:
+                raise _ConnectorError(f"recordsPath not found: {records_path}")
+            value = value[part]
+    elif isinstance(payload, dict):
+        for key in ("items", "records", "results", "rows", "data"):
+            candidate = payload.get(key)
+            if isinstance(candidate, list):
+                value = candidate
+                break
+        else:
+            lists = [item for item in payload.values() if isinstance(item, list)]
+            if len(lists) == 1:
+                value = lists[0]
+    if not isinstance(value, list):
+        raise _ConnectorError(
+            "REST response must contain a JSON array; set recordsPath for nested payloads"
+        )
+    rows: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise _ConnectorError("REST records must be JSON objects")
+        rows.append(dict(item))
+    return rows
+
+
+def _rest_dataset_params(dataset: Dataset) -> dict[str, Any]:
+    raw = dataset.config_json.get("params")
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise _ConnectorError("dataset params must be an object")
+    return dict(raw)
+
+
+def _rest_rows(
+    connection: Connection,
+    dataset: Dataset,
+    *,
+    params: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    method = str(dataset.config_json.get("method") or "GET").strip().upper()
+    if method != "GET":
+        raise _ConnectorError("the REST connector currently supports GET only")
+    query = _rest_dataset_params(dataset)
+    if params:
+        query.update(params)
+    payload = _rest_request_json(
+        connection,
+        dataset.physical_ref,
+        params=query,
+        headers=(
+            dataset.config_json.get("headers")
+            if isinstance(dataset.config_json.get("headers"), dict)
+            else None
+        ),
+    )
+    return _rest_records(
+        payload,
+        dataset.config_json.get("recordsPath") or dataset.config_json.get("records_path"),
+    )
+
+
+def _rest_value_type(value: Any) -> str:
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    if isinstance(value, float):
+        return "number"
+    if isinstance(value, str):
+        text = value.strip()
+        if len(text) >= 10 and "-" in text and ":" in text:
+            try:
+                datetime.fromisoformat(text.replace("Z", "+00:00"))
+                return "timestamp"
+            except ValueError:
+                pass
+        if len(text) == 10 and "-" in text:
+            try:
+                date.fromisoformat(text)
+                return "date"
+            except ValueError:
+                pass
+        return "string"
+    if isinstance(value, (dict, list)):
+        return "json"
+    return "string"
+
+
+def _merge_rest_type(existing: str | None, new: str) -> str:
+    if existing is None or existing == new:
+        return new
+    if {existing, new} == {"integer", "number"}:
+        return "number"
+    if "json" in {existing, new}:
+        return "json"
+    return "string"
+
+
+def _rest_profile(
+    rows: list[dict[str, Any]],
+    dataset: Dataset,
+) -> tuple[list[dict[str, Any]], set[str]]:
+    names: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in names:
+                names.append(str(key))
+    types: dict[str, str | None] = {name: None for name in names}
+    nullable: dict[str, bool] = {name: False for name in names}
+    samples: dict[str, list[Any]] = {name: [] for name in names}
+    for name in names:
+        for row in rows:
+            if name not in row or row.get(name) is None:
+                nullable[name] = True
+                continue
+            value = row.get(name)
+            types[name] = _merge_rest_type(types[name], _rest_value_type(value))
+            if len(samples[name]) < 3:
+                safe = _json_safe(value)
+                if safe not in samples[name]:
+                    samples[name].append(safe)
+    declared = dataset.config_json.get("primaryKey") or dataset.config_json.get(
+        "primary_key"
+    )
+    primary_keys: set[str] = set()
+    if isinstance(declared, str) and declared in names:
+        primary_keys = {declared}
+    else:
+        candidates = [name for name in names if name == "id"]
+        candidates.extend(
+            name
+            for name in names
+            if name != "id" and (name.endswith("_id") or name.endswith("Id"))
+        )
+        for candidate in candidates:
+            values = [row.get(candidate) for row in rows]
+            if rows and all(value is not None for value in values) and len(
+                {str(value) for value in values}
+            ) == len(values):
+                primary_keys = {candidate}
+                break
+    columns = [
+        {
+            "name": name,
+            "type": types.get(name) or "unknown",
+            "nullable": nullable[name] if rows else True,
+            "samples": samples[name],
+        }
+        for name in names
+    ]
+    return columns, primary_keys
+
+
+def _rest_watermark_key(value: Any) -> tuple[int, Any]:
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=UTC)
+            return (1, parsed.timestamp())
+        except ValueError:
+            return (2, text)
+    return _watermark_sort_key(value)
+
+
+def _rest_watermark_text(value: Any) -> str:
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=UTC)
+            return _to_utc_required(parsed).isoformat()
+        except ValueError:
+            return text
+    return _watermark_text(value)
 
 
 def _truthy(value: Any) -> bool:
@@ -1269,10 +1557,23 @@ class IntegrationService:
         project = self._active_project(project_id, principal)
         record = self._connection(project, connection_id)
         try:
-            engine = _source_engine(record)
-            with engine.connect() as connection:
-                connection.execute(text("SELECT 1"))
-            engine.dispose()
+            if record.type == "rest":
+                test_path = record.config_json.get("testPath") or record.config_json.get(
+                    "test_path"
+                )
+                _rest_request_json(
+                    record,
+                    test_path if isinstance(test_path, str) else None,
+                )
+            elif record.type == "postgresql":
+                engine = _source_engine(record)
+                with engine.connect() as connection:
+                    connection.execute(text("SELECT 1"))
+                engine.dispose()
+            else:
+                raise _ConnectorError(
+                    f"unsupported connection type: {record.type}"
+                )
         except Exception as exc:
             record.status = "error"
             record.last_error = str(exc)[:2048]
@@ -1327,16 +1628,58 @@ class IntegrationService:
     ) -> DatasetView:
         require_role(principal, BUILDER_ROLES)
         project = self._active_project(project_id, principal)
-        self._connection(project, connection_id)
+        connection = self._connection(project, connection_id)
         if kind not in {"table", "view", "file", "api"}:
             raise MappingInvalid([_issuer("kind", "INVALID_DATASET_KIND", "unsupported dataset kind")])
-        if _parse_physical_ref(physical_ref) is None:
+        if connection.type == "rest":
+            if kind != "api":
+                raise MappingInvalid(
+                    [
+                        _issuer(
+                            "kind",
+                            "INVALID_DATASET_KIND",
+                            "REST connections require kind=api",
+                        )
+                    ]
+                )
+            if not _valid_rest_ref(physical_ref):
+                raise MappingInvalid(
+                    [
+                        _issuer(
+                            "physicalRef",
+                            "INVALID_PHYSICAL_REF",
+                            "physicalRef must be an API path or absolute URL",
+                        )
+                    ]
+                )
+        elif connection.type == "postgresql":
+            if kind not in {"table", "view"}:
+                raise MappingInvalid(
+                    [
+                        _issuer(
+                            "kind",
+                            "INVALID_DATASET_KIND",
+                            "PostgreSQL connections require kind=table or view",
+                        )
+                    ]
+                )
+            if _parse_physical_ref(physical_ref) is None:
+                raise MappingInvalid(
+                    [
+                        _issuer(
+                            "physicalRef",
+                            "INVALID_PHYSICAL_REF",
+                            "physicalRef must be table or schema.table",
+                        )
+                    ]
+                )
+        else:
             raise MappingInvalid(
                 [
                     _issuer(
-                        "physicalRef",
-                        "INVALID_PHYSICAL_REF",
-                        "physicalRef must be table or schema.table",
+                        "connectionId",
+                        "CONNECTOR_NOT_READY",
+                        "this connector does not support dataset reads yet",
                     )
                 ]
             )
@@ -1370,19 +1713,38 @@ class IntegrationService:
         if connection is None:
             raise ConnectionNotFound(dataset.connection_id)
         try:
-            engine = _source_engine(connection)
-            table = _source_table(engine, dataset)
-            inspector = sqlalchemy_inspect(engine)
-            parsed = _parse_physical_ref(dataset.physical_ref)
-            assert parsed is not None
-            schema, name = parsed
-            columns = inspector.get_columns(name, schema=schema)
-            primary_keys = set(
-                inspector.get_pk_constraint(name, schema=schema).get("constrained_columns") or []
-            )
-            with engine.connect() as source:
-                row_count = int(source.scalar(select(func.count()).select_from(table)) or 0)
-            engine.dispose()
+            if connection.type == "rest":
+                rows = _rest_rows(connection, dataset)
+                columns, primary_keys = _rest_profile(rows, dataset)
+                row_count = len(rows)
+            elif connection.type == "postgresql":
+                engine = _source_engine(connection)
+                try:
+                    table = _source_table(engine, dataset)
+                    inspector = sqlalchemy_inspect(engine)
+                    parsed = _parse_physical_ref(dataset.physical_ref)
+                    assert parsed is not None
+                    schema, name = parsed
+                    columns = [
+                        dict(column)
+                        for column in inspector.get_columns(name, schema=schema)
+                    ]
+                    primary_keys = set(
+                        inspector.get_pk_constraint(name, schema=schema).get(
+                            "constrained_columns"
+                        )
+                        or []
+                    )
+                    with engine.connect() as source:
+                        row_count = int(
+                            source.scalar(select(func.count()).select_from(table)) or 0
+                        )
+                finally:
+                    engine.dispose()
+            else:
+                raise DatasetProfileFailed(
+                    f"unsupported connection type: {connection.type}"
+                )
         except Exception as exc:
             dataset.status = "error"
             dataset.last_error = str(exc)[:2048]
@@ -1399,6 +1761,11 @@ class IntegrationService:
                     nullable=bool(column.get("nullable", True)),
                     ordinal=ordinal,
                     is_primary_key=str(column["name"]) in primary_keys,
+                    sample_values=(
+                        copy.deepcopy(column.get("samples"))
+                        if column.get("samples")
+                        else None
+                    ),
                 )
             )
         dataset.row_count = row_count
@@ -1778,9 +2145,14 @@ class IntegrationService:
                 values = [row.get(mapping.watermark_column) for row in rows]
                 values = [value for value in values if value is not None]
                 if values:
-                    watermark_after = _watermark_text(
-                        max(values, key=_watermark_sort_key)
-                    )
+                    if connection.type == "rest":
+                        watermark_after = _rest_watermark_text(
+                            max(values, key=_rest_watermark_key)
+                        )
+                    else:
+                        watermark_after = _watermark_text(
+                            max(values, key=_watermark_sort_key)
+                        )
             if stats.errors:
                 # A partial run must not claim a watermark: the persisted
                 # mapping watermark stays put so failed rows are retried.
@@ -2475,6 +2847,45 @@ class IntegrationService:
         limit: int,
         mode: str | None = None,
     ) -> list[dict[str, Any]]:
+        resolved_mode = mode or mapping.mode
+        if connection.type == "rest":
+            query: dict[str, Any] = {}
+            watermark_param = dataset.config_json.get(
+                "watermarkParam"
+            ) or dataset.config_json.get("watermark_param")
+            if (
+                resolved_mode == "incremental"
+                and mapping.watermark_column
+                and mapping.last_watermark
+                and isinstance(watermark_param, str)
+                and watermark_param.strip()
+            ):
+                query[watermark_param.strip()] = mapping.last_watermark
+            rows = _rest_rows(connection, dataset, params=query)
+            watermark_column = mapping.watermark_column
+            if (
+                resolved_mode == "incremental"
+                and watermark_column
+                and mapping.last_watermark
+            ):
+                threshold = _rest_watermark_key(mapping.last_watermark)
+                rows = [
+                    row
+                    for row in rows
+                    if row.get(watermark_column) is not None
+                    and _rest_watermark_key(row.get(watermark_column)) > threshold
+                ]
+            if watermark_column:
+                rows.sort(
+                    key=lambda row: (
+                        _rest_watermark_key(row.get(watermark_column)),
+                        str(row.get(mapping.key_column) or ""),
+                    )
+                )
+            else:
+                rows.sort(key=lambda row: str(row.get(mapping.key_column) or ""))
+            return rows[:limit]
+
         engine = _source_engine(connection)
         try:
             table = _source_table(engine, dataset)
@@ -2498,7 +2909,6 @@ class IntegrationService:
                 )
             selected = [table.c[name] for name in ordered_columns]
             statement = select(*selected)
-            resolved_mode = mode or mapping.mode
             if (
                 resolved_mode == "incremental"
                 and mapping.watermark_column
@@ -2516,8 +2926,8 @@ class IntegrationService:
                 statement = statement.order_by(table.c[mapping.key_column].asc())
             statement = statement.limit(limit)
             with engine.connect() as source:
-                rows = source.execute(statement).mappings().all()
-            return [dict(row) for row in rows]
+                pg_rows = source.execute(statement).mappings().all()
+            return [dict(row) for row in pg_rows]
         finally:
             engine.dispose()
 
