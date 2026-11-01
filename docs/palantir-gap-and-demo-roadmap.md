@@ -20,7 +20,7 @@
 | 本体元模型 | Object/Link/Action/Interface/SharedProperty/Query/Backing/Projections 的 schema 已存在；草稿、校验、diff、发布、版本、回滚、模板可用 | **强**（约 70%） |
 | 动作运行时 | 参数校验、CEL、声明式规则、事务、幂等、审计、outbox 写入、审批、执行日志 | **较强**（约 60%） |
 | 对象数据 | JSONB 对象表、revision、软删除、手工表单、CSV 导入、关系表、列表筛选 | **中**（约 40%） |
-| 数据接入 | 仅 CSV；没有连接器、数据集、字段映射、增量同步、CDC、调度、血缘 | **弱**（约 10%） |
+| 数据接入 | PostgreSQL/REST/CSV 连接器、数据集剖析/质量指标、字段映射、增量同步、调度/重试、血缘已可用；缺 CDC、分页 REST、SFTP/对象存储与质量规则执行 | **中**（约 55%） |
 | 对象索引/查询 | JSONB + GIN + ILIKE；没有物化宽表、函数查询、对象集、聚合、语义/全文检索 | **弱**（约 25%） |
 | 动作写回 | outbox 只写不投递；没有外部系统适配器、重试/DLQ、补偿 | **弱**（约 20%） |
 | AI | 无模型网关、无 agent 运行时、无工具注册、无 RAG、无评测；MCP 仍为 501 | **无**（约 5%） |
@@ -118,20 +118,20 @@
 
 | 能力 | Palantir 对应 | 现状 | 差距 | 优先级 |
 |---|---|---|---|---|
-| 连接器框架 | Data Connection | ✗ | 无 connection/dataset/secret/测试连接 | **P0** |
-| 关系库连接器 | PostgreSQL/Oracle/SQL Server | ✗ | 演示至少需要 PostgreSQL 模拟 ERP/MES | **P0** |
-| REST/JSON 连接器 | REST API source | ✗ | CRM/HRM 常用 | **P0** |
-| 文件/SFTP 连接器 | File source | ◐ CSV 手工上传 | 无目录监听、增量文件、编码/分隔符配置 | P1 |
+| 连接器框架 | Data Connection | ✅ | connection/dataset/测试连接/凭据脱敏已可用 | **P0** |
+| 关系库连接器 | PostgreSQL/Oracle/SQL Server | ✅ PostgreSQL | Oracle/SQL Server 后续 | **P0** |
+| REST/JSON 连接器 | REST API source | ✅ GET | 分页、POST 查询、OAuth 刷新后续 | **P0** |
+| 文件/SFTP 连接器 | File source | ◐ 本地 CSV | 无 SFTP/对象存储、目录监听、增量文件 | P1 |
 | 企业应用连接器 | SAP/Oracle/Salesforce/Workday | ✗ | 演示用模拟 schema；真实连接器后续 | P1 |
-| 数据集/字段剖析 | Dataset profiling | ✗ | 类型、空值率、基数、样例 | **P0** |
-| 对象/属性映射 | Ontology mapping | ✗ | 字段→属性、表达式、枚举、单位、默认值 | **P0** |
-| 主键/外键推导 | Key mapping | ✗ | 自动建议 + 人工确认 | **P0** |
-| 全量/增量同步 | Batch / Incremental | ✗ | watermark、CDC、tombstone、幂等 upsert | **P0** |
-| 调度与重试 | Schedules | ◐ job_queue 有 worker | 无同步计划、失败重试、DLQ | **P0** |
+| 数据集/字段剖析 | Dataset profiling | ✅ | 类型、空值率、基数、样例、主键建议 | **P0** |
+| 对象/属性映射 | Ontology mapping | ✅ | 字段→属性、枚举、默认值、出向链接 | **P0** |
+| 主键/外键推导 | Key mapping | ◐ 主键建议 | 外键仍由映射人工声明 | **P0** |
+| 全量/增量同步 | Batch / Incremental | ✅ 批量 | watermark、tombstone、幂等 upsert；CDC 后续 | **P0** |
+| 调度与重试 | Schedules | ✅ | 手动/小时/每日、单飞、失败重试 | **P0** |
 | 实体解析/去重 | Entity resolution | ✗ | 供应商/客户多源合并、黄金记录 | P1 |
 | 多源冲突策略 | Source priority | ✗ | 按属性优先级/最后写入/人工裁决 | P1 |
-| 数据质量 | Data health | ✗ | 必填/类型/枚举/唯一/引用完整性、隔离区 | **P0** |
-| 血缘 | Lineage | ✗ | source→dataset→object→action→external | **P0** |
+| 数据质量 | Data health | ◐ 剖析指标 | 必填/类型/枚举/唯一/引用完整性规则与隔离区后续 | **P0** |
+| 血缘 | Lineage | ✅ | connection→dataset→object→action；external target 待 D4 | **P0** |
 | 写回外部系统 | Writeback | ✗ outbox 只写入库 | 适配器、签名、重试、DLQ、补偿 | **P0** |
 | 流式/Kafka | Streaming | ✗ | 演示不需要，P2 | P2 |
 | CDC/Debezium | CDC | ✗ | P1 再做 | P1 |
@@ -301,14 +301,16 @@ D9 认证/多租户/产品化（原 E4）
 
 #### D2：集成中心 v1
 
-- [x] 连接器接口与实现：PostgreSQL、REST/JSON（GET）；连接测试；只读凭据。
-- [ ] 连接器补充：CSV/文件连接器；REST 分页、POST 查询与令牌刷新。
-- [ ] 数据集剖析：列类型、空值率、基数、样例、主键建议。
-- [ ] 同步任务：全量/增量（watermark）、批量、断点续跑、重试、DLQ、tombstone。
+- [x] 连接器接口与实现：PostgreSQL、REST/JSON（GET）、CSV/文件；连接测试；只读凭据。
+- [x] CSV/文件补充：`basePath` 安全边界、分隔符/编码、相对路径校验。
+- [ ] REST 补充：分页、POST 查询与令牌刷新。
+- [x] 数据集剖析：列类型、空值率、基数、样例、主键建议。
+- [x] 同步任务：全量/增量（watermark）、批量、重试、tombstone、行级错误。
+- [ ] 断点续跑与 DLQ。
 - [x] 调度：复用 `job_queue`，支持手动/每小时/每日；运行历史与错误详情。
-- [ ] 数据质量：必填/类型/枚举/唯一/引用完整性；错误行隔离与下载。
+- [ ] 数据质量规则：必填/类型/枚举/唯一/引用完整性；错误行隔离与下载。
 - [x] 血缘：connection → dataset → object type → action；Web 可查（external target 待 D4）。
-- [ ] 验收：两个 PostgreSQL schema（模拟 ERP/MES）→ 定时增量同步 → 失败注入后重试成功 → 血缘页面能追到源表。
+- [x] 验收：两个 PostgreSQL schema（模拟 ERP/MES）→ 定时增量同步 → 失败注入后重试成功 → 血缘页面能追到源表。
 
 #### D3：制造业本体包 + 模拟系统
 
@@ -525,7 +527,7 @@ ERP (SAP/用友/金蝶)   MES (Opcenter/自研)   CRM (Salesforce/Dynamics)   HR
 |---|---|---|
 | Connection | id, type, config, secret_ref, status, last_tested_at | 数据源/写入目标 |
 | Dataset | id, connection_id, name, kind, physical_ref, schema, pk, watermark, status | 一张表/接口/文件 |
-| DatasetColumn | name, type, nullable, cardinality, sample, classification | 列剖析 |
+| DatasetColumn | name, type, nullable, null_count, distinct_count, is_primary_key, sample, classification | 列剖析与质量指标 |
 | ObjectMapping | object_type, dataset_id, mode, conflict_policy, tombstone, filter | 对象↔数据集 |
 | PropertyMapping | property, column/expression, transform, unit, enum_map, default | 属性↔列 |
 | LinkMapping | link_type, fk/join, from/to, direction | 关系↔键 |

@@ -51,6 +51,8 @@ class DatasetColumnResponse(ApiModel):
     nullable: bool
     ordinal: int
     is_primary_key: bool
+    null_count: int = 0
+    distinct_count: int = 0
     sample_values: list[Any] | None = None
     classification: str | None = None
 

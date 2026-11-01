@@ -626,4 +626,7 @@ def test_rest_dataset_requires_api_kind_and_ref(rest_context: RestContext) -> No
         },
     )
     assert csv_dataset.status_code == 422, csv_dataset.text
-    assert csv_dataset.json()["error"]["details"][0]["code"] == "CONNECTOR_NOT_READY"
+    assert (
+        csv_dataset.json()["error"]["details"][0]["code"]
+        == "INVALID_CONNECTION_CONFIG"
+    )

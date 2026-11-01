@@ -834,6 +834,12 @@ class DatasetColumn(Base):
     is_primary_key: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    null_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    distinct_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     sample_values: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
     classification: Mapped[str | None] = mapped_column(String(80), nullable=True)
 

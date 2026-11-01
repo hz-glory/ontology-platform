@@ -10,17 +10,28 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | D2 集成中心 v1：调度/重试、血缘、REST/JSON 完成；CSV/质量待做；认证延后 D9 |
+| 当前里程碑   | D2 集成中心 v1 完成：PostgreSQL/REST/CSV 连接器、调度/重试、质量指标、血缘；认证延后 D9 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
-| Demo 路线 | D0 完成；D1 完成；D2 进行中（调度/重试、血缘、REST/JSON 已交付）；D3–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
+| Demo 路线 | D0 完成；D1 完成；D2 完成（PostgreSQL/REST/CSV、调度/重试、质量指标、血缘）；D3–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
 | 产品化    | 原 E4（认证/多租户/成员/组/Onboarding）延后到 D9               |
 | 工作区     | 本文件提交后应保持 clean                                |
 
 
 ### 本轮已完成
 
+- **D2-T4 完成：CSV/文件连接器与剖析质量指标（空值率、基数、主键建议）**
+  - 迁移 `0008_dataset_quality`：`dataset_columns` 增加 `null_count`、`distinct_count`。
+  - 连接类型 `csv`：`basePath` 为必填目录；可选 `delimiter`、`encoding`（默认 `utf-8-sig`）、`testPath`。连接测试校验目录存在，测试文件存在时读取表头。
+  - 数据集类型 `file`：`physicalRef` 必须是 `basePath` 内的相对路径；拒绝绝对路径、`..`、反斜杠与空段，并在读取时解析真实路径防止符号链接越界。
+  - CSV 读取：表头去 BOM/空格，拒绝空列名、重复列名与超宽行；空单元格视为 NULL；默认最多读取 100,000 行。
+  - 剖析：REST/CSV 共用表格剖析器，记录类型、可空性、空值数、去重基数、最多 3 个样例与主键建议；CSV 字符串会推断 integer/number/boolean/date/timestamp。
+  - PostgreSQL 剖析：用 `COUNT(col)` / `COUNT(DISTINCT col::text)` 写入空值数与基数；无真实主键时按唯一非空 `id` / `*Id` / `*_id` 建议主键。
+  - API/Web：数据集列返回 `nullCount` / `distinctCount`；工作台支持 CSV 连接与文件数据集表单，并在字段表展示空值率与基数。
+  - Web 交互修复：切换映射数据集时保留已保存的字段映射，避免同构数据集重映射被清空。
+  - 验收：新增 `tests/test_integration_csv_pg.py` 2/2（连接测试、路径越界、缺失文件、质量指标/主键、预览、增量同步、tombstone）；`tests/test_integration_sync_pg.py` 新增 PostgreSQL 无主键质量指标用例；全量 `make check` **197 passed**；Web lint/typecheck/build 通过；演示库通过 UI 创建 CSV 连接与数据集并剖析 5 行/7 列，Supplier 映射切换到 CSV 全量同步 `读 5 / 更新 5 / 错误 0`，随后恢复 `mes.supplier` 并全量同步成功。
+  - 限制：CSV 连接器读取本地目录，不做 SFTP/对象存储/目录监听/增量文件发现；文件读取上限 100,000 行。
 - **D2-T3 完成：REST/JSON 连接器（连接测试、剖析、预览、增量同步）**
   - 连接类型 `rest`：`baseUrl` + 可选 `headers`、`testPath`、`timeoutSeconds`；连接测试读取测试路径并校验 JSON；`Authorization`、token 等请求头读取时脱敏。
   - 数据集类型 `api`：`physicalRef` 为相对路径或绝对 URL；`config` 支持 `recordsPath`、`params`、`headers`、`primaryKey`、`watermarkParam`。当前仅执行 GET，响应上限 50 MB，超时默认 10 秒。
@@ -355,7 +366,7 @@ npm run build
 | E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等  | 完成并验收      |
 | D0 | 差距盘点、演示定义、路线图                    | 完成         |
 | D1 | 本体数据绑定：数据集、字段映射、同步骨架             | 完成并验收     |
-| D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 调度/重试、血缘、REST/JSON 完成；CSV/质量待做 |
+| D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 完成并验收（PostgreSQL/REST/CSV、调度/重试、质量指标、血缘） |
 | D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 待开始        |
 | D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 待开始        |
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 待开始        |
@@ -365,7 +376,7 @@ npm run build
 | D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）    | 延后         |
 | —  | 审批箱 UI、API Key、Helm/监控/备份/压测        | 产品化后       |
 
-D1 已完成并验收（后端 + 映射 UI），D2 已交付同步调度/重试、血缘视图与 REST/JSON 连接器。每完成一个任务后暂停复盘，不自动跨里程碑。D0/D1 的完整盘点和制造业案例见
+D1 已完成并验收（后端 + 映射 UI），D2 已完成并验收（PostgreSQL/REST/CSV 连接器、同步调度/重试、质量指标与血缘视图）。每完成一个任务后暂停复盘，不自动跨里程碑。D0/D1 的完整盘点和制造业案例见
 `docs/palantir-gap-and-demo-roadmap.md`。
 
 ### 3.2 认证与多租户（延后到 D9）
@@ -1129,6 +1140,17 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验收：`tests/test_integration_rest_pg.py` 3/3；全量 `make check` **194 passed**；演示库 REST 连接 → 数据集 → 剖析 5 行/7 列 → Supplier 映射全量同步 → 恢复 PostgreSQL 映射全量同步均成功；Web lint/typecheck/build 通过，headless Chrome 完成表单创建、连接测试、数据集创建与剖析。
 - 限制：GET-only、无分页/游标、无 OAuth 刷新、无 CSV/文件连接器与质量指标。
 
+### 9.10 D2-T4 交付记录：CSV/文件连接器与剖析质量指标（2026-11-01）
+
+- 迁移 `0008_dataset_quality`：`dataset_columns.null_count`、`dataset_columns.distinct_count`，默认 0，可回滚。
+- CSV 连接：`basePath` 必填并解析为真实目录；`delimiter` 单字符；`encoding` 经 `codecs.lookup` 校验；`testPath` 可选。路径必须是 basePath 内相对路径，拒绝绝对路径与 `..`，读取时再次校验 `resolve()` 不越界。
+- CSV 读取：`csv.DictReader`，默认 UTF-8-SIG；清洗表头并拒绝空/重复列；空单元格转 NULL；超宽行报错；最多 100,000 行。
+- 统一剖析：REST/CSV 共用 `_tabular_profile`，输出类型、可空性、`null_count`、`distinct_count`、样例与主键建议；CSV 文本推断 integer/number/boolean/date/timestamp。
+- PostgreSQL 剖析：每列执行 `COUNT(col)` 与 `COUNT(DISTINCT col::text)`，以 `null_count = rows - non_null` 写入；无真实主键时按唯一非空 `id` / `*Id` / `*_id` 建议。
+- API/Web：`DatasetColumnResponse` 与 Web `DatasetColumn` 增加 `nullCount`/`distinctCount`；集成工作台增加 CSV 连接表单、文件数据集、空值率与基数展示；切换数据集时保留既有字段映射。
+- 验收：`tests/test_integration_csv_pg.py` 2/2；`tests/test_integration_sync_pg.py` 新增无主键质量指标用例；全量 `make check` **197 passed**；演示库 CSV 连接 → 数据集 → 剖析 5 行/7 列 → Supplier 映射切换 CSV → 全量同步 `读 5 / 更新 5 / 错误 0` → 恢复 `mes.supplier` 全量同步成功；Web lint/typecheck/build 通过，headless Chrome 完成表单与质量列验证。
+- 限制：本地文件系统读取，不含 SFTP/S3/目录监听/增量文件发现；单次最多 100,000 行。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1261,7 +1283,7 @@ npm run build
 - [x] D2-T1 同步调度与失败重试：计划配置、job_queue 入队、单飞、重试链路
 - [x] D2-T2 数据血缘：connection → dataset → object type → action，Web 可查
 - [x] D2-T3 REST/JSON 连接器：连接测试、recordsPath 剖析、预览、全量/增量与 watermark 参数
-- [ ] D2 其余：CSV/文件连接器、剖析质量指标
+- [x] D2-T4 CSV/文件连接器、路径安全、剖析空值率/基数/主键建议（迁移 `0008_dataset_quality`）
 - [ ] D3 制造业 pack + 4 个模拟系统 + 演示数据
 - [ ] D4 写回与 outbox 投递、补偿
 - [ ] D5 运行时 v2：查询、对象集、派生、检索

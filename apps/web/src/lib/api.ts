@@ -485,6 +485,8 @@ export type DatasetColumn = {
   nullable: boolean;
   ordinal: number;
   isPrimaryKey: boolean;
+  nullCount: number;
+  distinctCount: number;
   sampleValues: unknown[] | null;
   classification: string | null;
 };

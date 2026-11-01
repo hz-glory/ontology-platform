@@ -115,9 +115,9 @@ function ConnectionSection({
   const [pending, startTransition] = useTransition();
   const [showForm, setShowForm] = useState(connections.length === 0);
   const [name, setName] = useState("MES");
-  const [connectionType, setConnectionType] = useState<"postgresql" | "rest">(
-    "postgresql",
-  );
+  const [connectionType, setConnectionType] = useState<
+    "postgresql" | "rest" | "csv"
+  >("postgresql");
   const [mode, setMode] = useState<"dsn" | "fields">("dsn");
   const [dsn, setDsn] = useState("");
   const [host, setHost] = useState("127.0.0.1");
@@ -129,6 +129,10 @@ function ConnectionSection({
   const [testPath, setTestPath] = useState("/health");
   const [timeoutSeconds, setTimeoutSeconds] = useState("10");
   const [headersJson, setHeadersJson] = useState("");
+  const [csvBasePath, setCsvBasePath] = useState("");
+  const [csvTestPath, setCsvTestPath] = useState("");
+  const [csvDelimiter, setCsvDelimiter] = useState(",");
+  const [csvEncoding, setCsvEncoding] = useState("utf-8-sig");
   const [failure, setFailure] = useState<ActionFailure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -174,6 +178,22 @@ function ConnectionSection({
         testPath: testPath.trim() || undefined,
         timeoutSeconds: Number(timeoutSeconds) || 10,
         ...(Object.keys(headers).length > 0 ? { headers } : {}),
+      };
+    } else if (connectionType === "csv") {
+      if (!csvBasePath.trim()) {
+        setFailure({
+          ok: false,
+          code: "BASE_PATH_REQUIRED",
+          message: "请填写 CSV 文件目录 basePath",
+          details: [],
+        });
+        return;
+      }
+      config = {
+        basePath: csvBasePath.trim(),
+        testPath: csvTestPath.trim() || undefined,
+        delimiter: csvDelimiter || ",",
+        encoding: csvEncoding.trim() || "utf-8-sig",
       };
     } else {
       config =
@@ -222,7 +242,7 @@ function ConnectionSection({
       <SectionHeader
         eyebrow="Step 1 · Source"
         title="连接"
-        description="登记 ERP/MES/CRM/HRM 源库或 API。PostgreSQL 源读取表/视图；REST/JSON 源读取 GET 接口并支持 recordsPath、请求参数与 watermark 增量。读取接口会脱敏 DSN、密码与 Authorization。"
+        description="登记 ERP/MES/CRM/HRM 源库、API 或文件。PostgreSQL 源读取表/视图；REST/JSON 源读取 GET 接口并支持 recordsPath、请求参数与 watermark 增量；CSV 源读取 basePath 下的相对路径文件。读取接口会脱敏 DSN、密码与 Authorization。"
         count={`${connections.length} 个连接`}
         action={
           <button
@@ -241,7 +261,13 @@ function ConnectionSection({
         <Panel>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-semibold">
-              新增 {connectionType === "rest" ? "REST/JSON" : "PostgreSQL"} 连接
+              新增{" "}
+              {connectionType === "rest"
+                ? "REST/JSON"
+                : connectionType === "csv"
+                  ? "CSV 文件"
+                  : "PostgreSQL"}{" "}
+              连接
             </h3>
             <Badge tone="accent">{connectionType}</Badge>
           </div>
@@ -260,14 +286,16 @@ function ConnectionSection({
               <select
                 className={inputClass}
                 value={connectionType}
-                onChange={(event) =>
+                onChange={(event) => {
+                  const next = event.target.value;
                   setConnectionType(
-                    event.target.value === "rest" ? "rest" : "postgresql",
-                  )
-                }
+                    next === "rest" ? "rest" : next === "csv" ? "csv" : "postgresql",
+                  );
+                }}
               >
                 <option value="postgresql">PostgreSQL</option>
                 <option value="rest">REST / JSON</option>
+                <option value="csv">CSV 文件</option>
               </select>
             </label>
             {connectionType === "postgresql" ? (
@@ -284,7 +312,7 @@ function ConnectionSection({
                   <option value="fields">主机 / 数据库 / 用户</option>
                 </select>
               </label>
-            ) : (
+            ) : connectionType === "rest" ? (
               <label className="space-y-1">
                 <span className={labelClass}>超时（秒）</span>
                 <input
@@ -292,6 +320,16 @@ function ConnectionSection({
                   value={timeoutSeconds}
                   onChange={(event) => setTimeoutSeconds(event.target.value)}
                   inputMode="decimal"
+                />
+              </label>
+            ) : (
+              <label className="space-y-1">
+                <span className={labelClass}>分隔符</span>
+                <input
+                  className={inputClass}
+                  value={csvDelimiter}
+                  onChange={(event) => setCsvDelimiter(event.target.value)}
+                  maxLength={1}
                 />
               </label>
             )}
@@ -325,7 +363,7 @@ function ConnectionSection({
                 />
               </div>
             )
-          ) : (
+          ) : connectionType === "rest" ? (
             <div className="mt-4 space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="space-y-1">
@@ -360,6 +398,41 @@ function ConnectionSection({
                 </span>
               </label>
             </div>
+          ) : (
+            <div className="mt-4 space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="space-y-1">
+                  <span className={labelClass}>文件目录 basePath</span>
+                  <input
+                    className={inputClass}
+                    value={csvBasePath}
+                    onChange={(event) => setCsvBasePath(event.target.value)}
+                    placeholder="/data/exports"
+                  />
+                  <span className="block text-[11px] text-ink/40">
+                    数据集只能读取该目录内的相对路径，禁止 {".."} 越界。
+                  </span>
+                </label>
+                <label className="space-y-1">
+                  <span className={labelClass}>测试文件（可选）</span>
+                  <input
+                    className={inputClass}
+                    value={csvTestPath}
+                    onChange={(event) => setCsvTestPath(event.target.value)}
+                    placeholder="suppliers.csv"
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1 md:w-1/2">
+                <span className={labelClass}>编码</span>
+                <input
+                  className={inputClass}
+                  value={csvEncoding}
+                  onChange={(event) => setCsvEncoding(event.target.value)}
+                  placeholder="utf-8-sig"
+                />
+              </label>
+            </div>
           )}
 
           <div className="mt-5 flex justify-end">
@@ -368,7 +441,8 @@ function ConnectionSection({
               disabled={
                 pending ||
                 !name.trim() ||
-                (connectionType === "rest" && !baseUrl.trim())
+                (connectionType === "rest" && !baseUrl.trim()) ||
+                (connectionType === "csv" && !csvBasePath.trim())
               }
               onClick={submit}
               className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
@@ -382,7 +456,7 @@ function ConnectionSection({
       {connections.length === 0 ? (
         <EmptyState
           title="还没有数据源连接"
-          description="先创建一个 PostgreSQL 或 REST/JSON 连接，再登记数据集并剖析字段。"
+          description="先创建一个 PostgreSQL、REST/JSON 或 CSV 连接，再登记数据集并剖析字段。"
         />
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
@@ -517,6 +591,7 @@ function DatasetSection({
     (connection) => connection.id === selectedConnectionId,
   );
   const isRest = selectedConnection?.type === "rest";
+  const isCsv = selectedConnection?.type === "csv";
 
   function submit() {
     setFailure(null);
@@ -558,6 +633,8 @@ function DatasetSection({
           : {}),
         ...(Object.keys(params).length > 0 ? { params } : {}),
       };
+    } else if (isCsv) {
+      config = primaryKey.trim() ? { primaryKey: primaryKey.trim() } : undefined;
     }
     startTransition(async () => {
       const result = await createDatasetAction({
@@ -565,7 +642,7 @@ function DatasetSection({
         project,
         connectionId: selectedConnectionId,
         name: name.trim(),
-        kind: isRest ? "api" : kind,
+        kind: isRest ? "api" : isCsv ? "file" : kind,
         physicalRef: physicalRef.trim(),
         config,
       });
@@ -584,7 +661,7 @@ function DatasetSection({
       <SectionHeader
         eyebrow="Step 2 · Dataset"
         title="数据集"
-        description="数据集指向 PostgreSQL 表/视图或 REST/JSON 接口。剖析会读取列、类型、主键、样例与行数；REST 数据集可配置 recordsPath、请求参数与 watermark 查询参数。未剖析的数据集不能创建有效映射。"
+        description="数据集指向 PostgreSQL 表/视图、REST/JSON 接口或 CSV 文件。剖析会读取列、类型、主键、空值率、基数、样例与行数；REST 数据集可配置 recordsPath、请求参数与 watermark 查询参数。未剖析的数据集不能创建有效映射。"
         count={`${datasets.length} 个数据集`}
         action={
           <button
@@ -618,6 +695,9 @@ function DatasetSection({
                   if (next?.type === "rest") {
                     setName("CRM suppliers");
                     setPhysicalRef("/api/suppliers");
+                  } else if (next?.type === "csv") {
+                    setName("CSV suppliers");
+                    setPhysicalRef("suppliers.csv");
                   } else {
                     setName("MES work orders");
                     setPhysicalRef("mes.work_order");
@@ -641,19 +721,29 @@ function DatasetSection({
             </label>
             <label className="space-y-1">
               <span className={labelClass}>
-                {isRest ? "接口路径" : "物理引用"}
+                {isRest ? "接口路径" : isCsv ? "文件相对路径" : "物理引用"}
               </span>
               <input
                 className={inputClass}
                 value={physicalRef}
                 onChange={(event) => setPhysicalRef(event.target.value)}
-                placeholder={isRest ? "/api/suppliers" : "schema.table"}
+                placeholder={
+                  isRest
+                    ? "/api/suppliers"
+                    : isCsv
+                      ? "exports/suppliers.csv"
+                      : "schema.table"
+                }
               />
             </label>
             <label className="space-y-1">
               <span className={labelClass}>类型</span>
-              {isRest ? (
-                <input className={inputClass} value="api" readOnly />
+              {isRest || isCsv ? (
+                <input
+                  className={inputClass}
+                  value={isRest ? "api" : "file"}
+                  readOnly
+                />
               ) : (
                 <select
                   className={inputClass}
@@ -714,6 +804,21 @@ function DatasetSection({
                 />
               </label>
             </div>
+          ) : isCsv ? (
+            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              <label className="space-y-1">
+                <span className={labelClass}>主键列（可选）</span>
+                <input
+                  className={inputClass}
+                  value={primaryKey}
+                  onChange={(event) => setPrimaryKey(event.target.value)}
+                  placeholder="supplier_id"
+                />
+                <span className="block text-[11px] text-ink/40">
+                  留空时按唯一非空的 id / *Id / *_id 推断。
+                </span>
+              </label>
+            </div>
           ) : null}
           <div className="mt-5 flex justify-end">
             <button
@@ -731,7 +836,7 @@ function DatasetSection({
       {datasets.length === 0 ? (
         <EmptyState
           title="还没有数据集"
-          description="登记源表或视图后执行剖析，平台会记录列信息供字段映射使用。"
+          description="登记源表、视图、API 或 CSV 文件后执行剖析，平台会记录列信息、空值率与基数供字段映射使用。"
         />
       ) : (
         <div className="space-y-3">
@@ -792,6 +897,10 @@ function DatasetCard({
             <p className="mt-1 text-[11px] text-ink/40">
               {describeRestDataset(dataset.config)}
             </p>
+          ) : dataset.kind === "file" ? (
+            <p className="mt-1 text-[11px] text-ink/40">
+              {describeFileDataset(dataset.config)}
+            </p>
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-ink/50">
@@ -837,6 +946,8 @@ function DatasetCard({
                   <th className="py-1 pr-3 font-medium">类型</th>
                   <th className="py-1 pr-3 font-medium">主键</th>
                   <th className="py-1 pr-3 font-medium">可空</th>
+                  <th className="py-1 pr-3 font-medium">空值率</th>
+                  <th className="py-1 pr-3 font-medium">基数</th>
                 </tr>
               </thead>
               <tbody className="text-ink/65">
@@ -846,6 +957,12 @@ function DatasetCard({
                     <td className="py-1 pr-3">{column.dataType}</td>
                     <td className="py-1 pr-3">{column.isPrimaryKey ? "是" : "—"}</td>
                     <td className="py-1 pr-3">{column.nullable ? "是" : "否"}</td>
+                    <td className="py-1 pr-3">
+                      {dataset.rowCount > 0
+                        ? `${((column.nullCount / dataset.rowCount) * 100).toFixed(1)}%`
+                        : "—"}
+                    </td>
+                    <td className="py-1 pr-3">{column.distinctCount}</td>
                   </tr>
                 ))}
               </tbody>
@@ -954,7 +1071,17 @@ function MappingSection({
       if (!objectType || !dataset) {
         return current;
       }
-      const next = newForm(objectType, dataset, null, linkTypes, objectTypes, current.mappingId);
+      const existing = current.mappingId
+        ? (mappings.find((item) => item.id === current.mappingId) ?? null)
+        : null;
+      const next = newForm(
+        objectType,
+        dataset,
+        existing,
+        linkTypes,
+        objectTypes,
+        current.mappingId,
+      );
       return {
         ...next,
         mode: current.mode,
@@ -2040,7 +2167,7 @@ function Stat({
 }
 
 function describeConfig(config: Record<string, unknown>): string {
-  const dsn = config.dsn ?? config.url ?? config.baseUrl;
+  const dsn = config.dsn ?? config.url ?? config.baseUrl ?? config.basePath;
   if (typeof dsn === "string") {
     return dsn;
   }
@@ -2051,6 +2178,12 @@ function describeConfig(config: Record<string, unknown>): string {
     config.username ?? config.user,
   ].filter((part) => part !== undefined && part !== null && String(part) !== "");
   return parts.length > 0 ? parts.join(" · ") : "—";
+}
+
+function describeFileDataset(config: Record<string, unknown>): string {
+  return `主键 ${
+    typeof config.primaryKey === "string" ? config.primaryKey : "自动推断"
+  }`;
 }
 
 function describeRestDataset(config: Record<string, unknown>): string {

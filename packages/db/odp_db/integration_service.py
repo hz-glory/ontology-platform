@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import codecs
 import copy
+import csv
 import json
 import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any
 from urllib import error as urlerror
 from urllib import parse as urlparse
@@ -17,9 +20,12 @@ from urllib import request as urlrequest
 from sqlalchemy import (
     MetaData,
     Table,
+    Text,
     bindparam,
+    cast,
     create_engine,
     delete,
+    distinct,
     func,
     select,
     text,
@@ -304,6 +310,8 @@ class DatasetColumnView:
     nullable: bool
     ordinal: int
     is_primary_key: bool
+    null_count: int
+    distinct_count: int
     sample_values: list[Any] | None
     classification: str | None
 
@@ -316,6 +324,8 @@ class DatasetColumnView:
             nullable=record.nullable,
             ordinal=record.ordinal,
             is_primary_key=record.is_primary_key,
+            null_count=record.null_count,
+            distinct_count=record.distinct_count,
             sample_values=copy.deepcopy(record.sample_values),
             classification=record.classification,
         )
@@ -328,6 +338,8 @@ class DatasetColumnView:
             "nullable": self.nullable,
             "ordinal": self.ordinal,
             "isPrimaryKey": self.is_primary_key,
+            "nullCount": self.null_count,
+            "distinctCount": self.distinct_count,
             "sampleValues": copy.deepcopy(self.sample_values),
             "classification": self.classification,
         }
@@ -966,6 +978,16 @@ def _valid_rest_ref(physical_ref: str) -> bool:
     return not text.startswith("//")
 
 
+def _valid_csv_ref(physical_ref: str) -> bool:
+    text = physical_ref.strip()
+    if not text or text.startswith(("/", "\\")):
+        return False
+    if "\\" in text:
+        return False
+    parts = text.split("/")
+    return all(part not in {"", ".", ".."} for part in parts)
+
+
 def _connection_url(connection: Connection) -> str:
     config = connection.config_json
     dsn = config.get("dsn") or config.get("url")
@@ -1159,7 +1181,119 @@ def _rest_rows(
     )
 
 
-def _rest_value_type(value: Any) -> str:
+def _csv_base_path(connection: Connection) -> Path:
+    config = connection.config_json
+    raw = config.get("basePath") or config.get("base_path") or config.get("path")
+    if not isinstance(raw, str) or not raw.strip():
+        raise _ConnectorError("CSV connection needs a basePath")
+    base = Path(raw.strip()).expanduser()
+    if not base.is_absolute():
+        base = Path.cwd() / base
+    try:
+        resolved = base.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise _ConnectorError(f"CSV basePath does not exist: {raw}") from exc
+    if not resolved.is_dir():
+        raise _ConnectorError(f"CSV basePath is not a directory: {raw}")
+    return resolved
+
+
+def _csv_dataset_path(connection: Connection, physical_ref: str) -> Path:
+    text = physical_ref.strip()
+    if not _valid_csv_ref(text):
+        raise _ConnectorError(
+            "CSV physicalRef must be a relative path without '..' segments"
+        )
+    base = _csv_base_path(connection)
+    try:
+        target = (base / text).resolve()
+    except (OSError, RuntimeError) as exc:
+        raise _ConnectorError(f"invalid CSV path: {text}") from exc
+    if target == base or not target.is_relative_to(base):
+        raise _ConnectorError("CSV path escapes the configured basePath")
+    return target
+
+
+def _csv_delimiter(connection: Connection) -> str:
+    raw = connection.config_json.get("delimiter", ",")
+    if not isinstance(raw, str) or len(raw) != 1 or raw in {"\r", "\n"}:
+        raise _ConnectorError("CSV delimiter must be a single character")
+    return raw
+
+
+def _csv_encoding(connection: Connection) -> str:
+    raw = connection.config_json.get("encoding", "utf-8-sig")
+    if not isinstance(raw, str) or not raw.strip():
+        raise _ConnectorError("CSV encoding must be a codec name")
+    try:
+        codecs.lookup(raw)
+    except LookupError as exc:
+        raise _ConnectorError(f"unknown CSV encoding: {raw}") from exc
+    return raw
+
+
+def _csv_rows(
+    connection: Connection,
+    dataset: Dataset,
+    *,
+    limit: int = _DEFAULT_MAX_ROWS,
+) -> list[dict[str, Any]]:
+    path = _csv_dataset_path(connection, dataset.physical_ref)
+    if not path.is_file():
+        raise _ConnectorError(f"CSV file not found: {dataset.physical_ref}")
+    rows: list[dict[str, Any]] = []
+    try:
+        with path.open(
+            "r",
+            encoding=_csv_encoding(connection),
+            newline="",
+        ) as handle:
+            reader = csv.DictReader(handle, delimiter=_csv_delimiter(connection))
+            fieldnames = reader.fieldnames
+            if not fieldnames:
+                raise _ConnectorError("CSV file needs a header row")
+            cleaned = [str(name).strip() if name is not None else "" for name in fieldnames]
+            if any(not name for name in cleaned):
+                raise _ConnectorError("CSV header contains an empty column name")
+            if len(set(cleaned)) != len(cleaned):
+                raise _ConnectorError("CSV header contains duplicate column names")
+            for raw_row in reader:
+                if None in raw_row:
+                    raise _ConnectorError(
+                        "CSV row has more values than the header defines"
+                    )
+                row: dict[str, Any] = {}
+                for original, name in zip(fieldnames, cleaned, strict=True):
+                    value = raw_row.get(original)
+                    row[name] = value if value not in {"", None} else None
+                rows.append(row)
+                if len(rows) >= limit:
+                    break
+    except UnicodeDecodeError as exc:
+        raise _ConnectorError(
+            f"CSV file is not valid {_csv_encoding(connection)}: {dataset.physical_ref}"
+        ) from exc
+    except csv.Error as exc:
+        raise _ConnectorError(f"CSV parsing failed: {exc}") from exc
+    return rows
+
+
+def _test_csv(connection: Connection) -> None:
+    _csv_base_path(connection)
+    test_path = connection.config_json.get("testPath") or connection.config_json.get(
+        "test_path"
+    )
+    if isinstance(test_path, str) and test_path.strip():
+        path = _csv_dataset_path(connection, test_path)
+        if not path.is_file():
+            raise _ConnectorError(f"CSV test file not found: {test_path}")
+
+
+_INTEGER_TEXT = re.compile(r"-?(?:0|[1-9]\d*)\Z")
+_DECIMAL_TEXT = re.compile(r"-?(?:0|[1-9]\d*)\.\d+(?:[eE][+-]?\d+)?\Z")
+
+
+def _inferred_value_type(value: Any) -> str:
     if isinstance(value, bool):
         return "boolean"
     if isinstance(value, int):
@@ -1168,6 +1302,11 @@ def _rest_value_type(value: Any) -> str:
         return "number"
     if isinstance(value, str):
         text = value.strip()
+        if not text:
+            return "string"
+        normalized = text.lower()
+        if normalized in {"true", "false"}:
+            return "boolean"
         if len(text) >= 10 and "-" in text and ":" in text:
             try:
                 datetime.fromisoformat(text.replace("Z", "+00:00"))
@@ -1180,13 +1319,17 @@ def _rest_value_type(value: Any) -> str:
                 return "date"
             except ValueError:
                 pass
+        if _INTEGER_TEXT.fullmatch(text):
+            return "integer"
+        if _DECIMAL_TEXT.fullmatch(text):
+            return "number"
         return "string"
     if isinstance(value, (dict, list)):
         return "json"
     return "string"
 
 
-def _merge_rest_type(existing: str | None, new: str) -> str:
+def _merge_inferred_type(existing: str | None, new: str) -> str:
     if existing is None or existing == new:
         return new
     if {existing, new} == {"integer", "number"}:
@@ -1196,54 +1339,86 @@ def _merge_rest_type(existing: str | None, new: str) -> str:
     return "string"
 
 
-def _rest_profile(
+def _distinct_token(value: Any) -> str:
+    return json.dumps(_json_safe(value), sort_keys=True, ensure_ascii=False)
+
+
+def _suggest_primary_key(
+    names: list[str],
+    *,
+    row_count: int,
+    null_counts: dict[str, int],
+    distinct_counts: dict[str, int],
+    dataset: Dataset,
+) -> set[str]:
+    declared = dataset.config_json.get("primaryKey") or dataset.config_json.get(
+        "primary_key"
+    )
+    declared_names: list[str] = []
+    if isinstance(declared, str):
+        declared_names = [declared]
+    elif isinstance(declared, list):
+        declared_names = [str(item) for item in declared]
+    selected = [name for name in declared_names if name in names]
+    if selected:
+        return set(selected)
+    candidates = [name for name in names if name == "id"]
+    candidates.extend(
+        name
+        for name in names
+        if name != "id" and (name.endswith("_id") or name.endswith("Id"))
+    )
+    if row_count > 0:
+        for candidate in candidates:
+            if (
+                null_counts.get(candidate, 0) == 0
+                and distinct_counts.get(candidate, 0) == row_count
+            ):
+                return {candidate}
+    return set()
+
+
+def _tabular_profile(
     rows: list[dict[str, Any]],
     dataset: Dataset,
 ) -> tuple[list[dict[str, Any]], set[str]]:
     names: list[str] = []
     for row in rows:
         for key in row:
-            if key not in names:
-                names.append(str(key))
+            name = str(key)
+            if name not in names:
+                names.append(name)
     types: dict[str, str | None] = {name: None for name in names}
-    nullable: dict[str, bool] = {name: False for name in names}
+    null_counts: dict[str, int] = {name: 0 for name in names}
+    distinct_values: dict[str, set[str]] = {name: set() for name in names}
     samples: dict[str, list[Any]] = {name: [] for name in names}
     for name in names:
         for row in rows:
             if name not in row or row.get(name) is None:
-                nullable[name] = True
+                null_counts[name] += 1
                 continue
             value = row.get(name)
-            types[name] = _merge_rest_type(types[name], _rest_value_type(value))
+            types[name] = _merge_inferred_type(types[name], _inferred_value_type(value))
+            distinct_values[name].add(_distinct_token(value))
             if len(samples[name]) < 3:
                 safe = _json_safe(value)
                 if safe not in samples[name]:
                     samples[name].append(safe)
-    declared = dataset.config_json.get("primaryKey") or dataset.config_json.get(
-        "primary_key"
+    distinct_counts = {name: len(values) for name, values in distinct_values.items()}
+    primary_keys = _suggest_primary_key(
+        names,
+        row_count=len(rows),
+        null_counts=null_counts,
+        distinct_counts=distinct_counts,
+        dataset=dataset,
     )
-    primary_keys: set[str] = set()
-    if isinstance(declared, str) and declared in names:
-        primary_keys = {declared}
-    else:
-        candidates = [name for name in names if name == "id"]
-        candidates.extend(
-            name
-            for name in names
-            if name != "id" and (name.endswith("_id") or name.endswith("Id"))
-        )
-        for candidate in candidates:
-            values = [row.get(candidate) for row in rows]
-            if rows and all(value is not None for value in values) and len(
-                {str(value) for value in values}
-            ) == len(values):
-                primary_keys = {candidate}
-                break
     columns = [
         {
             "name": name,
             "type": types.get(name) or "unknown",
-            "nullable": nullable[name] if rows else True,
+            "nullable": null_counts[name] > 0 if rows else True,
+            "null_count": null_counts[name],
+            "distinct_count": distinct_counts[name],
             "samples": samples[name],
         }
         for name in names
@@ -1251,7 +1426,7 @@ def _rest_profile(
     return columns, primary_keys
 
 
-def _rest_watermark_key(value: Any) -> tuple[int, Any]:
+def _serialized_watermark_key(value: Any) -> tuple[int, Any]:
     if isinstance(value, str):
         text = value.strip()
         try:
@@ -1264,7 +1439,7 @@ def _rest_watermark_key(value: Any) -> tuple[int, Any]:
     return _watermark_sort_key(value)
 
 
-def _rest_watermark_text(value: Any) -> str:
+def _serialized_watermark_text(value: Any) -> str:
     if isinstance(value, str):
         text = value.strip()
         try:
@@ -1565,6 +1740,8 @@ class IntegrationService:
                     record,
                     test_path if isinstance(test_path, str) else None,
                 )
+            elif record.type == "csv":
+                _test_csv(record)
             elif record.type == "postgresql":
                 engine = _source_engine(record)
                 with engine.connect() as connection:
@@ -1673,6 +1850,39 @@ class IntegrationService:
                         )
                     ]
                 )
+        elif connection.type == "csv":
+            if kind != "file":
+                raise MappingInvalid(
+                    [
+                        _issuer(
+                            "kind",
+                            "INVALID_DATASET_KIND",
+                            "CSV connections require kind=file",
+                        )
+                    ]
+                )
+            if not _valid_csv_ref(physical_ref):
+                raise MappingInvalid(
+                    [
+                        _issuer(
+                            "physicalRef",
+                            "INVALID_PHYSICAL_REF",
+                            "physicalRef must be a relative path inside basePath",
+                        )
+                    ]
+                )
+            try:
+                _csv_base_path(connection)
+            except _ConnectorError as exc:
+                raise MappingInvalid(
+                    [
+                        _issuer(
+                            "connectionId",
+                            "INVALID_CONNECTION_CONFIG",
+                            str(exc),
+                        )
+                    ]
+                ) from exc
         else:
             raise MappingInvalid(
                 [
@@ -1715,7 +1925,11 @@ class IntegrationService:
         try:
             if connection.type == "rest":
                 rows = _rest_rows(connection, dataset)
-                columns, primary_keys = _rest_profile(rows, dataset)
+                columns, primary_keys = _tabular_profile(rows, dataset)
+                row_count = len(rows)
+            elif connection.type == "csv":
+                rows = _csv_rows(connection, dataset)
+                columns, primary_keys = _tabular_profile(rows, dataset)
                 row_count = len(rows)
             elif connection.type == "postgresql":
                 engine = _source_engine(connection)
@@ -1735,9 +1949,44 @@ class IntegrationService:
                         )
                         or []
                     )
+                    column_names = [str(column["name"]) for column in columns]
+                    selectors: list[Any] = [func.count().label("row_count")]
+                    for index, column_name in enumerate(column_names):
+                        source_column = table.c.get(column_name)
+                        if source_column is None:
+                            continue
+                        selectors.append(
+                            func.count(source_column).label(f"non_null_{index}")
+                        )
+                        selectors.append(
+                            func.count(
+                                distinct(cast(source_column, Text))
+                            ).label(f"distinct_{index}")
+                        )
                     with engine.connect() as source:
-                        row_count = int(
-                            source.scalar(select(func.count()).select_from(table)) or 0
+                        metrics = source.execute(select(*selectors)).one()._mapping
+                    row_count = int(metrics["row_count"] or 0)
+                    null_counts: dict[str, int] = {}
+                    distinct_counts: dict[str, int] = {}
+                    for index, column_name in enumerate(column_names):
+                        non_null = metrics.get(f"non_null_{index}")
+                        if non_null is None:
+                            continue
+                        null_counts[column_name] = row_count - int(non_null)
+                        distinct_counts[column_name] = int(
+                            metrics.get(f"distinct_{index}") or 0
+                        )
+                    for column in columns:
+                        column_name = str(column["name"])
+                        column["null_count"] = null_counts.get(column_name, 0)
+                        column["distinct_count"] = distinct_counts.get(column_name, 0)
+                    if not primary_keys:
+                        primary_keys = _suggest_primary_key(
+                            column_names,
+                            row_count=row_count,
+                            null_counts=null_counts,
+                            distinct_counts=distinct_counts,
+                            dataset=dataset,
                         )
                 finally:
                     engine.dispose()
@@ -1761,6 +2010,8 @@ class IntegrationService:
                     nullable=bool(column.get("nullable", True)),
                     ordinal=ordinal,
                     is_primary_key=str(column["name"]) in primary_keys,
+                    null_count=int(column.get("null_count") or 0),
+                    distinct_count=int(column.get("distinct_count") or 0),
                     sample_values=(
                         copy.deepcopy(column.get("samples"))
                         if column.get("samples")
@@ -2145,9 +2396,9 @@ class IntegrationService:
                 values = [row.get(mapping.watermark_column) for row in rows]
                 values = [value for value in values if value is not None]
                 if values:
-                    if connection.type == "rest":
-                        watermark_after = _rest_watermark_text(
-                            max(values, key=_rest_watermark_key)
+                    if connection.type in {"rest", "csv"}:
+                        watermark_after = _serialized_watermark_text(
+                            max(values, key=_serialized_watermark_key)
                         )
                     else:
                         watermark_after = _watermark_text(
@@ -2848,37 +3099,40 @@ class IntegrationService:
         mode: str | None = None,
     ) -> list[dict[str, Any]]:
         resolved_mode = mode or mapping.mode
-        if connection.type == "rest":
-            query: dict[str, Any] = {}
-            watermark_param = dataset.config_json.get(
-                "watermarkParam"
-            ) or dataset.config_json.get("watermark_param")
-            if (
-                resolved_mode == "incremental"
-                and mapping.watermark_column
-                and mapping.last_watermark
-                and isinstance(watermark_param, str)
-                and watermark_param.strip()
-            ):
-                query[watermark_param.strip()] = mapping.last_watermark
-            rows = _rest_rows(connection, dataset, params=query)
+        if connection.type in {"rest", "csv"}:
+            if connection.type == "rest":
+                query: dict[str, Any] = {}
+                watermark_param = dataset.config_json.get(
+                    "watermarkParam"
+                ) or dataset.config_json.get("watermark_param")
+                if (
+                    resolved_mode == "incremental"
+                    and mapping.watermark_column
+                    and mapping.last_watermark
+                    and isinstance(watermark_param, str)
+                    and watermark_param.strip()
+                ):
+                    query[watermark_param.strip()] = mapping.last_watermark
+                rows = _rest_rows(connection, dataset, params=query)
+            else:
+                rows = _csv_rows(connection, dataset)
             watermark_column = mapping.watermark_column
             if (
                 resolved_mode == "incremental"
                 and watermark_column
                 and mapping.last_watermark
             ):
-                threshold = _rest_watermark_key(mapping.last_watermark)
+                threshold = _serialized_watermark_key(mapping.last_watermark)
                 rows = [
                     row
                     for row in rows
                     if row.get(watermark_column) is not None
-                    and _rest_watermark_key(row.get(watermark_column)) > threshold
+                    and _serialized_watermark_key(row.get(watermark_column)) > threshold
                 ]
             if watermark_column:
                 rows.sort(
                     key=lambda row: (
-                        _rest_watermark_key(row.get(watermark_column)),
+                        _serialized_watermark_key(row.get(watermark_column)),
                         str(row.get(mapping.key_column) or ""),
                     )
                 )

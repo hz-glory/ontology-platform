@@ -262,6 +262,31 @@ def _create_source_schema(schema: str) -> None:
                 """
             )
         )
+        connection.execute(
+            text(
+                f"""
+                CREATE TABLE "{schema}".supplier_profile (
+                    supplier_id text NOT NULL,
+                    supplier_name text,
+                    country text,
+                    rating numeric(4, 2),
+                    updated_at timestamptz
+                )
+                """
+            )
+        )
+        connection.execute(
+            text(
+                f"""
+                INSERT INTO "{schema}".supplier_profile
+                    (supplier_id, supplier_name, country, rating, updated_at)
+                VALUES
+                    ('SUP-1', '华东精工', 'CN', 4.6, '2026-01-01T00:00:00Z'),
+                    ('SUP-2', 'Rheinmetall Parts', 'DE', 4.2, '2026-01-01T00:05:00Z'),
+                    ('SUP-3', 'Osaka Precision', NULL, 4.8, '2026-01-01T00:10:00Z')
+                """
+            )
+        )
 
 
 def _drop_source_schema(schema: str) -> None:
@@ -467,6 +492,11 @@ def test_connection_dataset_mapping_preview_and_idempotent_sync(
         "updated_at",
         "is_deleted",
     }
+    columns = {column["name"]: column for column in dataset.json()["columns"]}
+    assert columns["wo_id"]["isPrimaryKey"] is True
+    assert columns["wo_id"]["nullCount"] == 0
+    assert columns["wo_id"]["distinctCount"] == 4
+    assert columns["machine_id"]["distinctCount"] == 2
 
     validation = client.post(
         f"{base}/object-mappings/{sync_context.mapping_id}/validate"
@@ -867,3 +897,35 @@ def test_lineage_traces_connection_dataset_object_type_and_actions(
     assert object_type["actionTypes"][0]["targetObjectType"] == "WorkOrder"
 
     assert [item["apiName"] for item in body["unmappedObjectTypes"]] == ["Machine"]
+
+
+def test_profile_reports_quality_metrics_and_suggests_primary_key(
+    sync_context: SyncContext,
+) -> None:
+    client = sync_context.client
+    project_id = sync_context.project_id
+    base = f"/api/v1/projects/{project_id}"
+
+    dataset = client.post(
+        f"{base}/datasets",
+        json={
+            "connectionId": sync_context.connection_id,
+            "name": "Supplier profile snapshot",
+            "kind": "table",
+            "physicalRef": f"{sync_context.source_schema}.supplier_profile",
+        },
+    )
+    assert dataset.status_code == 201, dataset.text
+
+    profiled = client.post(f"{base}/datasets/{dataset.json()['id']}/profile")
+    assert profiled.status_code == 200, profiled.text
+    body = profiled.json()
+    assert body["rowCount"] == 3
+    columns = {column["name"]: column for column in body["columns"]}
+    assert columns["supplier_id"]["isPrimaryKey"] is True
+    assert columns["supplier_id"]["nullCount"] == 0
+    assert columns["supplier_id"]["distinctCount"] == 3
+    assert columns["country"]["nullCount"] == 1
+    assert columns["country"]["distinctCount"] == 2
+    assert columns["rating"]["distinctCount"] == 3
+    assert columns["supplier_name"]["distinctCount"] == 3
