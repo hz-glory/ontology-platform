@@ -304,9 +304,9 @@ D9 认证/多租户/产品化（原 E4）
 - [ ] 连接器接口与实现：PostgreSQL、REST/JSON、CSV/文件；连接测试；只读凭据。
 - [ ] 数据集剖析：列类型、空值率、基数、样例、主键建议。
 - [ ] 同步任务：全量/增量（watermark）、批量、断点续跑、重试、DLQ、tombstone。
-- [ ] 调度：复用 `job_queue`，支持手动/每小时/每日；运行历史与错误详情。
+- [x] 调度：复用 `job_queue`，支持手动/每小时/每日；运行历史与错误详情。
 - [ ] 数据质量：必填/类型/枚举/唯一/引用完整性；错误行隔离与下载。
-- [ ] 血缘：connection → dataset → object type → action → external target；Web 可查。
+- [x] 血缘：connection → dataset → object type → action；Web 可查（external target 待 D4）。
 - [ ] 验收：两个 PostgreSQL schema（模拟 ERP/MES）→ 定时增量同步 → 失败注入后重试成功 → 血缘页面能追到源表。
 
 #### D3：制造业本体包 + 模拟系统

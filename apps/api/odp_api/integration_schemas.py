@@ -215,3 +215,69 @@ class SyncErrorResponse(ApiModel):
 
 class SyncErrorListResponse(ApiModel):
     items: list[SyncErrorResponse]
+
+
+class LineageActionResponse(ApiModel):
+    api_name: str
+    display_name: str
+    target_object_type: str
+
+
+class LineageObjectTypeResponse(ApiModel):
+    api_name: str
+    display_name: str
+    primary_key: str
+    mapping_id: uuid.UUID
+    mode: str
+    schedule: str
+    schedule_enabled: bool
+    last_synced_at: datetime | None = None
+    last_run_status: str | None = None
+    object_count: int
+    property_count: int
+    link_count: int
+    action_types: list[LineageActionResponse] = Field(default_factory=list)
+
+
+class LineageDatasetResponse(ApiModel):
+    id: uuid.UUID
+    name: str
+    connection_id: uuid.UUID
+    kind: str
+    physical_ref: str
+    status: str
+    row_count: int
+    last_profiled_at: datetime | None = None
+    column_count: int
+    object_types: list[LineageObjectTypeResponse] = Field(default_factory=list)
+
+
+class LineageConnectionResponse(ApiModel):
+    id: uuid.UUID
+    name: str
+    type: str
+    status: str
+    last_tested_at: datetime | None = None
+    last_error: str | None = None
+    datasets: list[LineageDatasetResponse] = Field(default_factory=list)
+
+
+class LineageUnmappedObjectTypeResponse(ApiModel):
+    api_name: str
+    display_name: str
+    primary_key: str
+
+
+class LineageSummaryResponse(ApiModel):
+    connections: int
+    datasets: int
+    mapped_object_types: int
+    unmapped_object_types: int
+    object_types: int
+    action_types: int
+
+
+class LineageResponse(ApiModel):
+    connections: list[LineageConnectionResponse]
+    unmapped_object_types: list[LineageUnmappedObjectTypeResponse]
+    summary: LineageSummaryResponse

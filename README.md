@@ -10,7 +10,7 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**E1–E3 complete and accepted; demo roadmap, D1, and D2 sync scheduling complete** —
+**E1–E3 complete and accepted; demo roadmap, D1, and D2 sync scheduling plus lineage complete** —
 repository, local runtime, migrations, health checks, and CI are in place. The
 ontology core includes validation, diff, versioned drafts, publish/rollback,
 template install, seed data, the REST API, Web pages for objects, links, actions,
@@ -71,6 +71,9 @@ outgoing links with transforms/defaults, validate, preview, run full or
 incremental sync, and inspect runs with row-level errors. D2 adds scheduled sync
 (manual/hourly/daily) on the shared job queue, single-flight protection, and
 retry runs linked to their failed attempt, with worker-side scheduling ticks.
+D2 also adds a lineage API and Web page that trace connection → dataset →
+object type → action, with mapped object counts, field/link counts, latest run
+status, dataset freshness, and a warning panel for object types with no mapping.
 Authentication, multi-tenancy,
 members, groups, and onboarding are deferred to D9 after the demo is complete,
 but remain release gates.
@@ -81,12 +84,12 @@ Current implementation status and the next-session handoff are tracked in
 | Area | Current state |
 |---|---|
 | Python runtime | FastAPI API, worker loop, MCP service shell |
-| Web | Next.js 15 App Router shell, service status page, ontology browser, object data browser and generated manual forms, action catalog and generated action forms with preview/execute, execution log/detail pages, visual ontology map, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer, data-integration workbench (connections, datasets, mappings, preview/sync, schedule config, run history) |
+| Web | Next.js 15 App Router shell, service status page, ontology browser, object data browser and generated manual forms, action catalog and generated action forms with preview/execute, execution log/detail pages, visual ontology map, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer, data-integration workbench (connections, datasets, mappings, preview/sync, schedule config, run history), lineage view (connection → dataset → object type → action) |
 | Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` + `0003_object_instances` + `0004_csv_imports` + `0005_action_executions` + `0006_datasets_and_mappings` + `0007_sync_scheduling` |
 | Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, ontology browser, visual ontology map, YAML draft editing loop, Web version rollback, full T9 form designer, instance-aware destructive publish guards |
 | Objects | Persisted object/link instances, manual create/update/archive, CSV preview/async import, insert/upsert, row-level error reports, cancellation, retention purge, foreign-key relationship materialization, field validation, title recomputation, soft archive, revisions, idempotency, audit, outbox; filters/sorts, object audit timeline, Web data browser and generated forms; archived instances still protect published schema; dataset-driven full/incremental sync with watermark, tombstone, idempotent upsert, and row-level errors |
-| Integration | PostgreSQL connections with redacted credentials and test endpoint, dataset profiling, object/property/link mapping validation and preview, sync runs and row-level error queries |
-| API | `/api/v1` ontology draft/version/template/index endpoints, object list/detail/create/update/archive/link/audit endpoints with filters and sorts, CSV preview/list/detail/cancel/error-download endpoints, action contract/test/execute endpoints, action execution log/detail and approval inbox/decision endpoints, connection/dataset/mapping/preview/sync/sync-run endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
+| Integration | PostgreSQL connections with redacted credentials and test endpoint, dataset profiling, object/property/link mapping validation and preview, sync runs and row-level error queries, scheduled/retried sync on the job queue, and live lineage with unmapped-object detection |
+| API | `/api/v1` ontology draft/version/template/index endpoints, object list/detail/create/update/archive/link/audit endpoints with filters and sorts, CSV preview/list/detail/cancel/error-download endpoints, action contract/test/execute endpoints, action execution log/detail and approval inbox/decision endpoints, connection/dataset/mapping/preview/sync/sync-run/lineage endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
 | Local stack | Docker Compose + `make dev` |
 | Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
 | CI | Ruff, mypy, pytest, migrations, schema validation, web build, Docker build |
@@ -231,12 +234,12 @@ Deliberately not implemented yet:
 ## Next milestone
 
 E1–E3 are complete and accepted; D1 is complete (backend plus the Web
-integration workbench) and D2 has started with scheduled sync and retry on the
-shared job queue. The rest of D2 covers additional connectors, profiling
-quality metrics, and lineage, followed by a
-manufacturing pack with simulated ERP/MES/CRM/HRM sources, outbound writeback,
-query/object-set runtime, and the AI agent layer. The goal is a repeatable
-customer demo by D8; authentication and multi-tenancy move to D9.
+integration workbench) and D2 has delivered scheduled sync, retry, and the
+lineage view. The rest of D2 covers additional connectors and profiling quality
+metrics, followed by a manufacturing pack with simulated ERP/MES/CRM/HRM
+sources, outbound writeback, query/object-set runtime, and the AI agent layer.
+The goal is a repeatable customer demo by D8; authentication and multi-tenancy
+move to D9.
 
 The gap analysis, two build tracks (ontology configuration and business-system
 integration), manufacturing case, and 20-minute demo script are in

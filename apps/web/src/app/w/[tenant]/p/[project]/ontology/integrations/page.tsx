@@ -1,5 +1,6 @@
-import { IntegrationWorkbench } from "@/components/ontology/integrations/IntegrationWorkbench";
-import { Badge, EmptyState, PageHeader } from "@/components/ontology/ui";
+import Link from "next/link";
+
+import { IntegrationWorkbench } from "@/components/ontology/integrations/IntegrationWorkbench";import { Badge, EmptyState, PageHeader } from "@/components/ontology/ui";
 import {
   fetchConnections,
   fetchDatasets,
@@ -51,12 +52,18 @@ export default async function IntegrationsPage({ params }: IntegrationsPageProps
       <PageHeader
         eyebrow="Data integration"
         title="数据集成"
-        description="把 ERP/MES/CRM/HRM 源表绑定到已发布本体。连接 → 数据集 → 映射 → 校验/预览 → 同步 → 对象浏览。D1 执行 PostgreSQL 源；REST/CSV 与调度在 D2 接入。"
+        description="把 ERP/MES/CRM/HRM 源表绑定到已发布本体。连接 → 数据集 → 映射 → 校验/预览 → 同步 → 对象浏览。当前执行 PostgreSQL 源；REST/CSV 在 D2 后续接入。"
         actions={
           <>
             <Badge tone="accent">{connections.items.length} 连接</Badge>
             <Badge>{datasets.items.length} 数据集</Badge>
             <Badge>{mappings.items.length} 映射</Badge>
+            <Link
+              href={`${basePath}/integrations/lineage`}
+              className="rounded-full border border-ink/10 bg-white px-3 py-1.5 text-xs font-semibold text-ink/60 transition hover:border-accent/30 hover:text-accent"
+            >
+              血缘视图 →
+            </Link>
           </>
         }
       />

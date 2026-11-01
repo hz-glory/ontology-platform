@@ -16,6 +16,7 @@ from odp_api.integration_schemas import (
     DatasetCreateRequest,
     DatasetListResponse,
     DatasetResponse,
+    LineageResponse,
     MappingPreviewResponse,
     MappingSyncRequest,
     MappingValidationResponse,
@@ -163,6 +164,19 @@ def profile_dataset_endpoint(
 ) -> DatasetResponse:
     view = service.profile_dataset(project_id, dataset_id, principal)
     return DatasetResponse(**view.to_dict())
+
+
+@router.get(
+    "/projects/{project_id}/lineage",
+    response_model=LineageResponse,
+)
+def get_lineage_endpoint(
+    project_id: UUID,
+    principal: PrincipalDep,
+    service: IntegrationServiceDep,
+) -> LineageResponse:
+    view = service.lineage(project_id, principal)
+    return LineageResponse(**view.to_dict())
 
 
 @router.get(

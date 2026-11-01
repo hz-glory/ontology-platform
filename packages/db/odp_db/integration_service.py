@@ -33,6 +33,7 @@ from odp_core.auth import Principal, require_role
 from odp_core.enums import BUILDER_ROLES, MEMBER_ROLES, ActorType, ProjectStatus, Role
 from odp_core.ids import uuid7
 from odp_db.models import (
+    ActionTypeIndex,
     AuditEvent,
     Connection,
     Dataset,
@@ -673,6 +674,150 @@ class SyncPage:
     total: int
     limit: int
     offset: int
+
+
+@dataclass(frozen=True, slots=True)
+class LineageActionView:
+    api_name: str
+    display_name: str
+    target_object_type: str
+
+    @classmethod
+    def from_record(cls, record: ActionTypeIndex) -> LineageActionView:
+        return cls(
+            api_name=record.api_name,
+            display_name=str(record.config_json.get("displayName") or record.api_name),
+            target_object_type=record.target_object_type or "",
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "apiName": self.api_name,
+            "displayName": self.display_name,
+            "targetObjectType": self.target_object_type,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LineageObjectTypeView:
+    api_name: str
+    display_name: str
+    primary_key: str
+    mapping_id: uuid.UUID
+    mode: str
+    schedule: str
+    schedule_enabled: bool
+    last_synced_at: datetime | None
+    last_run_status: str | None
+    object_count: int
+    property_count: int
+    link_count: int
+    action_types: tuple[LineageActionView, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "apiName": self.api_name,
+            "displayName": self.display_name,
+            "primaryKey": self.primary_key,
+            "mappingId": str(self.mapping_id),
+            "mode": self.mode,
+            "schedule": self.schedule,
+            "scheduleEnabled": self.schedule_enabled,
+            "lastSyncedAt": _isoformat(self.last_synced_at),
+            "lastRunStatus": self.last_run_status,
+            "objectCount": self.object_count,
+            "propertyCount": self.property_count,
+            "linkCount": self.link_count,
+            "actionTypes": [action.to_dict() for action in self.action_types],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LineageDatasetView:
+    id: uuid.UUID
+    name: str
+    connection_id: uuid.UUID
+    kind: str
+    physical_ref: str
+    status: str
+    row_count: int
+    last_profiled_at: datetime | None
+    column_count: int
+    object_types: tuple[LineageObjectTypeView, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": str(self.id),
+            "name": self.name,
+            "connectionId": str(self.connection_id),
+            "kind": self.kind,
+            "physicalRef": self.physical_ref,
+            "status": self.status,
+            "rowCount": self.row_count,
+            "lastProfiledAt": _isoformat(self.last_profiled_at),
+            "columnCount": self.column_count,
+            "objectTypes": [item.to_dict() for item in self.object_types],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LineageConnectionView:
+    id: uuid.UUID
+    name: str
+    type: str
+    status: str
+    last_tested_at: datetime | None
+    last_error: str | None
+    datasets: tuple[LineageDatasetView, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": str(self.id),
+            "name": self.name,
+            "type": self.type,
+            "status": self.status,
+            "lastTestedAt": _isoformat(self.last_tested_at),
+            "lastError": self.last_error,
+            "datasets": [item.to_dict() for item in self.datasets],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LineageUnmappedObjectTypeView:
+    api_name: str
+    display_name: str
+    primary_key: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "apiName": self.api_name,
+            "displayName": self.display_name,
+            "primaryKey": self.primary_key,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LineageView:
+    connections: tuple[LineageConnectionView, ...]
+    unmapped_object_types: tuple[LineageUnmappedObjectTypeView, ...]
+    action_count: int
+    object_type_count: int
+
+    def to_dict(self) -> dict[str, Any]:
+        datasets = [dataset for connection in self.connections for dataset in connection.datasets]
+        mapped = [mapping for dataset in datasets for mapping in dataset.object_types]
+        return {
+            "connections": [item.to_dict() for item in self.connections],
+            "unmappedObjectTypes": [item.to_dict() for item in self.unmapped_object_types],
+            "summary": {
+                "connections": len(self.connections),
+                "datasets": len(datasets),
+                "mappedObjectTypes": len(mapped),
+                "unmappedObjectTypes": len(self.unmapped_object_types),
+                "objectTypes": self.object_type_count,
+                "actionTypes": self.action_count,
+            },
+        }
 
 
 @dataclass(slots=True)
@@ -1744,6 +1889,218 @@ class IntegrationService:
             .offset(offset)
         )
         return tuple(SyncErrorView.from_record(row) for row in rows)
+
+    # ------------------------------------------------------------------
+    # Lineage
+    # ------------------------------------------------------------------
+
+    def lineage(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+    ) -> LineageView:
+        """Return the source-to-ontology graph for one project.
+
+        The graph is derived from live records: a connection owns datasets, a
+        dataset can back several object mappings, and published actions that
+        target a mapped object type are attached to it.
+        """
+
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+
+        version = self.session.scalar(
+            select(OntologyVersion)
+            .where(
+                OntologyVersion.project_id == project.id,
+                OntologyVersion.status == "published",
+            )
+            .order_by(OntologyVersion.version.desc())
+            .limit(1)
+        )
+        object_types = (
+            tuple(
+                self.session.scalars(
+                    select(ObjectTypeIndex)
+                    .where(ObjectTypeIndex.version_id == version.id)
+                    .order_by(ObjectTypeIndex.api_name)
+                )
+            )
+            if version is not None
+            else ()
+        )
+        actions = (
+            tuple(
+                self.session.scalars(
+                    select(ActionTypeIndex)
+                    .where(ActionTypeIndex.version_id == version.id)
+                    .order_by(ActionTypeIndex.api_name)
+                )
+            )
+            if version is not None
+            else ()
+        )
+
+        connections = tuple(
+            self.session.scalars(
+                select(Connection)
+                .where(Connection.project_id == project.id)
+                .order_by(Connection.name.asc())
+            )
+        )
+        datasets = tuple(
+            self.session.scalars(
+                select(Dataset)
+                .where(Dataset.project_id == project.id)
+                .order_by(Dataset.name.asc())
+            )
+        )
+        mappings = tuple(
+            self.session.scalars(
+                select(ObjectMapping)
+                .where(ObjectMapping.project_id == project.id)
+                .order_by(ObjectMapping.object_type.asc())
+            )
+        )
+
+        dataset_ids = [dataset.id for dataset in datasets]
+        mapping_ids = [mapping.id for mapping in mappings]
+        last_run_ids = [mapping.last_run_id for mapping in mappings if mapping.last_run_id]
+
+        column_counts: dict[uuid.UUID, int] = {}
+        if dataset_ids:
+            column_counts = {
+                dataset_id: int(count)
+                for dataset_id, count in self.session.execute(
+                    select(DatasetColumn.dataset_id, func.count())
+                    .where(DatasetColumn.dataset_id.in_(dataset_ids))
+                    .group_by(DatasetColumn.dataset_id)
+                )
+            }
+        property_counts: dict[uuid.UUID, int] = {}
+        link_counts: dict[uuid.UUID, int] = {}
+        if mapping_ids:
+            property_counts = {
+                mapping_id: int(count)
+                for mapping_id, count in self.session.execute(
+                    select(PropertyMapping.mapping_id, func.count())
+                    .where(PropertyMapping.mapping_id.in_(mapping_ids))
+                    .group_by(PropertyMapping.mapping_id)
+                )
+            }
+            link_counts = {
+                mapping_id: int(count)
+                for mapping_id, count in self.session.execute(
+                    select(LinkMapping.mapping_id, func.count())
+                    .where(LinkMapping.mapping_id.in_(mapping_ids))
+                    .group_by(LinkMapping.mapping_id)
+                )
+            }
+        run_status: dict[uuid.UUID, str] = {}
+        if last_run_ids:
+            run_status = {
+                run_id: status
+                for run_id, status in self.session.execute(
+                    select(SyncRun.id, SyncRun.status).where(SyncRun.id.in_(last_run_ids))
+                )
+            }
+        object_counts = {
+            object_type: int(count)
+            for object_type, count in self.session.execute(
+                select(ObjectRecord.object_type, func.count())
+                .where(
+                    ObjectRecord.project_id == project.id,
+                    ObjectRecord.deleted_at.is_(None),
+                )
+                .group_by(ObjectRecord.object_type)
+            )
+        }
+
+        type_by_name = {row.api_name: row for row in object_types}
+        actions_by_target: dict[str, list[LineageActionView]] = {}
+        for action in actions:
+            view = LineageActionView.from_record(action)
+            if view.target_object_type:
+                actions_by_target.setdefault(view.target_object_type, []).append(view)
+
+        mapped_types = {mapping.object_type for mapping in mappings}
+        object_types_by_dataset: dict[uuid.UUID, list[LineageObjectTypeView]] = {}
+        for mapping in mappings:
+            index = type_by_name.get(mapping.object_type)
+            object_types_by_dataset.setdefault(mapping.dataset_id, []).append(
+                LineageObjectTypeView(
+                    api_name=mapping.object_type,
+                    display_name=(
+                        str(index.config_json.get("displayName") or index.api_name)
+                        if index is not None
+                        else mapping.object_type
+                    ),
+                    primary_key=index.primary_key if index is not None else "",
+                    mapping_id=mapping.id,
+                    mode=mapping.mode,
+                    schedule=mapping.schedule,
+                    schedule_enabled=mapping.schedule_enabled,
+                    last_synced_at=_to_utc(mapping.last_synced_at),
+                    last_run_status=(
+                        run_status.get(mapping.last_run_id)
+                        if mapping.last_run_id is not None
+                        else None
+                    ),
+                    object_count=object_counts.get(mapping.object_type, 0),
+                    property_count=property_counts.get(mapping.id, 0),
+                    link_count=link_counts.get(mapping.id, 0),
+                    action_types=tuple(actions_by_target.get(mapping.object_type, ())),
+                )
+            )
+
+        datasets_by_connection: dict[uuid.UUID, list[LineageDatasetView]] = {}
+        for dataset in datasets:
+            datasets_by_connection.setdefault(dataset.connection_id, []).append(
+                LineageDatasetView(
+                    id=dataset.id,
+                    name=dataset.name,
+                    connection_id=dataset.connection_id,
+                    kind=dataset.kind,
+                    physical_ref=dataset.physical_ref,
+                    status=dataset.status,
+                    row_count=dataset.row_count,
+                    last_profiled_at=_to_utc(dataset.last_profiled_at),
+                    column_count=column_counts.get(dataset.id, 0),
+                    object_types=tuple(object_types_by_dataset.get(dataset.id, ())),
+                )
+            )
+
+        connection_views = tuple(
+            LineageConnectionView(
+                id=connection.id,
+                name=connection.name,
+                type=connection.type,
+                status=connection.status,
+                last_tested_at=_to_utc(connection.last_tested_at),
+                last_error=connection.last_error,
+                datasets=tuple(datasets_by_connection.get(connection.id, ())),
+            )
+            for connection in connections
+        )
+        unmapped = tuple(
+            LineageUnmappedObjectTypeView(
+                api_name=index.api_name,
+                display_name=str(index.config_json.get("displayName") or index.api_name),
+                primary_key=index.primary_key,
+            )
+            for index in object_types
+            if index.api_name not in mapped_types
+        )
+        return LineageView(
+            connections=connection_views,
+            unmapped_object_types=unmapped,
+            action_count=sum(
+                len(items)
+                for target, items in actions_by_target.items()
+                if target in mapped_types
+            ),
+            object_type_count=len(object_types),
+        )
 
     # ------------------------------------------------------------------
     # Scheduling

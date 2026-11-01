@@ -198,6 +198,33 @@ def _manufacturing_pack() -> dict[str, Any]:
                     },
                 }
             ],
+            "actionTypes": [
+                {
+                    "apiName": "ReleaseWorkOrder",
+                    "displayName": "Release work order",
+                    "description": "Release a planned work order to the shop floor.",
+                    "status": "active",
+                    "parameters": [
+                        {
+                            "name": "workOrder",
+                            "displayName": "Work order",
+                            "dataType": {"type": "objectRef", "objectType": "WorkOrder"},
+                            "required": True,
+                        }
+                    ],
+                    "rules": [
+                        {
+                            "type": "modifyObject",
+                            "object": "$workOrder",
+                            "assignments": {"status": "released"},
+                        }
+                    ],
+                    "permissions": {
+                        "execute": {"roles": ["owner"]},
+                        "read": {"roles": ["owner"]},
+                    },
+                }
+            ],
         },
     }
 
@@ -775,3 +802,68 @@ def test_manual_sync_is_rejected_while_a_run_is_active(
     )
     assert response.status_code == 409, response.text
     assert response.json()["error"]["code"] == "SYNC_ALREADY_RUNNING"
+
+
+def test_lineage_traces_connection_dataset_object_type_and_actions(
+    sync_context: SyncContext,
+) -> None:
+    client = sync_context.client
+    project_id = sync_context.project_id
+    base = f"/api/v1/projects/{project_id}"
+
+    extra = client.post(
+        f"{base}/datasets",
+        json={
+            "connectionId": sync_context.connection_id,
+            "name": "MES machine snapshot",
+            "kind": "table",
+            "physicalRef": f"{sync_context.source_schema}.work_order",
+        },
+    )
+    assert extra.status_code == 201, extra.text
+
+    synced = _sync(client, project_id, sync_context.mapping_id, "full")
+    assert synced.status_code == 200, synced.text
+    assert synced.json()["stats"]["created"] == 4
+
+    response = client.get(f"{base}/lineage")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["summary"] == {
+        "connections": 1,
+        "datasets": 2,
+        "mappedObjectTypes": 1,
+        "unmappedObjectTypes": 1,
+        "objectTypes": 2,
+        "actionTypes": 1,
+    }
+
+    connection = body["connections"][0]
+    assert connection["name"] == "MES"
+    assert connection["type"] == "postgresql"
+    assert connection["datasets"][0]["name"] == "MES machine snapshot"
+    assert connection["datasets"][0]["objectTypes"] == []
+
+    dataset = connection["datasets"][1]
+    assert dataset["name"] == "MES work orders"
+    assert dataset["physicalRef"] == f"{sync_context.source_schema}.work_order"
+    assert dataset["rowCount"] == 4
+    assert dataset["columnCount"] == 8
+    assert len(dataset["objectTypes"]) == 1
+
+    object_type = dataset["objectTypes"][0]
+    assert object_type["apiName"] == "WorkOrder"
+    assert object_type["displayName"] == "Work order"
+    assert object_type["primaryKey"] == "workOrderId"
+    assert object_type["mappingId"] == sync_context.mapping_id
+    assert object_type["objectCount"] == 4
+    assert object_type["propertyCount"] == 7
+    assert object_type["linkCount"] == 1
+    assert object_type["lastRunStatus"] == "succeeded"
+    assert object_type["lastSyncedAt"] is not None
+    assert [action["apiName"] for action in object_type["actionTypes"]] == [
+        "ReleaseWorkOrder"
+    ]
+    assert object_type["actionTypes"][0]["targetObjectType"] == "WorkOrder"
+
+    assert [item["apiName"] for item in body["unmappedObjectTypes"]] == ["Machine"]

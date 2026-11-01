@@ -1057,6 +1057,78 @@ export async function fetchObjectMappings(
   );
 }
 
+export type LineageAction = {
+  apiName: string;
+  displayName: string;
+  targetObjectType: string;
+};
+
+export type LineageObjectType = {
+  apiName: string;
+  displayName: string;
+  primaryKey: string;
+  mappingId: string;
+  mode: string;
+  schedule: string;
+  scheduleEnabled: boolean;
+  lastSyncedAt: string | null;
+  lastRunStatus: string | null;
+  objectCount: number;
+  propertyCount: number;
+  linkCount: number;
+  actionTypes: LineageAction[];
+};
+
+export type LineageDataset = {
+  id: string;
+  name: string;
+  connectionId: string;
+  kind: string;
+  physicalRef: string;
+  status: string;
+  rowCount: number;
+  lastProfiledAt: string | null;
+  columnCount: number;
+  objectTypes: LineageObjectType[];
+};
+
+export type LineageConnection = {
+  id: string;
+  name: string;
+  type: string;
+  status: string;
+  lastTestedAt: string | null;
+  lastError: string | null;
+  datasets: LineageDataset[];
+};
+
+export type LineageUnmappedObjectType = {
+  apiName: string;
+  displayName: string;
+  primaryKey: string;
+};
+
+export type LineageSummary = {
+  connections: number;
+  datasets: number;
+  mappedObjectTypes: number;
+  unmappedObjectTypes: number;
+  objectTypes: number;
+  actionTypes: number;
+};
+
+export type LineageResponse = {
+  connections: LineageConnection[];
+  unmappedObjectTypes: LineageUnmappedObjectType[];
+  summary: LineageSummary;
+};
+
+export async function fetchLineage(projectId: string): Promise<LineageResponse> {
+  return requestJson<LineageResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/lineage`,
+  );
+}
+
 export async function createObjectMapping(
   projectId: string,
   input: ObjectMappingInput,
