@@ -67,6 +67,7 @@ fmt: ## Format Python code
 
 schema: ## Validate ontology schema examples
 	uv run python schema/validate.py
+	uv run python schema/validate.py schema/examples/discrete-manufacturing.pack.yaml --no-overlay
 
 check: lint test schema ## Run all Python checks
 

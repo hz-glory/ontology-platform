@@ -1,0 +1,3521 @@
+apiVersion: odp/v1alpha1
+kind: OntologyPack
+metadata:
+  name: discrete-manufacturing
+  version: 0.1.0
+  layer: L1
+  tenant: "*"
+  industry: manufacturing
+  description: Reference ontology for discrete manufacturing across ERP, MES, CRM, and HRM.
+  license: Apache-2.0
+  owners:
+    - odp-content-team
+  labels:
+    domain: manufacturing
+    maturity: reference
+spec:
+  projections:
+    mcp:
+      enabled: true
+      server: odp
+    rest:
+      enabled: true
+      basePath: /api/v1
+    sdk:
+      enabled: true
+      languages: [typescript, python, java]
+
+  sharedPropertyTypes:
+    - apiName: Money
+      displayName: Money
+      description: Amount with ISO 4217 currency.
+      dataType:
+        type: struct
+        fields:
+          amount:
+            type: decimal
+            precision: 18
+            scale: 2
+          currency: { type: string }
+    - apiName: Address
+      displayName: Address
+      description: Postal address.
+      dataType:
+        type: struct
+        fields:
+          line1: { type: string }
+          line2: { type: string }
+          city: { type: string }
+          region: { type: string }
+          postalCode: { type: string }
+          country: { type: string }
+    - apiName: Quantity
+      displayName: Quantity
+      description: Numeric quantity with a unit of measure.
+      dataType:
+        type: struct
+        fields:
+          value:
+            type: double
+          uom: { type: string }
+    - apiName: DateRange
+      displayName: Date range
+      description: Inclusive date range.
+      dataType:
+        type: struct
+        fields:
+          start: { type: date }
+          end: { type: date }
+    - apiName: ContactInfo
+      displayName: Contact info
+      description: Primary contact details.
+      dataType:
+        type: struct
+        fields:
+          name: { type: string }
+          email: { type: string }
+          phone: { type: string }
+
+  interfaces:
+    - apiName: LifecycleTracked
+      displayName: Lifecycle tracked
+      description: An entity with an explicit operational lifecycle status.
+      properties:
+        - apiName: status
+          displayName: Status
+          dataType: { type: string }
+          required: true
+    - apiName: Timestamped
+      displayName: Timestamped
+      description: An entity that records creation and last update times.
+      properties:
+        - apiName: createdAt
+          displayName: Created at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: updatedAt
+          displayName: Updated at
+          dataType: { type: timestamp }
+          required: true
+    - apiName: MaintainableAsset
+      displayName: Maintainable asset
+      description: A physical asset that can be maintained and inspected.
+      properties:
+        - apiName: assetTag
+          displayName: Asset tag
+          dataType: { type: string }
+          required: true
+        - apiName: status
+          displayName: Status
+          dataType: { type: string }
+          required: true
+        - apiName: installedAt
+          displayName: Installed at
+          dataType: { type: date }
+    - apiName: QualityChecked
+      displayName: Quality checked
+      description: A record produced by a quality inspection.
+      properties:
+        - apiName: inspectedAt
+          displayName: Inspected at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: result
+          displayName: Result
+          dataType: { type: string }
+          required: true
+
+  objectTypes:
+    - apiName: Customer
+      displayName: Customer
+      pluralDisplayName: Customers
+      description: A customer that places sales orders and owns installed assets.
+      status: active
+      primaryKey: customerId
+      titleKey: name
+      properties:
+        - apiName: customerId
+          displayName: Customer ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: customerNumber
+          displayName: Customer number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: segment
+          displayName: Segment
+          dataType:
+            type: enum
+            values: [enterprise, mid_market, smb]
+          required: true
+        - apiName: country
+          displayName: Country
+          dataType: { type: string }
+          required: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [active, inactive, prospect]
+          required: true
+        - apiName: creditLimit
+          displayName: Credit limit
+          dataType: { type: shared, sharedPropertyType: Money }
+          sensitive: true
+          classification: confidential
+        - apiName: billingAddress
+          displayName: Billing address
+          dataType: { type: shared, sharedPropertyType: Address }
+        - apiName: primaryContact
+          displayName: Primary contact
+          dataType: { type: shared, sharedPropertyType: ContactInfo }
+        - apiName: createdAt
+          displayName: Created at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: updatedAt
+          displayName: Updated at
+          dataType: { type: timestamp }
+          required: true
+      interfaces: [LifecycleTracked, Timestamped]
+      backing:
+        kind: dataset
+        ref: erp://erp/customer
+        objectStorage: v2
+        refresh:
+          mode: batch
+          schedule: "0 2 * * *"
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: customer
+        rest:
+          enabled: true
+          path: /customers
+        sdk:
+          enabled: true
+
+    - apiName: SalesOrder
+      displayName: Sales order
+      pluralDisplayName: Sales orders
+      description: A customer order that drives production demand.
+      status: active
+      primaryKey: salesOrderId
+      titleKey: orderNumber
+      properties:
+        - apiName: salesOrderId
+          displayName: Sales order ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: orderNumber
+          displayName: Order number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [draft, confirmed, released, in_production, shipped, closed, cancelled]
+          required: true
+        - apiName: orderDate
+          displayName: Order date
+          dataType: { type: date }
+          required: true
+        - apiName: requestedDate
+          displayName: Requested date
+          dataType: { type: date }
+        - apiName: totalAmount
+          displayName: Total amount
+          dataType: { type: shared, sharedPropertyType: Money }
+          required: true
+          sensitive: true
+          classification: confidential
+        - apiName: customerId
+          displayName: Customer ID
+          dataType: { type: string }
+          required: true
+        - apiName: salesRepId
+          displayName: Sales rep ID
+          dataType: { type: string }
+        - apiName: confirmedAt
+          displayName: Confirmed at
+          dataType: { type: timestamp }
+        - apiName: releasedAt
+          displayName: Released at
+          dataType: { type: timestamp }
+        - apiName: createdAt
+          displayName: Created at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: updatedAt
+          displayName: Updated at
+          dataType: { type: timestamp }
+          required: true
+      interfaces: [LifecycleTracked, Timestamped]
+      backing:
+        kind: dataset
+        ref: erp://erp/sales_order
+        objectStorage: v2
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: sales_order
+        rest:
+          enabled: true
+          path: /sales-orders
+        sdk:
+          enabled: true
+
+    - apiName: SalesOrderLine
+      displayName: Sales order line
+      pluralDisplayName: Sales order lines
+      description: A product and quantity requested on a sales order.
+      status: active
+      primaryKey: salesOrderLineId
+      titleKey: lineNumber
+      properties:
+        - apiName: salesOrderLineId
+          displayName: Sales order line ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: lineNumber
+          displayName: Line number
+          dataType: { type: string }
+          required: true
+        - apiName: quantity
+          displayName: Quantity
+          dataType: { type: integer }
+          required: true
+        - apiName: unitPrice
+          displayName: Unit price
+          dataType: { type: shared, sharedPropertyType: Money }
+          required: true
+        - apiName: lineAmount
+          displayName: Line amount
+          dataType: { type: shared, sharedPropertyType: Money }
+          required: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [open, released, fulfilled, cancelled]
+          required: true
+        - apiName: salesOrderId
+          displayName: Sales order ID
+          dataType: { type: string }
+          required: true
+        - apiName: productId
+          displayName: Product ID
+          dataType: { type: string }
+          required: true
+      interfaces: [LifecycleTracked]
+      backing:
+        kind: dataset
+        ref: erp://erp/sales_order_line
+        objectStorage: v2
+      governance:
+        riskTier: low
+      projections:
+        mcp:
+          enabled: true
+          toolName: sales_order_line
+        rest:
+          enabled: true
+          path: /sales-order-lines
+        sdk:
+          enabled: true
+
+    - apiName: Product
+      displayName: Product
+      pluralDisplayName: Products
+      description: A manufactured finished good or subassembly.
+      status: active
+      primaryKey: productId
+      titleKey: name
+      properties:
+        - apiName: productId
+          displayName: Product ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: sku
+          displayName: SKU
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: category
+          displayName: Category
+          dataType:
+            type: enum
+            values: [finished_good, subassembly, spare_part]
+          required: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [active, phase_out, obsolete]
+          required: true
+        - apiName: listPrice
+          displayName: List price
+          dataType: { type: shared, sharedPropertyType: Money }
+          sensitive: true
+          classification: confidential
+        - apiName: uom
+          displayName: Unit of measure
+          dataType: { type: string }
+          required: true
+        - apiName: materialId
+          displayName: Material ID
+          dataType: { type: string }
+          required: true
+      interfaces: [LifecycleTracked]
+      backing:
+        kind: dataset
+        ref: erp://erp/product
+        objectStorage: v2
+      governance:
+        riskTier: low
+      projections:
+        mcp:
+          enabled: true
+          toolName: product
+        rest:
+          enabled: true
+          path: /products
+        sdk:
+          enabled: true
+
+    - apiName: Material
+      displayName: Material
+      pluralDisplayName: Materials
+      description: A raw material, component, or consumable used in production.
+      status: active
+      primaryKey: materialId
+      titleKey: materialCode
+      properties:
+        - apiName: materialId
+          displayName: Material ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: materialCode
+          displayName: Material code
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: materialType
+          displayName: Material type
+          dataType:
+            type: enum
+            values: [raw, component, packaging, consumable]
+          required: true
+        - apiName: uom
+          displayName: Unit of measure
+          dataType: { type: string }
+          required: true
+        - apiName: standardCost
+          displayName: Standard cost
+          dataType: { type: shared, sharedPropertyType: Money }
+          sensitive: true
+          classification: confidential
+        - apiName: safetyStock
+          displayName: Safety stock
+          dataType: { type: double }
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [active, blocked, obsolete]
+          required: true
+      interfaces: [LifecycleTracked]
+      backing:
+        kind: dataset
+        ref: erp://erp/material
+        objectStorage: v2
+      governance:
+        riskTier: low
+      projections:
+        mcp:
+          enabled: true
+          toolName: material
+        rest:
+          enabled: true
+          path: /materials
+        sdk:
+          enabled: true
+
+    - apiName: BillOfMaterial
+      displayName: Bill of material
+      pluralDisplayName: Bills of material
+      description: A versioned recipe for producing a product.
+      status: active
+      primaryKey: bomId
+      titleKey: bomCode
+      properties:
+        - apiName: bomId
+          displayName: BOM ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: bomCode
+          displayName: BOM code
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: version
+          displayName: Version
+          dataType: { type: string }
+          required: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [draft, active, retired]
+          required: true
+        - apiName: productId
+          displayName: Product ID
+          dataType: { type: string }
+          required: true
+        - apiName: effectiveFrom
+          displayName: Effective from
+          dataType: { type: date }
+      interfaces: [LifecycleTracked]
+      backing:
+        kind: dataset
+        ref: erp://erp/bill_of_material
+        objectStorage: v2
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: bill_of_material
+        rest:
+          enabled: true
+          path: /bills-of-material
+        sdk:
+          enabled: true
+
+    - apiName: BomComponent
+      displayName: BOM component
+      pluralDisplayName: BOM components
+      description: A material and quantity required by a bill of material.
+      status: active
+      primaryKey: bomComponentId
+      titleKey: componentNumber
+      properties:
+        - apiName: bomComponentId
+          displayName: BOM component ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: componentNumber
+          displayName: Component number
+          dataType: { type: string }
+          required: true
+        - apiName: quantity
+          displayName: Quantity
+          dataType: { type: shared, sharedPropertyType: Quantity }
+          required: true
+        - apiName: scrapRate
+          displayName: Scrap rate
+          dataType: { type: double }
+        - apiName: bomId
+          displayName: BOM ID
+          dataType: { type: string }
+          required: true
+        - apiName: materialId
+          displayName: Material ID
+          dataType: { type: string }
+          required: true
+      backing:
+        kind: dataset
+        ref: erp://erp/bom_component
+        objectStorage: v2
+      governance:
+        riskTier: low
+      projections:
+        mcp:
+          enabled: true
+          toolName: bom_component
+        rest:
+          enabled: true
+          path: /bom-components
+        sdk:
+          enabled: true
+
+    - apiName: InventoryBalance
+      displayName: Inventory balance
+      pluralDisplayName: Inventory balances
+      description: On-hand and available inventory for a material at a warehouse.
+      status: active
+      primaryKey: inventoryBalanceId
+      titleKey: balanceCode
+      properties:
+        - apiName: inventoryBalanceId
+          displayName: Inventory balance ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: balanceCode
+          displayName: Balance code
+          dataType: { type: string }
+          required: true
+        - apiName: onHandQuantity
+          displayName: On-hand quantity
+          dataType: { type: double }
+          required: true
+        - apiName: reservedQuantity
+          displayName: Reserved quantity
+          dataType: { type: double }
+          required: true
+        - apiName: availableQuantity
+          displayName: Available quantity
+          dataType: { type: double }
+          required: true
+        - apiName: asOf
+          displayName: As of
+          dataType: { type: timestamp }
+          required: true
+        - apiName: materialId
+          displayName: Material ID
+          dataType: { type: string }
+          required: true
+        - apiName: warehouseId
+          displayName: Warehouse ID
+          dataType: { type: string }
+          required: true
+      backing:
+        kind: dataset
+        ref: erp://erp/inventory_balance
+        objectStorage: v2
+      governance:
+        riskTier: low
+      projections:
+        mcp:
+          enabled: true
+          toolName: inventory_balance
+        rest:
+          enabled: true
+          path: /inventory-balances
+        sdk:
+          enabled: true
+
+    - apiName: Warehouse
+      displayName: Warehouse
+      pluralDisplayName: Warehouses
+      description: A physical storage location for materials and products.
+      status: active
+      primaryKey: warehouseId
+      titleKey: code
+      properties:
+        - apiName: warehouseId
+          displayName: Warehouse ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: code
+          displayName: Code
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: siteCode
+          displayName: Site code
+          dataType: { type: string }
+          required: true
+        - apiName: region
+          displayName: Region
+          dataType: { type: string }
+        - apiName: address
+          displayName: Address
+          dataType: { type: shared, sharedPropertyType: Address }
+      backing:
+        kind: dataset
+        ref: erp://erp/warehouse
+        objectStorage: v2
+      governance:
+        riskTier: low
+      projections:
+        mcp:
+          enabled: true
+          toolName: warehouse
+        rest:
+          enabled: true
+          path: /warehouses
+        sdk:
+          enabled: true
+
+    - apiName: Supplier
+      displayName: Supplier
+      pluralDisplayName: Suppliers
+      description: An external supplier of materials and components.
+      status: active
+      primaryKey: supplierId
+      titleKey: name
+      properties:
+        - apiName: supplierId
+          displayName: Supplier ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: supplierCode
+          displayName: Supplier code
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [active, suspended, onboarding]
+          required: true
+        - apiName: riskTier
+          displayName: Risk tier
+          dataType:
+            type: enum
+            values: [low, medium, high]
+          required: true
+        - apiName: leadTimeDays
+          displayName: Lead time (days)
+          dataType: { type: integer }
+        - apiName: address
+          displayName: Address
+          dataType: { type: shared, sharedPropertyType: Address }
+        - apiName: primaryContact
+          displayName: Primary contact
+          dataType: { type: shared, sharedPropertyType: ContactInfo }
+      interfaces: [LifecycleTracked]
+      backing:
+        kind: dataset
+        ref: erp://erp/supplier
+        objectStorage: v2
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: supplier
+        rest:
+          enabled: true
+          path: /suppliers
+        sdk:
+          enabled: true
+
+    - apiName: PurchaseOrder
+      displayName: Purchase order
+      pluralDisplayName: Purchase orders
+      description: A purchase commitment to a supplier.
+      status: active
+      primaryKey: purchaseOrderId
+      titleKey: poNumber
+      properties:
+        - apiName: purchaseOrderId
+          displayName: Purchase order ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: poNumber
+          displayName: PO number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [draft, pending_approval, approved, received, closed, cancelled]
+          required: true
+        - apiName: orderDate
+          displayName: Order date
+          dataType: { type: date }
+          required: true
+        - apiName: expectedDate
+          displayName: Expected date
+          dataType: { type: date }
+        - apiName: totalAmount
+          displayName: Total amount
+          dataType: { type: shared, sharedPropertyType: Money }
+          required: true
+          sensitive: true
+          classification: confidential
+        - apiName: supplierId
+          displayName: Supplier ID
+          dataType: { type: string }
+          required: true
+        - apiName: buyerId
+          displayName: Buyer ID
+          dataType: { type: string }
+        - apiName: approvedAt
+          displayName: Approved at
+          dataType: { type: timestamp }
+      interfaces: [LifecycleTracked]
+      backing:
+        kind: dataset
+        ref: erp://erp/purchase_order
+        objectStorage: v2
+      governance:
+        riskTier: high
+      projections:
+        mcp:
+          enabled: true
+          toolName: purchase_order
+        rest:
+          enabled: true
+          path: /purchase-orders
+        sdk:
+          enabled: true
+
+    - apiName: PurchaseOrderLine
+      displayName: Purchase order line
+      pluralDisplayName: Purchase order lines
+      description: A material and quantity requested on a purchase order.
+      status: active
+      primaryKey: purchaseOrderLineId
+      titleKey: lineNumber
+      properties:
+        - apiName: purchaseOrderLineId
+          displayName: Purchase order line ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: lineNumber
+          displayName: Line number
+          dataType: { type: string }
+          required: true
+        - apiName: quantity
+          displayName: Quantity
+          dataType: { type: integer }
+          required: true
+        - apiName: receivedQuantity
+          displayName: Received quantity
+          dataType: { type: integer }
+          required: true
+        - apiName: unitPrice
+          displayName: Unit price
+          dataType: { type: shared, sharedPropertyType: Money }
+          required: true
+        - apiName: purchaseOrderId
+          displayName: Purchase order ID
+          dataType: { type: string }
+          required: true
+        - apiName: materialId
+          displayName: Material ID
+          dataType: { type: string }
+          required: true
+      backing:
+        kind: dataset
+        ref: erp://erp/purchase_order_line
+        objectStorage: v2
+      governance:
+        riskTier: low
+      projections:
+        mcp:
+          enabled: true
+          toolName: purchase_order_line
+        rest:
+          enabled: true
+          path: /purchase-order-lines
+        sdk:
+          enabled: true
+
+    - apiName: ProductionOrder
+      displayName: Production order
+      pluralDisplayName: Production orders
+      description: A planned production run that fulfills sales demand.
+      status: active
+      primaryKey: productionOrderId
+      titleKey: orderNumber
+      properties:
+        - apiName: productionOrderId
+          displayName: Production order ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: orderNumber
+          displayName: Order number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [planned, released, in_progress, completed, closed, cancelled]
+          required: true
+        - apiName: plannedStart
+          displayName: Planned start
+          dataType: { type: timestamp }
+          required: true
+        - apiName: plannedEnd
+          displayName: Planned end
+          dataType: { type: timestamp }
+          required: true
+        - apiName: plannedQuantity
+          displayName: Planned quantity
+          dataType: { type: integer }
+          required: true
+        - apiName: completedQuantity
+          displayName: Completed quantity
+          dataType: { type: integer }
+          required: true
+        - apiName: productId
+          displayName: Product ID
+          dataType: { type: string }
+          required: true
+        - apiName: salesOrderId
+          displayName: Sales order ID
+          dataType: { type: string }
+        - apiName: releasedAt
+          displayName: Released at
+          dataType: { type: timestamp }
+        - apiName: createdAt
+          displayName: Created at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: updatedAt
+          displayName: Updated at
+          dataType: { type: timestamp }
+          required: true
+      interfaces: [LifecycleTracked, Timestamped]
+      backing:
+        kind: dataset
+        ref: erp://erp/production_order
+        objectStorage: v2
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: production_order
+        rest:
+          enabled: true
+          path: /production-orders
+        sdk:
+          enabled: true
+
+    - apiName: WorkOrder
+      displayName: Work order
+      pluralDisplayName: Work orders
+      description: An executable production order released to a work center.
+      status: active
+      primaryKey: workOrderId
+      titleKey: workOrderNumber
+      properties:
+        - apiName: workOrderId
+          displayName: Work order ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: workOrderNumber
+          displayName: Work order number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [created, released, in_progress, paused, completed, cancelled]
+          required: true
+        - apiName: plannedQuantity
+          displayName: Planned quantity
+          dataType: { type: integer }
+          required: true
+        - apiName: completedQuantity
+          displayName: Completed quantity
+          dataType: { type: integer }
+          required: true
+        - apiName: scrapQuantity
+          displayName: Scrap quantity
+          dataType: { type: integer }
+          required: true
+        - apiName: plannedStart
+          displayName: Planned start
+          dataType: { type: timestamp }
+          required: true
+        - apiName: plannedEnd
+          displayName: Planned end
+          dataType: { type: timestamp }
+          required: true
+        - apiName: actualStart
+          displayName: Actual start
+          dataType: { type: timestamp }
+        - apiName: actualEnd
+          displayName: Actual end
+          dataType: { type: timestamp }
+        - apiName: productionOrderId
+          displayName: Production order ID
+          dataType: { type: string }
+          required: true
+        - apiName: workCenterId
+          displayName: Work center ID
+          dataType: { type: string }
+          required: true
+        - apiName: createdAt
+          displayName: Created at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: updatedAt
+          displayName: Updated at
+          dataType: { type: timestamp }
+          required: true
+      interfaces: [LifecycleTracked, Timestamped]
+      backing:
+        kind: dataset
+        ref: mes://mes/work_order
+        objectStorage: v2
+        refresh:
+          mode: streaming
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: work_order
+        rest:
+          enabled: true
+          path: /work-orders
+        sdk:
+          enabled: true
+
+    - apiName: Operation
+      displayName: Operation
+      pluralDisplayName: Operations
+      description: A sequenced step performed to complete a work order.
+      status: active
+      primaryKey: operationId
+      titleKey: sequenceNumber
+      properties:
+        - apiName: operationId
+          displayName: Operation ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: sequenceNumber
+          displayName: Sequence
+          dataType: { type: string }
+          required: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [pending, in_progress, completed, skipped]
+          required: true
+        - apiName: plannedMinutes
+          displayName: Planned minutes
+          dataType: { type: integer }
+          required: true
+        - apiName: actualMinutes
+          displayName: Actual minutes
+          dataType: { type: integer }
+        - apiName: workOrderId
+          displayName: Work order ID
+          dataType: { type: string }
+          required: true
+        - apiName: workCenterId
+          displayName: Work center ID
+          dataType: { type: string }
+          required: true
+      interfaces: [LifecycleTracked]
+      backing:
+        kind: dataset
+        ref: mes://mes/operation
+        objectStorage: v2
+      governance:
+        riskTier: low
+      projections:
+        mcp:
+          enabled: true
+          toolName: operation
+        rest:
+          enabled: true
+          path: /operations
+        sdk:
+          enabled: true
+
+    - apiName: WorkCenter
+      displayName: Work center
+      pluralDisplayName: Work centers
+      description: A production area with capacity and assigned machines.
+      status: active
+      primaryKey: workCenterId
+      titleKey: code
+      properties:
+        - apiName: workCenterId
+          displayName: Work center ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: code
+          displayName: Code
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: siteCode
+          displayName: Site code
+          dataType: { type: string }
+          required: true
+        - apiName: capacityPerHour
+          displayName: Capacity per hour
+          dataType: { type: double }
+          required: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [active, constrained, inactive]
+          required: true
+        - apiName: supervisorId
+          displayName: Supervisor ID
+          dataType: { type: string }
+      interfaces: [LifecycleTracked]
+      backing:
+        kind: dataset
+        ref: mes://mes/work_center
+        objectStorage: v2
+      governance:
+        riskTier: low
+      projections:
+        mcp:
+          enabled: true
+          toolName: work_center
+        rest:
+          enabled: true
+          path: /work-centers
+        sdk:
+          enabled: true
+
+    - apiName: Machine
+      displayName: Machine
+      pluralDisplayName: Machines
+      description: A physical machine or cell on the shop floor.
+      status: active
+      primaryKey: machineId
+      titleKey: assetTag
+      properties:
+        - apiName: machineId
+          displayName: Machine ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: assetTag
+          displayName: Asset tag
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: model
+          displayName: Model
+          dataType: { type: string }
+        - apiName: manufacturer
+          displayName: Manufacturer
+          dataType: { type: string }
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [running, idle, maintenance, faulted, retired]
+          required: true
+        - apiName: installedAt
+          displayName: Installed at
+          dataType: { type: date }
+        - apiName: workCenterId
+          displayName: Work center ID
+          dataType: { type: string }
+          required: true
+      interfaces: [LifecycleTracked, MaintainableAsset]
+      backing:
+        kind: dataset
+        ref: mes://mes/machine
+        objectStorage: v2
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: machine
+        rest:
+          enabled: true
+          path: /machines
+        sdk:
+          enabled: true
+
+    - apiName: DowntimeEvent
+      displayName: Downtime event
+      pluralDisplayName: Downtime events
+      description: A period during which a machine was not producing.
+      status: active
+      primaryKey: downtimeEventId
+      titleKey: eventNumber
+      properties:
+        - apiName: downtimeEventId
+          displayName: Downtime event ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: eventNumber
+          displayName: Event number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: reasonCode
+          displayName: Reason code
+          dataType: { type: string }
+          required: true
+        - apiName: category
+          displayName: Category
+          dataType:
+            type: enum
+            values: [planned, unplanned, changeover, material_shortage, quality]
+          required: true
+        - apiName: startedAt
+          displayName: Started at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: endedAt
+          displayName: Ended at
+          dataType: { type: timestamp }
+        - apiName: durationMinutes
+          displayName: Duration (minutes)
+          dataType: { type: integer }
+          required: true
+        - apiName: machineId
+          displayName: Machine ID
+          dataType: { type: string }
+          required: true
+        - apiName: workOrderId
+          displayName: Work order ID
+          dataType: { type: string }
+      backing:
+        kind: dataset
+        ref: mes://mes/downtime_event
+        objectStorage: v2
+        refresh:
+          mode: streaming
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: downtime_event
+        rest:
+          enabled: true
+          path: /downtime-events
+        sdk:
+          enabled: true
+
+    - apiName: ProductionReport
+      displayName: Production report
+      pluralDisplayName: Production reports
+      description: A reported quantity of good and scrapped units from a work order.
+      status: active
+      primaryKey: productionReportId
+      titleKey: reportNumber
+      properties:
+        - apiName: productionReportId
+          displayName: Production report ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: reportNumber
+          displayName: Report number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: reportedAt
+          displayName: Reported at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: goodQuantity
+          displayName: Good quantity
+          dataType: { type: integer }
+          required: true
+        - apiName: scrapQuantity
+          displayName: Scrap quantity
+          dataType: { type: integer }
+          required: true
+        - apiName: operatorId
+          displayName: Operator ID
+          dataType: { type: string }
+          required: true
+        - apiName: workOrderId
+          displayName: Work order ID
+          dataType: { type: string }
+          required: true
+        - apiName: machineId
+          displayName: Machine ID
+          dataType: { type: string }
+          required: true
+      backing:
+        kind: dataset
+        ref: mes://mes/production_report
+        objectStorage: v2
+        refresh:
+          mode: streaming
+      governance:
+        riskTier: low
+      projections:
+        mcp:
+          enabled: true
+          toolName: production_report
+        rest:
+          enabled: true
+          path: /production-reports
+        sdk:
+          enabled: true
+
+    - apiName: QualityInspection
+      displayName: Quality inspection
+      pluralDisplayName: Quality inspections
+      description: An inspection of work-order output or a produced batch.
+      status: active
+      primaryKey: qualityInspectionId
+      titleKey: inspectionNumber
+      properties:
+        - apiName: qualityInspectionId
+          displayName: Quality inspection ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: inspectionNumber
+          displayName: Inspection number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: inspectedAt
+          displayName: Inspected at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: result
+          displayName: Result
+          dataType:
+            type: enum
+            values: [pass, fail, conditional]
+          required: true
+        - apiName: sampleSize
+          displayName: Sample size
+          dataType: { type: integer }
+          required: true
+        - apiName: defectCount
+          displayName: Defect count
+          dataType: { type: integer }
+          required: true
+        - apiName: workOrderId
+          displayName: Work order ID
+          dataType: { type: string }
+        - apiName: batchId
+          displayName: Batch ID
+          dataType: { type: string }
+        - apiName: inspectorId
+          displayName: Inspector ID
+          dataType: { type: string }
+          required: true
+      interfaces: [QualityChecked]
+      backing:
+        kind: dataset
+        ref: mes://mes/quality_inspection
+        objectStorage: v2
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: quality_inspection
+        rest:
+          enabled: true
+          path: /quality-inspections
+        sdk:
+          enabled: true
+
+    - apiName: Defect
+      displayName: Defect
+      pluralDisplayName: Defects
+      description: A nonconformance recorded during a quality inspection.
+      status: active
+      primaryKey: defectId
+      titleKey: defectNumber
+      properties:
+        - apiName: defectId
+          displayName: Defect ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: defectNumber
+          displayName: Defect number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: defectCode
+          displayName: Defect code
+          dataType: { type: string }
+          required: true
+        - apiName: description
+          displayName: Description
+          dataType: { type: string }
+          required: true
+        - apiName: severity
+          displayName: Severity
+          dataType:
+            type: enum
+            values: [minor, major, critical]
+          required: true
+        - apiName: detectedAt
+          displayName: Detected at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: quantity
+          displayName: Quantity
+          dataType: { type: integer }
+          required: true
+        - apiName: qualityInspectionId
+          displayName: Quality inspection ID
+          dataType: { type: string }
+          required: true
+        - apiName: ownerId
+          displayName: Owner ID
+          dataType: { type: string }
+      backing:
+        kind: dataset
+        ref: mes://mes/defect
+        objectStorage: v2
+      governance:
+        riskTier: high
+      projections:
+        mcp:
+          enabled: true
+          toolName: defect
+        rest:
+          enabled: true
+          path: /defects
+        sdk:
+          enabled: true
+
+    - apiName: Batch
+      displayName: Batch
+      pluralDisplayName: Batches
+      description: A traceable production lot with material and quality history.
+      status: active
+      primaryKey: batchId
+      titleKey: batchNumber
+      properties:
+        - apiName: batchId
+          displayName: Batch ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: batchNumber
+          displayName: Batch number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [in_process, released, quarantined, scrapped, consumed]
+          required: true
+        - apiName: producedAt
+          displayName: Produced at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: expiryDate
+          displayName: Expiry date
+          dataType: { type: date }
+        - apiName: quantity
+          displayName: Quantity
+          dataType: { type: shared, sharedPropertyType: Quantity }
+          required: true
+        - apiName: quarantineReason
+          displayName: Quarantine reason
+          dataType: { type: string }
+        - apiName: quarantinedAt
+          displayName: Quarantined at
+          dataType: { type: timestamp }
+        - apiName: workOrderId
+          displayName: Work order ID
+          dataType: { type: string }
+          required: true
+        - apiName: materialId
+          displayName: Material ID
+          dataType: { type: string }
+          required: true
+      interfaces: [LifecycleTracked]
+      backing:
+        kind: dataset
+        ref: mes://mes/batch
+        objectStorage: v2
+      governance:
+        riskTier: high
+      projections:
+        mcp:
+          enabled: true
+          toolName: batch
+        rest:
+          enabled: true
+          path: /batches
+        sdk:
+          enabled: true
+
+    - apiName: MaintenanceOrder
+      displayName: Maintenance order
+      pluralDisplayName: Maintenance orders
+      description: Planned or corrective maintenance work on a machine.
+      status: active
+      primaryKey: maintenanceOrderId
+      titleKey: orderNumber
+      properties:
+        - apiName: maintenanceOrderId
+          displayName: Maintenance order ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: orderNumber
+          displayName: Order number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: maintenanceType
+          displayName: Maintenance type
+          dataType:
+            type: enum
+            values: [preventive, corrective, predictive, calibration]
+          required: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [planned, scheduled, in_progress, completed, cancelled]
+          required: true
+        - apiName: scheduledStart
+          displayName: Scheduled start
+          dataType: { type: timestamp }
+          required: true
+        - apiName: completedAt
+          displayName: Completed at
+          dataType: { type: timestamp }
+        - apiName: maintenanceWindow
+          displayName: Maintenance window
+          dataType: { type: shared, sharedPropertyType: DateRange }
+        - apiName: notes
+          displayName: Notes
+          dataType: { type: string }
+        - apiName: machineId
+          displayName: Machine ID
+          dataType: { type: string }
+          required: true
+        - apiName: technicianId
+          displayName: Technician ID
+          dataType: { type: string }
+          required: true
+      interfaces: [LifecycleTracked]
+      backing:
+        kind: dataset
+        ref: mes://mes/maintenance_order
+        objectStorage: v2
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: maintenance_order
+        rest:
+          enabled: true
+          path: /maintenance-orders
+        sdk:
+          enabled: true
+
+    - apiName: Opportunity
+      displayName: Opportunity
+      pluralDisplayName: Opportunities
+      description: A CRM sales opportunity associated with a customer.
+      status: active
+      primaryKey: opportunityId
+      titleKey: opportunityNumber
+      properties:
+        - apiName: opportunityId
+          displayName: Opportunity ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: opportunityNumber
+          displayName: Opportunity number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: stage
+          displayName: Stage
+          dataType:
+            type: enum
+            values: [prospecting, qualification, proposal, negotiation, won, lost]
+          required: true
+        - apiName: amount
+          displayName: Amount
+          dataType: { type: shared, sharedPropertyType: Money }
+          required: true
+          sensitive: true
+          classification: confidential
+        - apiName: probability
+          displayName: Probability
+          dataType: { type: double }
+          required: true
+        - apiName: expectedCloseDate
+          displayName: Expected close date
+          dataType: { type: date }
+          required: true
+        - apiName: customerId
+          displayName: Customer ID
+          dataType: { type: string }
+          required: true
+      interfaces: [LifecycleTracked]
+      backing:
+        kind: dataset
+        ref: crm://crm/opportunity
+        objectStorage: v2
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: opportunity
+        rest:
+          enabled: true
+          path: /opportunities
+        sdk:
+          enabled: true
+
+    - apiName: ServiceTicket
+      displayName: Service ticket
+      pluralDisplayName: Service tickets
+      description: A customer service request, often about an installed asset.
+      status: active
+      primaryKey: serviceTicketId
+      titleKey: ticketNumber
+      properties:
+        - apiName: serviceTicketId
+          displayName: Service ticket ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: ticketNumber
+          displayName: Ticket number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: subject
+          displayName: Subject
+          dataType: { type: string }
+          required: true
+        - apiName: priority
+          displayName: Priority
+          dataType:
+            type: enum
+            values: [low, medium, high, urgent]
+          required: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [open, in_progress, resolved, closed, cancelled]
+          required: true
+        - apiName: openedAt
+          displayName: Opened at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: resolvedAt
+          displayName: Resolved at
+          dataType: { type: timestamp }
+        - apiName: resolutionNotes
+          displayName: Resolution notes
+          dataType: { type: string }
+        - apiName: customerId
+          displayName: Customer ID
+          dataType: { type: string }
+          required: true
+        - apiName: installedAssetId
+          displayName: Installed asset ID
+          dataType: { type: string }
+        - apiName: assigneeId
+          displayName: Assignee ID
+          dataType: { type: string }
+        - apiName: createdAt
+          displayName: Created at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: updatedAt
+          displayName: Updated at
+          dataType: { type: timestamp }
+          required: true
+      interfaces: [LifecycleTracked, Timestamped]
+      backing:
+        kind: dataset
+        ref: crm://crm/service_ticket
+        objectStorage: v2
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: service_ticket
+        rest:
+          enabled: true
+          path: /service-tickets
+        sdk:
+          enabled: true
+
+    - apiName: InstalledAsset
+      displayName: Installed asset
+      pluralDisplayName: Installed assets
+      description: A product installed at a customer site.
+      status: active
+      primaryKey: installedAssetId
+      titleKey: serialNumber
+      properties:
+        - apiName: installedAssetId
+          displayName: Installed asset ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: assetTag
+          displayName: Asset tag
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: serialNumber
+          displayName: Serial number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [operational, degraded, down, decommissioned]
+          required: true
+        - apiName: installedAt
+          displayName: Installed at
+          dataType: { type: date }
+          required: true
+        - apiName: warrantyEndDate
+          displayName: Warranty end date
+          dataType: { type: date }
+        - apiName: customerId
+          displayName: Customer ID
+          dataType: { type: string }
+          required: true
+        - apiName: productId
+          displayName: Product ID
+          dataType: { type: string }
+          required: true
+      interfaces: [LifecycleTracked, MaintainableAsset]
+      backing:
+        kind: dataset
+        ref: crm://crm/installed_asset
+        objectStorage: v2
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: installed_asset
+        rest:
+          enabled: true
+          path: /installed-assets
+        sdk:
+          enabled: true
+
+    - apiName: Employee
+      displayName: Employee
+      pluralDisplayName: Employees
+      description: A worker with skills, certifications, and shift assignments.
+      status: active
+      primaryKey: employeeId
+      titleKey: name
+      properties:
+        - apiName: employeeId
+          displayName: Employee ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: employeeNumber
+          displayName: Employee number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: department
+          displayName: Department
+          dataType:
+            type: enum
+            values: [production, quality, maintenance, sales, service, planning]
+          required: true
+        - apiName: jobTitle
+          displayName: Job title
+          dataType: { type: string }
+          required: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [active, leave, inactive]
+          required: true
+        - apiName: siteCode
+          displayName: Site code
+          dataType: { type: string }
+          required: true
+        - apiName: hireDate
+          displayName: Hire date
+          dataType: { type: date }
+          required: true
+        - apiName: shiftId
+          displayName: Shift ID
+          dataType: { type: string }
+        - apiName: createdAt
+          displayName: Created at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: updatedAt
+          displayName: Updated at
+          dataType: { type: timestamp }
+          required: true
+      interfaces: [LifecycleTracked, Timestamped]
+      backing:
+        kind: dataset
+        ref: hrm://hrm/employee
+        objectStorage: v2
+      governance:
+        riskTier: low
+      projections:
+        mcp:
+          enabled: true
+          toolName: employee
+        rest:
+          enabled: true
+          path: /employees
+        sdk:
+          enabled: true
+
+    - apiName: Shift
+      displayName: Shift
+      pluralDisplayName: Shifts
+      description: A recurring working shift at a site.
+      status: active
+      primaryKey: shiftId
+      titleKey: shiftCode
+      properties:
+        - apiName: shiftId
+          displayName: Shift ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: shiftCode
+          displayName: Shift code
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: startTime
+          displayName: Start time
+          dataType: { type: time }
+          required: true
+        - apiName: endTime
+          displayName: End time
+          dataType: { type: time }
+          required: true
+        - apiName: siteCode
+          displayName: Site code
+          dataType: { type: string }
+          required: true
+        - apiName: supervisorId
+          displayName: Supervisor ID
+          dataType: { type: string }
+      backing:
+        kind: dataset
+        ref: hrm://hrm/shift
+        objectStorage: v2
+      governance:
+        riskTier: low
+      projections:
+        mcp:
+          enabled: true
+          toolName: shift
+        rest:
+          enabled: true
+          path: /shifts
+        sdk:
+          enabled: true
+
+    - apiName: Skill
+      displayName: Skill
+      pluralDisplayName: Skills
+      description: A capability required to perform production or service work.
+      status: active
+      primaryKey: skillId
+      titleKey: skillCode
+      properties:
+        - apiName: skillId
+          displayName: Skill ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: skillCode
+          displayName: Skill code
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: category
+          displayName: Category
+          dataType:
+            type: enum
+            values: [machine_operation, quality, maintenance, welding, programming, safety]
+          required: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [active, retired]
+          required: true
+      interfaces: [LifecycleTracked]
+      backing:
+        kind: dataset
+        ref: hrm://hrm/skill
+        objectStorage: v2
+      governance:
+        riskTier: low
+      projections:
+        mcp:
+          enabled: true
+          toolName: skill
+        rest:
+          enabled: true
+          path: /skills
+        sdk:
+          enabled: true
+
+    - apiName: EmployeeSkill
+      displayName: Employee skill
+      pluralDisplayName: Employee skills
+      description: A proficiency record linking an employee to a skill.
+      status: active
+      primaryKey: employeeSkillId
+      titleKey: recordNumber
+      properties:
+        - apiName: employeeSkillId
+          displayName: Employee skill ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: recordNumber
+          displayName: Record number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: proficiency
+          displayName: Proficiency
+          dataType:
+            type: enum
+            values: [trainee, qualified, expert]
+          required: true
+        - apiName: certifiedAt
+          displayName: Certified at
+          dataType: { type: date }
+          required: true
+        - apiName: expiresAt
+          displayName: Expires at
+          dataType: { type: date }
+        - apiName: employeeId
+          displayName: Employee ID
+          dataType: { type: string }
+          required: true
+        - apiName: skillId
+          displayName: Skill ID
+          dataType: { type: string }
+          required: true
+      backing:
+        kind: dataset
+        ref: hrm://hrm/employee_skill
+        objectStorage: v2
+      governance:
+        riskTier: low
+      projections:
+        mcp:
+          enabled: true
+          toolName: employee_skill
+        rest:
+          enabled: true
+          path: /employee-skills
+        sdk:
+          enabled: true
+
+    - apiName: Certification
+      displayName: Certification
+      pluralDisplayName: Certifications
+      description: A formal certification held by an employee.
+      status: active
+      primaryKey: certificationId
+      titleKey: certificationCode
+      properties:
+        - apiName: certificationId
+          displayName: Certification ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: certificationCode
+          displayName: Certification code
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: name
+          displayName: Name
+          dataType: { type: string }
+          required: true
+        - apiName: issuer
+          displayName: Issuer
+          dataType: { type: string }
+          required: true
+        - apiName: issuedAt
+          displayName: Issued at
+          dataType: { type: date }
+          required: true
+        - apiName: expiresAt
+          displayName: Expires at
+          dataType: { type: date }
+        - apiName: employeeId
+          displayName: Employee ID
+          dataType: { type: string }
+          required: true
+        - apiName: skillId
+          displayName: Skill ID
+          dataType: { type: string }
+      backing:
+        kind: dataset
+        ref: hrm://hrm/certification
+        objectStorage: v2
+      governance:
+        riskTier: medium
+      projections:
+        mcp:
+          enabled: true
+          toolName: certification
+        rest:
+          enabled: true
+          path: /certifications
+        sdk:
+          enabled: true
+
+  linkTypes:
+    - apiName: CustomerSalesOrders
+      displayName: Sales orders
+      description: Sales orders placed by a customer.
+      status: active
+      from: Customer
+      to: SalesOrder
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: customerId
+        toProperty: customerId
+    - apiName: SalesOrderCustomer
+      displayName: Customer
+      description: The customer that placed a sales order.
+      status: active
+      from: SalesOrder
+      to: Customer
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: customerId
+        toProperty: customerId
+    - apiName: SalesOrderLines
+      displayName: Lines
+      description: Product lines on a sales order.
+      status: active
+      from: SalesOrder
+      to: SalesOrderLine
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: salesOrderId
+        toProperty: salesOrderId
+    - apiName: SalesOrderLineProduct
+      displayName: Product
+      description: The product requested on a sales order line.
+      status: active
+      from: SalesOrderLine
+      to: Product
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: productId
+        toProperty: productId
+    - apiName: SalesOrderProductionOrders
+      displayName: Production orders
+      description: Production orders that fulfill a sales order.
+      status: active
+      from: SalesOrder
+      to: ProductionOrder
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: salesOrderId
+        toProperty: salesOrderId
+    - apiName: ProductMaterial
+      displayName: Material
+      description: The material master that represents a product.
+      status: active
+      from: Product
+      to: Material
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: materialId
+        toProperty: materialId
+    - apiName: ProductBillOfMaterials
+      displayName: Bills of material
+      description: Bills of material defined for a product.
+      status: active
+      from: Product
+      to: BillOfMaterial
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: productId
+        toProperty: productId
+    - apiName: BomComponents
+      displayName: Components
+      description: Material components required by a bill of material.
+      status: active
+      from: BillOfMaterial
+      to: BomComponent
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: bomId
+        toProperty: bomId
+    - apiName: BomComponentMaterial
+      displayName: Material
+      description: The material required by a BOM component.
+      status: active
+      from: BomComponent
+      to: Material
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: materialId
+        toProperty: materialId
+    - apiName: MaterialInventoryBalances
+      displayName: Inventory balances
+      description: Inventory balances for a material.
+      status: active
+      from: Material
+      to: InventoryBalance
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: materialId
+        toProperty: materialId
+    - apiName: WarehouseInventoryBalances
+      displayName: Inventory balances
+      description: Inventory balances stored at a warehouse.
+      status: active
+      from: Warehouse
+      to: InventoryBalance
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: warehouseId
+        toProperty: warehouseId
+    - apiName: SupplierPurchaseOrders
+      displayName: Purchase orders
+      description: Purchase orders issued to a supplier.
+      status: active
+      from: Supplier
+      to: PurchaseOrder
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: supplierId
+        toProperty: supplierId
+    - apiName: PurchaseOrderLines
+      displayName: Lines
+      description: Material lines on a purchase order.
+      status: active
+      from: PurchaseOrder
+      to: PurchaseOrderLine
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: purchaseOrderId
+        toProperty: purchaseOrderId
+    - apiName: PurchaseOrderLineMaterial
+      displayName: Material
+      description: The material requested on a purchase order line.
+      status: active
+      from: PurchaseOrderLine
+      to: Material
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: materialId
+        toProperty: materialId
+    - apiName: ProductionOrderProduct
+      displayName: Product
+      description: The product manufactured by a production order.
+      status: active
+      from: ProductionOrder
+      to: Product
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: productId
+        toProperty: productId
+    - apiName: ProductionOrderWorkOrders
+      displayName: Work orders
+      description: Work orders that execute a production order.
+      status: active
+      from: ProductionOrder
+      to: WorkOrder
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: productionOrderId
+        toProperty: productionOrderId
+    - apiName: WorkOrderProductionOrder
+      displayName: Production order
+      description: The production order behind a work order.
+      status: active
+      from: WorkOrder
+      to: ProductionOrder
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: productionOrderId
+        toProperty: productionOrderId
+    - apiName: WorkOrderOperations
+      displayName: Operations
+      description: Operations performed for a work order.
+      status: active
+      from: WorkOrder
+      to: Operation
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: workOrderId
+        toProperty: workOrderId
+    - apiName: WorkOrderWorkCenter
+      displayName: Work center
+      description: The work center that owns a work order.
+      status: active
+      from: WorkOrder
+      to: WorkCenter
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: workCenterId
+        toProperty: workCenterId
+    - apiName: OperationWorkCenter
+      displayName: Work center
+      description: The work center where an operation is performed.
+      status: active
+      from: Operation
+      to: WorkCenter
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: workCenterId
+        toProperty: workCenterId
+    - apiName: WorkCenterMachines
+      displayName: Machines
+      description: Machines installed in a work center.
+      status: active
+      from: WorkCenter
+      to: Machine
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: workCenterId
+        toProperty: workCenterId
+    - apiName: WorkOrderProductionReports
+      displayName: Production reports
+      description: Production reports submitted for a work order.
+      status: active
+      from: WorkOrder
+      to: ProductionReport
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: workOrderId
+        toProperty: workOrderId
+    - apiName: ProductionReportMachine
+      displayName: Machine
+      description: The machine used for a production report.
+      status: active
+      from: ProductionReport
+      to: Machine
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: machineId
+        toProperty: machineId
+    - apiName: ProductionReportOperator
+      displayName: Operator
+      description: The employee who submitted a production report.
+      status: active
+      from: ProductionReport
+      to: Employee
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: operatorId
+        toProperty: employeeId
+    - apiName: WorkOrderDowntimeEvents
+      displayName: Downtime events
+      description: Downtime events recorded against a work order.
+      status: active
+      from: WorkOrder
+      to: DowntimeEvent
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: workOrderId
+        toProperty: workOrderId
+    - apiName: MachineDowntimeEvents
+      displayName: Downtime events
+      description: Downtime events recorded for a machine.
+      status: active
+      from: Machine
+      to: DowntimeEvent
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: machineId
+        toProperty: machineId
+    - apiName: WorkOrderQualityInspections
+      displayName: Quality inspections
+      description: Quality inspections performed for a work order.
+      status: active
+      from: WorkOrder
+      to: QualityInspection
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: workOrderId
+        toProperty: workOrderId
+    - apiName: BatchQualityInspections
+      displayName: Quality inspections
+      description: Quality inspections performed on a batch.
+      status: active
+      from: Batch
+      to: QualityInspection
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: batchId
+        toProperty: batchId
+    - apiName: QualityInspectionDefects
+      displayName: Defects
+      description: Defects found during a quality inspection.
+      status: active
+      from: QualityInspection
+      to: Defect
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: qualityInspectionId
+        toProperty: qualityInspectionId
+    - apiName: WorkOrderBatches
+      displayName: Batches
+      description: Batches produced by a work order.
+      status: active
+      from: WorkOrder
+      to: Batch
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: workOrderId
+        toProperty: workOrderId
+    - apiName: BatchMaterial
+      displayName: Material
+      description: The material produced or consumed in a batch.
+      status: active
+      from: Batch
+      to: Material
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: materialId
+        toProperty: materialId
+    - apiName: MachineMaintenanceOrders
+      displayName: Maintenance orders
+      description: Maintenance orders raised for a machine.
+      status: active
+      from: Machine
+      to: MaintenanceOrder
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: machineId
+        toProperty: machineId
+    - apiName: MaintenanceOrderTechnician
+      displayName: Technician
+      description: The employee assigned to a maintenance order.
+      status: active
+      from: MaintenanceOrder
+      to: Employee
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: technicianId
+        toProperty: employeeId
+    - apiName: CustomerOpportunities
+      displayName: Opportunities
+      description: CRM opportunities associated with a customer.
+      status: active
+      from: Customer
+      to: Opportunity
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: customerId
+        toProperty: customerId
+    - apiName: CustomerServiceTickets
+      displayName: Service tickets
+      description: Service tickets opened by a customer.
+      status: active
+      from: Customer
+      to: ServiceTicket
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: customerId
+        toProperty: customerId
+    - apiName: ServiceTicketCustomer
+      displayName: Customer
+      description: The customer who opened a service ticket.
+      status: active
+      from: ServiceTicket
+      to: Customer
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: customerId
+        toProperty: customerId
+    - apiName: ServiceTicketInstalledAsset
+      displayName: Installed asset
+      description: The installed asset a service ticket relates to.
+      status: active
+      from: ServiceTicket
+      to: InstalledAsset
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: installedAssetId
+        toProperty: installedAssetId
+    - apiName: CustomerInstalledAssets
+      displayName: Installed assets
+      description: Products installed at a customer site.
+      status: active
+      from: Customer
+      to: InstalledAsset
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: customerId
+        toProperty: customerId
+    - apiName: InstalledAssetProduct
+      displayName: Product
+      description: The product model of an installed asset.
+      status: active
+      from: InstalledAsset
+      to: Product
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: productId
+        toProperty: productId
+    - apiName: ServiceTicketAssignee
+      displayName: Assignee
+      description: The employee assigned to a service ticket.
+      status: active
+      from: ServiceTicket
+      to: Employee
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: assigneeId
+        toProperty: employeeId
+    - apiName: EmployeeSkills
+      displayName: Skills
+      description: Skill records held by an employee.
+      status: active
+      from: Employee
+      to: EmployeeSkill
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: employeeId
+        toProperty: employeeId
+    - apiName: EmployeeSkillSkill
+      displayName: Skill
+      description: The skill referenced by an employee skill record.
+      status: active
+      from: EmployeeSkill
+      to: Skill
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: skillId
+        toProperty: skillId
+    - apiName: EmployeeCertifications
+      displayName: Certifications
+      description: Certifications held by an employee.
+      status: active
+      from: Employee
+      to: Certification
+      cardinality: one_to_many
+      foreignKey:
+        fromProperty: employeeId
+        toProperty: employeeId
+    - apiName: CertificationSkill
+      displayName: Skill
+      description: The skill associated with a certification.
+      status: active
+      from: Certification
+      to: Skill
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: skillId
+        toProperty: skillId
+    - apiName: ShiftSupervisor
+      displayName: Supervisor
+      description: The employee who supervises a shift.
+      status: active
+      from: Shift
+      to: Employee
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: supervisorId
+        toProperty: employeeId
+    - apiName: EmployeeShift
+      displayName: Shift
+      description: The shift assigned to an employee.
+      status: active
+      from: Employee
+      to: Shift
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: shiftId
+        toProperty: shiftId
+    - apiName: WorkCenterSupervisor
+      displayName: Supervisor
+      description: The employee who supervises a work center.
+      status: active
+      from: WorkCenter
+      to: Employee
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: supervisorId
+        toProperty: employeeId
+    - apiName: DefectOwner
+      displayName: Owner
+      description: The employee responsible for resolving a defect.
+      status: active
+      from: Defect
+      to: Employee
+      cardinality: many_to_one
+      foreignKey:
+        fromProperty: ownerId
+        toProperty: employeeId
+  actionTypes:
+    - apiName: ConfirmSalesOrder
+      displayName: Confirm sales order
+      description: Confirm a draft sales order and lock its demand.
+      status: active
+      parameters:
+        - name: salesOrder
+          displayName: Sales order
+          dataType: { type: objectRef, objectType: SalesOrder }
+          required: true
+          form:
+            helpText: Select a draft sales order to confirm.
+        - name: note
+          displayName: Note
+          dataType: { type: string }
+      rules:
+        - type: modifyObject
+          object: "$salesOrder"
+          assignments:
+            status: confirmed
+            confirmedAt: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "salesOrder.status == 'draft'"
+          message: Only draft sales orders can be confirmed.
+          severity: error
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: medium
+        reversible: true
+        dryRun: false
+      execution:
+        mode: sync
+        timeout: PT30S
+      projections:
+        mcp:
+          enabled: true
+          toolName: confirm_sales_order
+          description: Confirm a draft sales order.
+          scopes: ["sales-order:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /sales-orders/{salesOrderId}/confirm
+          scopes: ["sales-order:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Confirm order
+      audit:
+        enabled: true
+        eventType: manufacturing.sales-order.confirmed
+        include:
+          parameters: true
+          before: true
+          after: true
+        retention: P365D
+
+    - apiName: ReleaseSalesOrder
+      displayName: Release sales order
+      description: Release a confirmed sales order to production planning.
+      status: active
+      parameters:
+        - name: salesOrder
+          displayName: Sales order
+          dataType: { type: objectRef, objectType: SalesOrder }
+          required: true
+        - name: note
+          displayName: Note
+          dataType: { type: string }
+      rules:
+        - type: modifyObject
+          object: "$salesOrder"
+          assignments:
+            status: released
+            releasedAt: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "salesOrder.status == 'confirmed'"
+          message: Only confirmed sales orders can be released.
+          severity: error
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: medium
+        reversible: true
+        dryRun: false
+      execution:
+        mode: sync
+        timeout: PT30S
+      projections:
+        mcp:
+          enabled: true
+          toolName: release_sales_order
+          description: Release a confirmed sales order.
+          scopes: ["sales-order:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /sales-orders/{salesOrderId}/release
+          scopes: ["sales-order:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Release order
+      audit:
+        enabled: true
+        eventType: manufacturing.sales-order.released
+        include:
+          parameters: true
+          before: true
+          after: true
+        retention: P365D
+
+    - apiName: ApprovePurchaseOrder
+      displayName: Approve purchase order
+      description: Approve a purchase order that is pending approval.
+      status: active
+      parameters:
+        - name: purchaseOrder
+          displayName: Purchase order
+          dataType: { type: objectRef, objectType: PurchaseOrder }
+          required: true
+        - name: note
+          displayName: Approval note
+          dataType: { type: string }
+      rules:
+        - type: modifyObject
+          object: "$purchaseOrder"
+          assignments:
+            status: approved
+            approvedAt: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "purchaseOrder.status == 'pending_approval'"
+          message: Only purchase orders pending approval can be approved.
+          severity: error
+        - engine: cel
+          expression: "purchaseOrder.totalAmount.amount > 0"
+          message: Purchase order amount must be positive.
+          severity: error
+      permissions:
+        execute:
+          roles: [admin]
+      governance:
+        riskTier: high
+        autonomy:
+          maxLevel: L3
+          requiresHumanApproval: true
+          approval:
+            roles: [admin]
+            quorum: 1
+            timeout: PT24H
+        reversible: false
+        dryRun: false
+      execution:
+        mode: sync
+        timeout: PT30S
+      projections:
+        mcp:
+          enabled: true
+          toolName: approve_purchase_order
+          description: Approve a pending purchase order.
+          scopes: ["purchase-order:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /purchase-orders/{purchaseOrderId}/approve
+          scopes: ["purchase-order:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Approve PO
+      audit:
+        enabled: true
+        eventType: manufacturing.purchase-order.approved
+        include:
+          parameters: true
+          before: true
+          after: true
+        retention: P365D
+
+    - apiName: ReleaseProductionOrder
+      displayName: Release production order
+      description: Release a planned production order to the shop floor.
+      status: active
+      parameters:
+        - name: productionOrder
+          displayName: Production order
+          dataType: { type: objectRef, objectType: ProductionOrder }
+          required: true
+        - name: note
+          displayName: Note
+          dataType: { type: string }
+      rules:
+        - type: modifyObject
+          object: "$productionOrder"
+          assignments:
+            status: released
+            releasedAt: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "productionOrder.status == 'planned'"
+          message: Only planned production orders can be released.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.production-order.released
+          payload:
+            productionOrderId: "$productionOrder.productionOrderId"
+            productId: "$productionOrder.productId"
+          delivery: outbox
+          idempotencyKey: "$productionOrder.productionOrderId:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: high
+        reversible: true
+        dryRun: false
+      execution:
+        mode: sync
+        timeout: PT30S
+      projections:
+        mcp:
+          enabled: true
+          toolName: release_production_order
+          description: Release a planned production order.
+          scopes: ["production-order:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /production-orders/{productionOrderId}/release
+          scopes: ["production-order:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Release production order
+      audit:
+        enabled: true
+        eventType: manufacturing.production-order.released
+        include:
+          parameters: true
+          before: true
+          after: true
+        retention: P365D
+
+    - apiName: StartWorkOrder
+      displayName: Start work order
+      description: Start execution of a released work order.
+      status: active
+      parameters:
+        - name: workOrder
+          displayName: Work order
+          dataType: { type: objectRef, objectType: WorkOrder }
+          required: true
+        - name: operatorId
+          displayName: Operator ID
+          dataType: { type: string }
+      rules:
+        - type: modifyObject
+          object: "$workOrder"
+          assignments:
+            status: in_progress
+            actualStart: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "workOrder.status == 'released'"
+          message: Only released work orders can be started.
+          severity: error
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: medium
+        reversible: true
+        dryRun: false
+      execution:
+        mode: sync
+        timeout: PT30S
+      projections:
+        mcp:
+          enabled: true
+          toolName: start_work_order
+          description: Start a released work order.
+          scopes: ["work-order:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /work-orders/{workOrderId}/start
+          scopes: ["work-order:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Start work order
+      audit:
+        enabled: true
+        eventType: manufacturing.work-order.started
+        include:
+          parameters: true
+          before: true
+          after: true
+        retention: P365D
+
+    - apiName: CompleteWorkOrder
+      displayName: Complete work order
+      description: Complete a work order and record final good and scrap quantities.
+      status: active
+      parameters:
+        - name: workOrder
+          displayName: Work order
+          dataType: { type: objectRef, objectType: WorkOrder }
+          required: true
+        - name: completedQuantity
+          displayName: Completed quantity
+          dataType: { type: integer }
+          required: true
+        - name: scrapQuantity
+          displayName: Scrap quantity
+          dataType: { type: integer }
+          required: true
+          default: 0
+        - name: note
+          displayName: Completion note
+          dataType: { type: string }
+      rules:
+        - type: modifyObject
+          object: "$workOrder"
+          assignments:
+            status: completed
+            completedQuantity: "$completedQuantity"
+            scrapQuantity: "$scrapQuantity"
+            actualEnd: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "workOrder.status == 'in_progress'"
+          message: Only in-progress work orders can be completed.
+          severity: error
+        - engine: cel
+          expression: "completedQuantity + scrapQuantity <= workOrder.plannedQuantity"
+          message: Reported quantities cannot exceed the planned quantity.
+          severity: error
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: high
+        reversible: false
+        dryRun: false
+      execution:
+        mode: sync
+        timeout: PT30S
+      projections:
+        mcp:
+          enabled: true
+          toolName: complete_work_order
+          description: Complete an in-progress work order.
+          scopes: ["work-order:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /work-orders/{workOrderId}/complete
+          scopes: ["work-order:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Complete work order
+      audit:
+        enabled: true
+        eventType: manufacturing.work-order.completed
+        include:
+          parameters: true
+          before: true
+          after: true
+        retention: P365D
+
+    - apiName: RecordProductionReport
+      displayName: Record production report
+      description: Record good and scrap output for a work order and update its progress.
+      status: active
+      parameters:
+        - name: workOrder
+          displayName: Work order
+          dataType: { type: objectRef, objectType: WorkOrder }
+          required: true
+        - name: goodQuantity
+          displayName: Good quantity
+          dataType: { type: integer }
+          required: true
+        - name: scrapQuantity
+          displayName: Scrap quantity
+          dataType: { type: integer }
+          required: true
+          default: 0
+        - name: machineId
+          displayName: Machine ID
+          dataType: { type: string }
+          required: true
+        - name: operatorId
+          displayName: Operator ID
+          dataType: { type: string }
+          required: true
+        - name: reportedAt
+          displayName: Reported at
+          dataType: { type: timestamp }
+          required: true
+      rules:
+        - type: modifyObject
+          object: "$workOrder"
+          assignments:
+            completedQuantity: "$workOrder.completedQuantity + goodQuantity"
+            scrapQuantity: "$workOrder.scrapQuantity + scrapQuantity"
+        - type: createObject
+          objectType: ProductionReport
+          id: "$uuid"
+          assignments:
+            productionReportId: "$uuid"
+            reportNumber: "$uuid"
+            reportedAt: "$reportedAt"
+            goodQuantity: "$goodQuantity"
+            scrapQuantity: "$scrapQuantity"
+            operatorId: "$operatorId"
+            workOrderId: "$workOrder.workOrderId"
+            machineId: "$machineId"
+      submissionCriteria:
+        - engine: cel
+          expression: "workOrder.status == 'in_progress'"
+          message: Production can only be reported for an in-progress work order.
+          severity: error
+        - engine: cel
+          expression: "goodQuantity >= 0 && scrapQuantity >= 0"
+          message: Reported quantities cannot be negative.
+          severity: error
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: medium
+        reversible: false
+        dryRun: false
+      execution:
+        mode: sync
+        timeout: PT30S
+      projections:
+        mcp:
+          enabled: true
+          toolName: record_production_report
+          description: Record production output for a work order.
+          scopes: ["production-report:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /work-orders/{workOrderId}/production-reports
+          scopes: ["production-report:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Record report
+      audit:
+        enabled: true
+        eventType: manufacturing.production-reported
+        include:
+          parameters: true
+          before: true
+          after: true
+        retention: P365D
+
+    - apiName: RecordDowntime
+      displayName: Record downtime
+      description: Record a downtime event for a machine and optional work order.
+      status: active
+      parameters:
+        - name: machine
+          displayName: Machine
+          dataType: { type: objectRef, objectType: Machine }
+          required: true
+        - name: workOrderId
+          displayName: Work order ID
+          dataType: { type: string }
+        - name: reasonCode
+          displayName: Reason code
+          dataType: { type: string }
+          required: true
+        - name: category
+          displayName: Category
+          dataType:
+            type: enum
+            values: [planned, unplanned, changeover, material_shortage, quality]
+          required: true
+        - name: startedAt
+          displayName: Started at
+          dataType: { type: timestamp }
+          required: true
+        - name: endedAt
+          displayName: Ended at
+          dataType: { type: timestamp }
+        - name: durationMinutes
+          displayName: Duration (minutes)
+          dataType: { type: integer }
+          required: true
+      rules:
+        - type: createObject
+          objectType: DowntimeEvent
+          id: "$uuid"
+          assignments:
+            downtimeEventId: "$uuid"
+            eventNumber: "$uuid"
+            reasonCode: "$reasonCode"
+            category: "$category"
+            startedAt: "$startedAt"
+            endedAt: "$endedAt"
+            durationMinutes: "$durationMinutes"
+            machineId: "$machine.machineId"
+            workOrderId: "$workOrderId"
+      submissionCriteria:
+        - engine: cel
+          expression: "durationMinutes > 0"
+          message: Downtime duration must be positive.
+          severity: error
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: low
+        reversible: true
+        dryRun: false
+      execution:
+        mode: sync
+        timeout: PT30S
+      projections:
+        mcp:
+          enabled: true
+          toolName: record_downtime
+          description: Record a machine downtime event.
+          scopes: ["downtime:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /machines/{machineId}/downtime-events
+          scopes: ["downtime:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Record downtime
+      audit:
+        enabled: true
+        eventType: manufacturing.downtime-recorded
+        include:
+          parameters: true
+          after: true
+        retention: P365D
+
+    - apiName: RecordQualityDefect
+      displayName: Record quality defect
+      description: Record a defect found during a quality inspection.
+      status: active
+      parameters:
+        - name: qualityInspection
+          displayName: Quality inspection
+          dataType: { type: objectRef, objectType: QualityInspection }
+          required: true
+        - name: defectCode
+          displayName: Defect code
+          dataType: { type: string }
+          required: true
+        - name: description
+          displayName: Description
+          dataType: { type: string }
+          required: true
+        - name: severity
+          displayName: Severity
+          dataType:
+            type: enum
+            values: [minor, major, critical]
+          required: true
+        - name: quantity
+          displayName: Quantity
+          dataType: { type: integer }
+          required: true
+        - name: ownerId
+          displayName: Owner ID
+          dataType: { type: string }
+      rules:
+        - type: createObject
+          objectType: Defect
+          id: "$uuid"
+          assignments:
+            defectId: "$uuid"
+            defectNumber: "$uuid"
+            defectCode: "$defectCode"
+            description: "$description"
+            severity: "$severity"
+            detectedAt: "$now"
+            quantity: "$quantity"
+            qualityInspectionId: "$qualityInspection.qualityInspectionId"
+            ownerId: "$ownerId"
+      submissionCriteria:
+        - engine: cel
+          expression: "quantity > 0"
+          message: Defect quantity must be positive.
+          severity: error
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: medium
+        reversible: false
+        dryRun: false
+      execution:
+        mode: sync
+        timeout: PT30S
+      projections:
+        mcp:
+          enabled: true
+          toolName: record_quality_defect
+          description: Record a defect against a quality inspection.
+          scopes: ["quality:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /quality-inspections/{qualityInspectionId}/defects
+          scopes: ["quality:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Record defect
+      audit:
+        enabled: true
+        eventType: manufacturing.defect-recorded
+        include:
+          parameters: true
+          after: true
+        retention: P365D
+
+    - apiName: QuarantineBatch
+      displayName: Quarantine batch
+      description: Quarantine a batch and block it from further consumption.
+      status: active
+      parameters:
+        - name: batch
+          displayName: Batch
+          dataType: { type: objectRef, objectType: Batch }
+          required: true
+        - name: reason
+          displayName: Reason
+          dataType: { type: string }
+          required: true
+      rules:
+        - type: modifyObject
+          object: "$batch"
+          assignments:
+            status: quarantined
+            quarantineReason: "$reason"
+            quarantinedAt: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "batch.status != 'scrapped' && batch.status != 'consumed'"
+          message: Scrapped or consumed batches cannot be quarantined.
+          severity: error
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: high
+        reversible: true
+        dryRun: false
+      execution:
+        mode: sync
+        timeout: PT30S
+      projections:
+        mcp:
+          enabled: true
+          toolName: quarantine_batch
+          description: Quarantine a production batch.
+          scopes: ["batch:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /batches/{batchId}/quarantine
+          scopes: ["batch:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Quarantine batch
+      audit:
+        enabled: true
+        eventType: manufacturing.batch.quarantined
+        include:
+          parameters: true
+          before: true
+          after: true
+        retention: P365D
+
+    - apiName: ResolveServiceTicket
+      displayName: Resolve service ticket
+      description: Mark a service ticket resolved and record the resolution.
+      status: active
+      parameters:
+        - name: serviceTicket
+          displayName: Service ticket
+          dataType: { type: objectRef, objectType: ServiceTicket }
+          required: true
+        - name: resolutionNotes
+          displayName: Resolution notes
+          dataType: { type: string }
+          required: true
+      rules:
+        - type: modifyObject
+          object: "$serviceTicket"
+          assignments:
+            status: resolved
+            resolvedAt: "$now"
+            resolutionNotes: "$resolutionNotes"
+      submissionCriteria:
+        - engine: cel
+          expression: "serviceTicket.status == 'open' || serviceTicket.status == 'in_progress'"
+          message: Only open or in-progress tickets can be resolved.
+          severity: error
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: medium
+        reversible: true
+        dryRun: false
+      execution:
+        mode: sync
+        timeout: PT30S
+      projections:
+        mcp:
+          enabled: true
+          toolName: resolve_service_ticket
+          description: Resolve a customer service ticket.
+          scopes: ["service-ticket:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /service-tickets/{serviceTicketId}/resolve
+          scopes: ["service-ticket:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Resolve ticket
+      audit:
+        enabled: true
+        eventType: manufacturing.service-ticket.resolved
+        include:
+          parameters: true
+          before: true
+          after: true
+        retention: P365D
+
+    - apiName: ScheduleMaintenance
+      displayName: Schedule maintenance
+      description: Create a maintenance order for a machine and assign a technician.
+      status: active
+      parameters:
+        - name: machine
+          displayName: Machine
+          dataType: { type: objectRef, objectType: Machine }
+          required: true
+        - name: maintenanceType
+          displayName: Maintenance type
+          dataType:
+            type: enum
+            values: [preventive, corrective, predictive, calibration]
+          required: true
+        - name: scheduledStart
+          displayName: Scheduled start
+          dataType: { type: timestamp }
+          required: true
+        - name: technicianId
+          displayName: Technician ID
+          dataType: { type: string }
+          required: true
+        - name: notes
+          displayName: Notes
+          dataType: { type: string }
+      rules:
+        - type: createObject
+          objectType: MaintenanceOrder
+          id: "$uuid"
+          assignments:
+            maintenanceOrderId: "$uuid"
+            orderNumber: "$uuid"
+            maintenanceType: "$maintenanceType"
+            status: scheduled
+            scheduledStart: "$scheduledStart"
+            notes: "$notes"
+            machineId: "$machine.machineId"
+            technicianId: "$technicianId"
+      submissionCriteria:
+        - engine: cel
+          expression: "machine.status != 'retired'"
+          message: Retired machines cannot be scheduled for maintenance.
+          severity: error
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: medium
+        reversible: true
+        dryRun: false
+      execution:
+        mode: sync
+        timeout: PT30S
+      projections:
+        mcp:
+          enabled: true
+          toolName: schedule_maintenance
+          description: Schedule maintenance for a machine.
+          scopes: ["maintenance:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /machines/{machineId}/maintenance-orders
+          scopes: ["maintenance:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Schedule maintenance
+      audit:
+        enabled: true
+        eventType: manufacturing.maintenance-scheduled
+        include:
+          parameters: true
+          after: true
+        retention: P365D
+  queryTypes:
+    - apiName: GetSalesOrderFulfillment
+      displayName: Get sales order fulfillment
+      description: Trace a sales order through production orders, work orders, batches, and defects.
+      inputs:
+        - name: salesOrderId
+          displayName: Sales order ID
+          dataType: { type: string }
+          required: true
+      output:
+        type: struct
+        fields:
+          salesOrderId: { type: string }
+          orderNumber: { type: string }
+          status: { type: string }
+          customerName: { type: string }
+          productionOrderCount: { type: integer }
+          workOrderCount: { type: integer }
+          batchCount: { type: integer }
+          defectCount: { type: integer }
+          requestedDate: { type: date }
+      implementation:
+        language: sql
+        ref: queries/get_sales_order_fulfillment.sql
+      projections:
+        mcp:
+          enabled: true
+          toolName: get_sales_order_fulfillment
+          description: Read fulfillment progress for a sales order.
+          scopes: ["sales-order:read"]
+        rest:
+          enabled: true
+          method: GET
+          path: /sales-orders/{salesOrderId}/fulfillment
+          scopes: ["sales-order:read"]
+
+    - apiName: GetWorkOrderTraceability
+      displayName: Get work order traceability
+      description: Trace a work order to its production order, machine, batch, defects, and operator.
+      inputs:
+        - name: workOrderId
+          displayName: Work order ID
+          dataType: { type: string }
+          required: true
+      output:
+        type: struct
+        fields:
+          workOrderId: { type: string }
+          workOrderNumber: { type: string }
+          status: { type: string }
+          productionOrderNumber: { type: string }
+          workCenterName: { type: string }
+          machineName: { type: string }
+          batchNumber: { type: string }
+          defectCount: { type: integer }
+          operatorName: { type: string }
+      implementation:
+        language: sql
+        ref: queries/get_work_order_traceability.sql
+      projections:
+        mcp:
+          enabled: true
+          toolName: get_work_order_traceability
+          description: Read end-to-end traceability for a work order.
+          scopes: ["work-order:read"]
+        rest:
+          enabled: true
+          method: GET
+          path: /work-orders/{workOrderId}/traceability
+          scopes: ["work-order:read"]
+
+    - apiName: GetMachineOee
+      displayName: Get machine OEE
+      description: Compute availability, performance, quality, and OEE for a machine over a date range.
+      inputs:
+        - name: machineId
+          displayName: Machine ID
+          dataType: { type: string }
+          required: true
+        - name: fromDate
+          displayName: From date
+          dataType: { type: date }
+          required: true
+        - name: toDate
+          displayName: To date
+          dataType: { type: date }
+          required: true
+      output:
+        type: struct
+        fields:
+          machineId: { type: string }
+          assetTag: { type: string }
+          availability: { type: double }
+          performance: { type: double }
+          quality: { type: double }
+          oee: { type: double }
+          downtimeMinutes: { type: integer }
+          goodQuantity: { type: integer }
+          scrapQuantity: { type: integer }
+      implementation:
+        language: sql
+        ref: queries/get_machine_oee.sql
+      projections:
+        mcp:
+          enabled: true
+          toolName: get_machine_oee
+          description: Read OEE metrics for a machine.
+          scopes: ["machine:read"]
+        rest:
+          enabled: true
+          method: GET
+          path: /machines/{machineId}/oee
+          scopes: ["machine:read"]
+
+    - apiName: GetSupplierQualityScorecard
+      displayName: Get supplier quality scorecard
+      description: Summarize purchase volume, receipts, and defect exposure for a supplier.
+      inputs:
+        - name: supplierId
+          displayName: Supplier ID
+          dataType: { type: string }
+          required: true
+      output:
+        type: struct
+        fields:
+          supplierId: { type: string }
+          supplierName: { type: string }
+          riskTier: { type: string }
+          purchaseOrderCount: { type: integer }
+          openPurchaseOrderCount: { type: integer }
+          onTimeReceiptRate: { type: double }
+          defectRate: { type: double }
+          leadTimeDays: { type: integer }
+      implementation:
+        language: sql
+        ref: queries/get_supplier_quality_scorecard.sql
+      projections:
+        mcp:
+          enabled: true
+          toolName: get_supplier_quality_scorecard
+          description: Read a supplier quality scorecard.
+          scopes: ["supplier:read"]
+        rest:
+          enabled: true
+          method: GET
+          path: /suppliers/{supplierId}/quality-scorecard
+          scopes: ["supplier:read"]

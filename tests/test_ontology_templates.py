@@ -7,22 +7,40 @@ import pytest
 
 from odp_core.ontology import (
     TemplateNotFoundError,
+    ValidationStage,
     find_template_conflicts,
     find_template_overlap,
     list_templates,
+    load_json_schema,
     load_template_pack,
     merge_template_pack,
     pack_schema_path,
     schema_root,
     template_warnings,
+    validate_pack_semantics,
+    validate_schema,
 )
 
 
-def test_builtin_retail_template_metadata_and_counts() -> None:
+def test_builtin_template_metadata_and_counts() -> None:
     templates = list_templates()
 
-    assert [template.name for template in templates] == ["retail-supply-chain"]
-    retail = templates[0]
+    assert [template.name for template in templates] == [
+        "discrete-manufacturing",
+        "retail-supply-chain",
+    ]
+
+    manufacturing = templates[0]
+    assert manufacturing.version == "0.1.0"
+    assert manufacturing.industry == "manufacturing"
+    assert manufacturing.object_count == 31
+    assert manufacturing.link_count == 48
+    assert manufacturing.action_count == 12
+    assert manufacturing.shared_property_count == 5
+    assert manufacturing.interface_count == 4
+    assert manufacturing.query_count == 4
+
+    retail = templates[1]
     assert retail.version == "0.1.0"
     assert retail.industry == "retail"
     assert retail.object_count == 6
@@ -31,6 +49,36 @@ def test_builtin_retail_template_metadata_and_counts() -> None:
     assert retail.shared_property_count == 2
     assert retail.interface_count == 1
     assert retail.query_count == 1
+
+
+def test_builtin_templates_pass_schema_and_semantic_validation() -> None:
+    schema = load_json_schema(pack_schema_path())
+
+    for template in list_templates():
+        pack = load_template_pack(template.name)
+        result = validate_schema(
+            schema,
+            pack,
+            stage=ValidationStage.PACK_SCHEMA,
+        ).merge(validate_pack_semantics(pack))
+
+        assert result.ok, [issue.message for issue in result.issues]
+        assert template_warnings(pack).ok
+
+
+def test_manufacturing_template_has_no_binding_warnings() -> None:
+    pack = load_template_pack("discrete-manufacturing")
+
+    result = template_warnings(pack)
+
+    assert result.issues == ()
+    for action in pack["spec"]["actionTypes"]:
+        object_refs = [
+            parameter
+            for parameter in action["parameters"]
+            if parameter["dataType"]["type"] == "objectRef"
+        ]
+        assert len(object_refs) == 1
 
 
 def test_load_template_returns_independent_copy() -> None:

@@ -4,6 +4,7 @@
 Usage:
     python validate.py
     python validate.py examples/retail-supply-chain.pack.yaml examples/acme-retail.overlay.yaml
+    python validate.py examples/discrete-manufacturing.pack.yaml --no-overlay
 
 Requires: odp-core (which includes pyyaml and jsonschema).
 """
@@ -42,20 +43,27 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pack", nargs="?", type=Path, default=DEFAULT_PACK)
     parser.add_argument("overlay", nargs="?", type=Path, default=DEFAULT_OVERLAY)
+    parser.add_argument(
+        "--no-overlay",
+        action="store_true",
+        help="validate the pack alone instead of pairing it with the default overlay",
+    )
     args = parser.parse_args()
 
     pack_schema = load_json_schema(PACK_SCHEMA)
     overlay_schema = load_json_schema(OVERLAY_SCHEMA)
     pack = load_document(args.pack)
-    overlay = load_document(args.overlay)
+    overlay = None if args.no_overlay else load_document(args.overlay)
 
     result = ValidationResult()
     result = result.merge(validate_schema(pack_schema, pack, stage=ValidationStage.PACK_SCHEMA))
-    result = result.merge(
-        validate_schema(overlay_schema, overlay, stage=ValidationStage.OVERLAY_SCHEMA)
-    )
+    if overlay is not None:
+        result = result.merge(
+            validate_schema(overlay_schema, overlay, stage=ValidationStage.OVERLAY_SCHEMA)
+        )
     result = result.merge(validate_pack_semantics(pack))
-    result = result.merge(validate_overlay_semantics(pack, overlay))
+    if overlay is not None:
+        result = result.merge(validate_overlay_semantics(pack, overlay))
 
     if not result.ok:
         print(f"FAILED: {len(result.errors)} issue(s)")
@@ -75,7 +83,7 @@ def main() -> int:
             len(spec.get("interfaces", [])),
         )
     )
-    print(f"  pack={args.pack.name} overlay={args.overlay.name}")
+    print(f"  pack={args.pack.name} overlay={args.overlay.name if overlay else 'none'}")
     return 0
 
 

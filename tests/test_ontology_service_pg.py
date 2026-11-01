@@ -615,6 +615,37 @@ def test_install_template_idempotent_conflict_skip_and_replace(
         assert replaced.draft.revision == current_revision + 1
 
 
+def test_install_and_publish_manufacturing_template(
+    project_context: ProjectContext,
+) -> None:
+    with _session() as session:
+        service = OntologyService(session)
+        installed = service.install_template(
+            project_context.project_id,
+            "discrete-manufacturing",
+            project_context.principal,
+        )
+
+        assert installed.changed is True
+        assert installed.conflicts == ()
+        assert installed.skipped == ()
+        assert installed.validation.ok
+        spec = installed.draft.schema_json["spec"]
+        assert len(spec["objectTypes"]) == 31
+        assert len(spec["linkTypes"]) == 48
+        assert len(spec["actionTypes"]) == 12
+        assert len(spec["queryTypes"]) == 4
+
+        published = service.publish(
+            project_context.project_id,
+            installed.draft.revision,
+            project_context.principal,
+        )
+        assert published.published.version == 1
+        assert published.published.status == "published"
+        assert len(published.published.schema_json["spec"]["objectTypes"]) == 31
+
+
 def test_seed_installs_template_and_is_idempotent() -> None:
     _require_ontology_tables()
     suffix = uuid.uuid4().hex[:10]

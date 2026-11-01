@@ -1151,6 +1151,24 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验收：`tests/test_integration_csv_pg.py` 2/2；`tests/test_integration_sync_pg.py` 新增无主键质量指标用例；全量 `make check` **197 passed**；演示库 CSV 连接 → 数据集 → 剖析 5 行/7 列 → Supplier 映射切换 CSV → 全量同步 `读 5 / 更新 5 / 错误 0` → 恢复 `mes.supplier` 全量同步成功；Web lint/typecheck/build 通过，headless Chrome 完成表单与质量列验证。
 - 限制：本地文件系统读取，不含 SFTP/S3/目录监听/增量文件发现；单次最多 100,000 行。
 
+### 9.11 D3-T1 交付记录：离散制造业本体包（2026-11-01）
+
+- 新增 `schema/examples/discrete-manufacturing.pack.yaml`，作为第二个内置模板 `discrete-manufacturing` 注册到 `BUILTIN_TEMPLATE_FILES`。
+- 规模：31 个对象类型、48 个关系、12 个动作、4 个 Query Type、5 个共享属性、4 个 Interface。
+- 对象覆盖：
+  - ERP（13）：Customer、SalesOrder、SalesOrderLine、Product、Material、BillOfMaterial、BomComponent、InventoryBalance、Warehouse、Supplier、PurchaseOrder、PurchaseOrderLine、ProductionOrder。
+  - MES（10）：WorkOrder、Operation、WorkCenter、Machine、DowntimeEvent、ProductionReport、QualityInspection、Defect、Batch、MaintenanceOrder。
+  - CRM（3）：Opportunity、ServiceTicket、InstalledAsset。
+  - HRM（5）：Employee、Shift、Skill、EmployeeSkill、Certification。
+- 共享属性：Money、Address、Quantity、DateRange、ContactInfo。
+- Interface：LifecycleTracked、Timestamped、MaintainableAsset、QualityChecked。
+- 动作：ConfirmSalesOrder、ReleaseSalesOrder、ApprovePurchaseOrder、ReleaseProductionOrder、StartWorkOrder、CompleteWorkOrder、RecordProductionReport、RecordDowntime、RecordQualityDefect、QuarantineBatch、ResolveServiceTicket、ScheduleMaintenance；每个动作保留单一 `objectRef` 目标参数、非空执行权限，high/critical 动作均启用审计。
+- Query Type：GetSalesOrderFulfillment、GetWorkOrderTraceability、GetMachineOee、GetSupplierQualityScorecard；MCP 工具名与 REST 路径全局唯一。
+- 追踪链：Customer → SalesOrder → ProductionOrder → WorkOrder → WorkCenter/Machine → Batch → QualityInspection → Defect → Employee(EmployeeSkill/Certification) 均由关系与 Query Type 显式建模。
+- 校验：`schema/validate.py` 新增 `--no-overlay`，用于验证无租户 overlay 的独立 pack；`uv run python schema/validate.py schema/examples/discrete-manufacturing.pack.yaml --no-overlay` 输出 `objects=31 links=48 actions=12 queries=4 shared=5 interfaces=4`。
+- 测试：`tests/test_ontology_templates.py` 断言两个内置模板的元数据/规模、schema 与语义校验通过、制造业模板无角色/多目标告警；`tests/test_ontology_service_pg.py::test_install_and_publish_manufacturing_template` 在真实 PostgreSQL 上安装并发布成功。
+- 限制：本任务只交付模型；4 个模拟源、确定性数据生成器、映射 YAML、一键导入与 `make demo-seed` 属于 D3 后续任务。
+
 ## 10. 环境恢复提示
 
 ### Python

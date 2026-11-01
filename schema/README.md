@@ -12,6 +12,7 @@ Product scope, MVP boundaries, API/MCP contracts, and deployment plan are in [`.
 | `odp-ontology-overlay.schema.json` | JSON Schema for `kind: OntologyOverlay` (L2/L3 semantic patches) |
 | `examples/retail-supply-chain.pack.yaml` | Reference L1 pack: Order, Supplier, SKU, Shipment, Refund, RefundDecision |
 | `examples/acme-retail.overlay.yaml` | L2 tenant overlay: risk score, compliance tier, CFO approval, notification |
+| `examples/discrete-manufacturing.pack.yaml` | Manufacturing L1 pack: 31 ERP/MES/CRM/HRM object types, 48 links, 12 actions, 4 queries, 5 shared types, 4 interfaces |
 
 ## Validate
 
@@ -22,7 +23,16 @@ uv run python schema/validate.py
 # OK
 #   objects=6 links=6 actions=5 queries=1 shared=2 interfaces=1
 #   pack=retail-supply-chain.pack.yaml overlay=acme-retail.overlay.yaml
+
+uv run python schema/validate.py schema/examples/discrete-manufacturing.pack.yaml --no-overlay
+# OK
+#   objects=31 links=48 actions=12 queries=4 shared=5 interfaces=4
+#   pack=discrete-manufacturing.pack.yaml overlay=none
 ```
+
+Both packs are also built-in templates, so they can be installed from the API
+(`POST /api/v1/projects/{project_id}/ontology/install-template` with
+`{"template": "discrete-manufacturing"}`) or the Web template picker.
 
 `validate.py` is a thin CLI over `odp_core.ontology`. It runs JSON Schema validation
 plus semantic checks:
@@ -38,7 +48,10 @@ plus semantic checks:
 - high/critical actions have `audit.enabled`
 - overlay targets and paths resolve
 
-Current status: both examples pass (2026-10-26).
+Current status: retail pack + overlay and the manufacturing pack pass (2026-11-01).
+Manufacturing semantic checks additionally assert 31 object types, 48 link types,
+12 action types, 4 query types, 5 shared property types, and 4 interfaces in
+`tests/test_ontology_templates.py`.
 
 ## Core decisions
 

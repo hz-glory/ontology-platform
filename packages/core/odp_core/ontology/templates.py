@@ -14,6 +14,7 @@ from .loader import load_document
 from .results import Severity, ValidationIssue, ValidationResult, ValidationStage
 
 BUILTIN_TEMPLATE_FILES: dict[str, str] = {
+    "discrete-manufacturing": "discrete-manufacturing.pack.yaml",
     "retail-supply-chain": "retail-supply-chain.pack.yaml",
 }
 

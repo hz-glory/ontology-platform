@@ -314,7 +314,7 @@ D9 认证/多租户/产品化（原 E4）
 
 #### D3：制造业本体包 + 模拟系统
 
-- [ ] 新增 `schema/examples/discrete-manufacturing.pack.yaml`：20+ 对象、30+ 关系、12 个动作、Shared Types、Interfaces、Query Types。
+- [x] 新增 `schema/examples/discrete-manufacturing.pack.yaml`：31 个对象、48 个关系、12 个动作、5 个 Shared Types、4 个 Interfaces、4 个 Query Types；注册为内置模板 `discrete-manufacturing`，语义校验、安装与发布测试通过（D3-T1）。
 - [ ] 4 个模拟源：
   - `erp`：客户、销售订单、物料、BOM、库存、采购、供应商、生产订单。
   - `mes`：工单、工序、设备、停机、报工、质量测量。

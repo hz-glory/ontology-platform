@@ -36,9 +36,11 @@ def test_templates_endpoint_lists_builtin_template(client: TestClient) -> None:
     response = client.get("/api/v1/templates")
 
     assert response.status_code == 200
-    payload = response.json()
-    assert payload["templates"][0]["name"] == "retail-supply-chain"
-    assert payload["templates"][0]["counts"]["objectTypes"] == 6
+    templates = {item["name"]: item for item in response.json()["templates"]}
+    assert templates["retail-supply-chain"]["counts"]["objectTypes"] == 6
+    assert templates["discrete-manufacturing"]["counts"]["objectTypes"] == 31
+    assert templates["discrete-manufacturing"]["counts"]["linkTypes"] == 48
+    assert templates["discrete-manufacturing"]["counts"]["actionTypes"] == 12
 
 
 def test_authentication_error_uses_envelope(client: TestClient) -> None:
