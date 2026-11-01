@@ -10,17 +10,26 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | D2 集成中心 v1 完成：PostgreSQL/REST/CSV 连接器、调度/重试、质量指标、血缘；认证延后 D9 |
+| 当前里程碑   | D3 制造业演示数据：制造业本体包 + 四源确定性数据已完成；认证延后 D9 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
-| Demo 路线 | D0 完成；D1 完成；D2 完成（PostgreSQL/REST/CSV、调度/重试、质量指标、血缘）；D3–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
+| Demo 路线 | D0 完成；D1 完成；D2 完成；D3 进行中（T1 本体包、T2 确定性四源数据完成；映射/导入/`make demo-seed` 待做）；D4–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
 | 产品化    | 原 E4（认证/多租户/成员/组/Onboarding）延后到 D9               |
 | 工作区     | 本文件提交后应保持 clean                                |
 
 
 ### 本轮已完成
 
+- **D3-T2 完成：ERP/MES/CRM/HRM 确定性演示数据生成器**
+  - 新增 `packages/db/odp_db/demo_manufacturing.py`，可用 `python -m odp_db.demo_manufacturing` 或 `make demo-data` 生成 `demo-data/manufacturing/{erp,mes,crm,hrm}`。
+  - 固定 seed `20261101`、锚点 `2025-11-01T00:00:00Z`、365 天窗口；所有 ID、时间、金额、状态、人员分配均由 SHA-256 哈希推导，不含运行时时间戳，输出逐字节可复现。
+  - 规模：32 张表、约 21 万行；ERP 13 表（300 客户、300 物料、50 产品、40 供应商、2,000 销售订单、5,000 生产订单等），MES 10 表（20,000 工单、80,000 工序、40,000 报工、20,000 批次、20,000 质检、5,983 缺陷等），CRM 4 表（400 商机、500 安装资产、1,200 服务工单），HRM 5 表（300 员工、900 员工技能、300 资质等）。
+  - `manifest.json` 记录 API 版本、seed、时间窗口、每张表的行数/主键/列，以及可点击的追踪链：`SO-00001 → PRO-00001 → WO-00001 → MCH-00001 → BAT-00001 → QI-00001 → DEF-00001 → EMP-00001 → ESK-00001/SKL-01 → CERT-00001`。
+  - 数据关联显式覆盖 pack 外键：销售订单→客户/销售员，生产订单→销售订单/产品，工单→生产订单/工作中心，报工→工单/设备/员工，批次→工单/物料，质检→工单/批次/检验员，缺陷→质检/责任人，员工技能/资质→员工/技能。
+  - 测试：新增 `tests/test_demo_manufacturing.py` 12 项，覆盖精确行数、manifest 文件一致性、二次生成逐字节一致、四源外键完整性、追踪链可走通、工单数量不变量、缺陷数与质检一致、主键非空唯一、非法 seed 拒绝。
+  - 工具：`.gitignore` 忽略 `demo-data/`；`make demo-data` 生成并清理旧输出。
+  - 限制：本任务只生成文件，不写入平台数据库；映射 YAML、一键导入、演示项目 seed 与 `make demo-seed` 属于 D3-T3。
 - **D2-T4 完成：CSV/文件连接器与剖析质量指标（空值率、基数、主键建议）**
   - 迁移 `0008_dataset_quality`：`dataset_columns` 增加 `null_count`、`distinct_count`。
   - 连接类型 `csv`：`basePath` 为必填目录；可选 `delimiter`、`encoding`（默认 `utf-8-sig`）、`testPath`。连接测试校验目录存在，测试文件存在时读取表头。
@@ -367,7 +376,7 @@ npm run build
 | D0 | 差距盘点、演示定义、路线图                    | 完成         |
 | D1 | 本体数据绑定：数据集、字段映射、同步骨架             | 完成并验收     |
 | D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 完成并验收（PostgreSQL/REST/CSV、调度/重试、质量指标、血缘） |
-| D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 待开始        |
+| D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 进行中（T1 本体包、T2 四源确定性数据完成） |
 | D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 待开始        |
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 待开始        |
 | D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 待开始        |
@@ -1169,6 +1178,21 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 测试：`tests/test_ontology_templates.py` 断言两个内置模板的元数据/规模、schema 与语义校验通过、制造业模板无角色/多目标告警；`tests/test_ontology_service_pg.py::test_install_and_publish_manufacturing_template` 在真实 PostgreSQL 上安装并发布成功。
 - 限制：本任务只交付模型；4 个模拟源、确定性数据生成器、映射 YAML、一键导入与 `make demo-seed` 属于 D3 后续任务。
 
+### 9.12 D3-T2 交付记录：确定性 ERP/MES/CRM/HRM 演示数据（2026-11-01）
+
+- 新增 `packages/db/odp_db/demo_manufacturing.py`，默认写入 `demo-data/manufacturing`；`make demo-data` 等价于 `uv run python -m odp_db.demo_manufacturing --clean`。
+- 固定参数：seed `20261101`、锚点 `2025-11-01T00:00:00Z`、365 天窗口；拒绝非固定 seed，避免演示对象 ID 漂移。
+- 输出 4 个源目录、32 张 CSV、约 21 万行：
+  - ERP 13 表：customer 300、supplier 40、material 300、product 50、bill_of_material 50、bom_component 218、warehouse 6、inventory_balance 1,800、purchase_order 800、purchase_order_line 1,650、sales_order 2,000、sales_order_line 3,983、production_order 5,000。
+  - MES 10 表：work_center 15、machine 50、work_order 20,000、operation 80,000、production_report 40,000、downtime_event 4,000、batch 20,000、quality_inspection 20,000、defect 5,983、maintenance_order 600。
+  - CRM 4 表：customer 300、opportunity 400、installed_asset 500、service_ticket 1,200。
+  - HRM 5 表：skill 20、employee 300、shift 9、employee_skill 900、certification 300。
+- 确定性：所有业务键、时间、金额、状态和人员分配来自 SHA-256 派生值；CSV 以固定列序、`\n` 换行、UTF-8 写出，manifest 使用稳定排序；二次生成逐字节一致。
+- `manifest.json`：记录 `apiVersion`/`kind`/`seed`/`anchor`/`windowEnd`、每源每表行数/主键/列，以及追踪链 `SO-00001 → PRO-00001 → WO-00001 → MCH-00001 → BAT-00001 → QI-00001 → DEF-00001 → EMP-00001 → ESK-00001 → CERT-00001`。
+- 数据质量：覆盖跨源外键；质检 `defect_count` 与实际缺陷行数一致；工单完成/报废数量不超过计划；每张表主键非空且唯一；跟踪链首单、首工单、首设备、首批次、首质检、首缺陷、首员工均显式对齐。
+- 测试：新增 `tests/test_demo_manufacturing.py` 12 项（计数、manifest、确定性、ERP/MES/CRM/HRM 外键、追踪链、工单不变量、缺陷一致、JSON 列、主键、非法 seed）；不需要 PostgreSQL。
+- 限制：仅生成数据文件，不导入平台；映射 YAML、一键导入、演示项目 seed 与 `make demo-seed` 属于 D3-T3。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1302,7 +1326,9 @@ npm run build
 - [x] D2-T2 数据血缘：connection → dataset → object type → action，Web 可查
 - [x] D2-T3 REST/JSON 连接器：连接测试、recordsPath 剖析、预览、全量/增量与 watermark 参数
 - [x] D2-T4 CSV/文件连接器、路径安全、剖析空值率/基数/主键建议（迁移 `0008_dataset_quality`）
-- [ ] D3 制造业 pack + 4 个模拟系统 + 演示数据
+- [x] D3-T1 制造业本体包（31 对象、48 关系、12 动作、4 查询、5 共享属性、4 接口）
+- [x] D3-T2 四源确定性演示数据（ERP/MES/CRM/HRM、manifest、追踪链、逐字节可复现）
+- [ ] D3-T3 映射 YAML、一键导入、演示项目 seed 与 `make demo-seed`
 - [ ] D4 写回与 outbox 投递、补偿
 - [ ] D5 运行时 v2：查询、对象集、派生、检索
 - [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测

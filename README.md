@@ -10,7 +10,7 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**E1–E3 complete and accepted; demo roadmap, D1, D2 integration center, and D3 manufacturing pack complete** —
+**E1–E3 complete and accepted; demo roadmap, D1, D2 integration center, D3 manufacturing pack and deterministic simulated sources complete** —
 repository, local runtime, migrations, health checks, and CI are in place. The
 ontology core includes validation, diff, versioned drafts, publish/rollback,
 template install, seed data, the REST API, Web pages for objects, links, actions,
@@ -92,7 +92,14 @@ defects, batches, maintenance), CRM (opportunities, service tickets, installed
 assets), and HRM (employees, shifts, skills, employee skills, certifications);
 48 link types, 12 governed actions, 4 query types, 5 shared property types, and
 4 interfaces. The pack validates semantically, installs as a built-in template,
-and publishes through the existing ontology service. Authentication, multi-tenancy,
+and publishes through the existing ontology service. D3-T2 adds a deterministic
+manufacturing source generator: `make demo-data` writes four CSV trees for ERP
+(13 tables), MES (10), CRM (4), and HRM (5), plus a `manifest.json` recording
+row counts, primary keys, and a walkable trace from `SO-00001` through
+production and work orders, machine, batch, inspection, defect, employee,
+employee skill, and certification. Output uses a fixed seed and anchor, is
+byte-for-byte reproducible, and is covered by count, determinism, foreign-key,
+and trace-chain tests. Authentication, multi-tenancy,
 members, groups, and onboarding are deferred to D9 after the demo is complete,
 but remain release gates.
 
@@ -107,6 +114,7 @@ Current implementation status and the next-session handoff are tracked in
 | Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, retail and discrete-manufacturing reference packs, ontology browser, visual ontology map, YAML draft editing loop, Web version rollback, full T9 form designer, instance-aware destructive publish guards |
 | Objects | Persisted object/link instances, manual create/update/archive, CSV preview/async import, insert/upsert, row-level error reports, cancellation, retention purge, foreign-key relationship materialization, field validation, title recomputation, soft archive, revisions, idempotency, audit, outbox; filters/sorts, object audit timeline, Web data browser and generated forms; archived instances still protect published schema; dataset-driven full/incremental sync with watermark, tombstone, idempotent upsert, and row-level errors |
 | Integration | PostgreSQL, REST/JSON, and CSV/file connections with redacted credentials and test endpoints, dataset profiling (REST recordsPath, inferred types/PK/samples, null counts, distinct/cardinality counts, CSV delimiter/encoding and base-path safety), object/property/link mapping validation and preview, full/incremental sync with watermark parameters, sync runs and row-level error queries, scheduled/retried sync on the job queue, and live lineage with unmapped-object detection |
+| Demo data | Deterministic ERP/MES/CRM/HRM CSV trees (32 tables) with fixed seed/anchor, exact counts (2,000 sales orders, 5,000 production orders, 20,000 work orders), manifest primary keys, byte-stable output, cross-source foreign-key checks, and a walkable sales-order-to-certification trace |
 | API | `/api/v1` ontology draft/version/template/index endpoints, object list/detail/create/update/archive/link/audit endpoints with filters and sorts, CSV preview/list/detail/cancel/error-download endpoints, action contract/test/execute endpoints, action execution log/detail and approval inbox/decision endpoints, connection/dataset/mapping/preview/sync/sync-run/lineage endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
 | Local stack | Docker Compose + `make dev` |
 | Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
@@ -176,6 +184,7 @@ make migrate-down     # roll back
 make migration-check  # fail on model/migration drift
 make revision m="add auth tables"
 make seed          # demo tenant/project + published ontology v1
+make demo-data     # deterministic ERP/MES/CRM/HRM demo CSV sources
 ```
 
 Web checks:
@@ -253,10 +262,11 @@ Deliberately not implemented yet:
 
 E1–E3 are complete and accepted; D1 is complete (backend plus the Web
 integration workbench) and D2 is complete with scheduled sync, retry, lineage,
-PostgreSQL/REST/CSV connectors, and dataset quality metrics. Next is D3: a
-manufacturing pack with simulated ERP/MES/CRM/HRM sources, followed by outbound
-writeback, query/object-set runtime, and the AI agent layer. The goal is a
-repeatable customer demo by D8; authentication and multi-tenancy move to D9.
+PostgreSQL/REST/CSV connectors, and dataset quality metrics. D3-T1 delivered the
+manufacturing pack and D3-T2 delivered its deterministic four-source data set;
+next is D3-T3: mapping YAML, one-click import, and `make demo-seed`, followed by
+outbound writeback, query/object-set runtime, and the AI agent layer. The goal
+is a repeatable customer demo by D8; authentication and multi-tenancy move to D9.
 
 The gap analysis, two build tracks (ontology configuration and business-system
 integration), manufacturing case, and 20-minute demo script are in
