@@ -29,6 +29,7 @@ _DURATION = re.compile(
     r"(?:(?P<minutes>\d+)M)?(?:(?P<seconds>\d+(?:\.\d+)?)S)?)?$"
 )
 _MAX_BACKOFF_SECONDS = 300.0
+_MIN_RETRY_DELAY_SECONDS = 0.001
 _MAX_RESPONSE_BYTES = 64 * 1024
 
 
@@ -433,16 +434,14 @@ class OutboxService:
         delivered = 0
         retried = 0
         dead = 0
-        seen: set[uuid.UUID] = set()
         while remaining > 0:
-            statement = select(OutboxEvent).where(
-                OutboxEvent.status == "pending",
-                OutboxEvent.available_at <= clock,
-            )
-            if seen:
-                statement = statement.where(OutboxEvent.id.not_in(seen))
             event = self.session.scalar(
-                statement.order_by(OutboxEvent.available_at.asc(), OutboxEvent.created_at.asc())
+                select(OutboxEvent)
+                .where(
+                    OutboxEvent.status == "pending",
+                    OutboxEvent.available_at <= clock,
+                )
+                .order_by(OutboxEvent.available_at.asc(), OutboxEvent.created_at.asc())
                 .with_for_update(skip_locked=True)
                 .limit(1)
             )
@@ -450,7 +449,6 @@ class OutboxService:
                 self.session.rollback()
                 break
             remaining -= 1
-            seen.add(event.id)
             event.attempts += 1
             try:
                 deliver_event(event)
@@ -462,7 +460,9 @@ class OutboxService:
                     dead += 1
                 else:
                     event.status = "pending"
-                    event.available_at = clock + timedelta(seconds=_backoff_seconds(event))
+                    event.available_at = clock + timedelta(
+                        seconds=max(_backoff_seconds(event), _MIN_RETRY_DELAY_SECONDS)
+                    )
                     retried += 1
                 self.session.commit()
                 continue
@@ -474,7 +474,9 @@ class OutboxService:
                     dead += 1
                 else:
                     event.status = "pending"
-                    event.available_at = clock + timedelta(seconds=_backoff_seconds(event))
+                    event.available_at = clock + timedelta(
+                        seconds=max(_backoff_seconds(event), _MIN_RETRY_DELAY_SECONDS)
+                    )
                     retried += 1
                 self.session.commit()
                 continue
