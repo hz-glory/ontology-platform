@@ -13,6 +13,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
+from typing import cast as type_cast
 from urllib import error as urlerror
 from urllib import parse as urlparse
 from urllib import request as urlrequest
@@ -113,6 +114,7 @@ _TRANSFORM_KINDS = frozenset(
 )
 _SUPPORTED_CONNECTION_TYPES = frozenset({"postgresql"})
 _DEFAULT_MAX_ROWS = 100_000
+_LINK_ID_BATCH = 5_000
 _REST_MAX_BYTES = 50 * 1024 * 1024
 _REST_DEFAULT_TIMEOUT = 10.0
 _SCHEDULES = frozenset({"manual", "hourly", "daily"})
@@ -688,6 +690,22 @@ class MappingPreviewView:
         return {
             "mappingId": str(self.mapping_id),
             "rows": [row.to_dict() for row in self.rows],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LinkMaterializationView:
+    project_id: uuid.UUID
+    mappings: int
+    created: int
+    deleted: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "projectId": str(self.project_id),
+            "mappings": self.mappings,
+            "created": self.created,
+            "deleted": self.deleted,
         }
 
 
@@ -1588,6 +1606,12 @@ def _apply_transform(
     if kind in {"date", "timestamp", "time"}:
         return _coerce_temporal(value, kind, path, issues)
     if kind == "json":
+        if isinstance(value, str):
+            try:
+                return _json_safe(json.loads(value))
+            except (TypeError, ValueError):
+                issues.append(_issuer(path, "INVALID_JSON", "expected a JSON value"))
+                return None
         return _json_safe(value)
     issues.append(
         _issuer(path, "UNKNOWN_TRANSFORM", f"unsupported transform kind: {kind}")
@@ -2448,6 +2472,53 @@ class IntegrationService:
                 failed.finished_at = datetime.now(UTC)
                 self.session.commit()
             raise SyncFailed(run_id, str(exc)) from exc
+
+    def rematerialize_links(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+    ) -> LinkMaterializationView:
+        """Reconcile links for every mapping after object types have synced.
+
+        Parent-to-child links are declared on the parent mapping, so they often
+        cannot materialize until the child object type has been synchronized.
+        The demo importer calls this once after all mappings finish.
+        """
+
+        require_role(principal, BUILDER_ROLES)
+        project = self._active_project(project_id, principal)
+        version = self._require_published(project.id)
+        mappings = list(
+            self.session.scalars(
+                select(ObjectMapping)
+                .where(ObjectMapping.project_id == project.id)
+                .order_by(ObjectMapping.object_type.asc())
+            )
+        )
+        created = 0
+        deleted = 0
+        touched = 0
+        for mapping in mappings:
+            links = self._link_rows(mapping.id)
+            if not links:
+                continue
+            touched += 1
+            mapping_created, mapping_deleted = self._materialize_links(
+                mapping,
+                project,
+                version,
+                links,
+                [],
+            )
+            created += mapping_created
+            deleted += mapping_deleted
+        self.session.commit()
+        return LinkMaterializationView(
+            project_id=project.id,
+            mappings=touched,
+            created=created,
+            deleted=deleted,
+        )
 
     def list_runs(
         self,
@@ -3371,6 +3442,23 @@ class IntegrationService:
                 )
             )
             source_ids = [source.id for source in sources]
+            target_value = (
+                ObjectRecord.primary_key
+                if target_pk == target_config.primary_key
+                else ObjectRecord.data[target_pk].astext
+            )
+            target_rows = self.session.execute(
+                select(ObjectRecord.id, target_value).where(
+                    ObjectRecord.project_id == project.id,
+                    ObjectRecord.object_type == link_index.to_type,
+                    ObjectRecord.deleted_at.is_(None),
+                )
+            ).all()
+            targets: dict[str, uuid.UUID] = {}
+            for target_id, key in target_rows:
+                if key in (None, ""):
+                    continue
+                targets.setdefault(str(key), type_cast(uuid.UUID, target_id))
             desired: dict[uuid.UUID, uuid.UUID] = {}
             for source in sources:
                 value = source.data.get(link.from_property)
@@ -3378,29 +3466,22 @@ class IntegrationService:
                     value = value.get("primaryKey")
                 if value in (None, ""):
                     continue
-                if target_pk == target_config.primary_key:
-                    target_filters = [ObjectRecord.primary_key == str(value)]
-                else:
-                    target_filters = [ObjectRecord.data[target_pk].astext == str(value)]
-                target = self.session.scalar(
-                    select(ObjectRecord).where(
-                        ObjectRecord.project_id == project.id,
-                        ObjectRecord.object_type == link_index.to_type,
-                        ObjectRecord.deleted_at.is_(None),
-                        *target_filters,
+                target_id = targets.get(str(value))
+                if target_id is not None and target_id != source.id:
+                    desired[source.id] = target_id
+            existing: list[ObjectLink] = []
+            for offset in range(0, len(source_ids), _LINK_ID_BATCH):
+                existing.extend(
+                    self.session.scalars(
+                        select(ObjectLink).where(
+                            ObjectLink.project_id == project.id,
+                            ObjectLink.link_type == link.link_type,
+                            ObjectLink.from_object_id.in_(
+                                source_ids[offset : offset + _LINK_ID_BATCH]
+                            ),
+                        )
                     )
                 )
-                if target is not None and target.id != source.id:
-                    desired[source.id] = target.id
-            existing = list(
-                self.session.scalars(
-                    select(ObjectLink).where(
-                        ObjectLink.project_id == project.id,
-                        ObjectLink.link_type == link.link_type,
-                        ObjectLink.from_object_id.in_(source_ids or [uuid.UUID(int=0)]),
-                    )
-                )
-            )
             by_source: dict[uuid.UUID, list[ObjectLink]] = {}
             for edge in existing:
                 by_source.setdefault(edge.from_object_id, []).append(edge)

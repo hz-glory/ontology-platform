@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 PYTHON_SOURCES := packages apps/api apps/worker apps/mcp tests scripts
 
-.PHONY: help install web-install web-check infra dev api worker mcp web migrate migrate-down migration-check revision seed demo-data test lint fmt check schema smoke docker-up docker-down clean
+.PHONY: help install web-install web-check infra dev api worker mcp web migrate migrate-down migration-check revision seed demo-data demo-seed test lint fmt check schema smoke docker-up docker-down clean
 
 help:
 	@awk 'BEGIN {FS = ":.*##"; printf "ODP Core\n\n"} /^[a-zA-Z_-]+:.*?##/ {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -56,6 +56,9 @@ seed: ## Seed demo tenant/project and publish ontology v1
 
 demo-data: ## Generate deterministic ERP/MES/CRM/HRM demo CSV sources
 	uv run python -m odp_db.demo_manufacturing --clean
+
+demo-seed: demo-data ## Generate sources and import the manufacturing demo project
+	uv run python scripts/demo_seed.py
 
 test: ## Run Python tests
 	uv run pytest

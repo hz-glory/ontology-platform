@@ -1,0 +1,996 @@
+# Demo mapping for the deterministic manufacturing sources.
+# Generated from discrete-manufacturing.pack.yaml and the CSV headers.
+# Run `make demo-seed` to create connections, datasets, mappings, and objects.
+
+apiVersion: odp.demo/v1alpha1
+kind: DemoMapping
+metadata:
+  name: discrete-manufacturing-demo
+  description: CSV mappings for the deterministic ERP/MES/CRM/HRM manufacturing demo.
+  template: discrete-manufacturing
+syncOrder:
+- Skill
+- Shift
+- Employee
+- EmployeeSkill
+- Certification
+- Customer
+- Supplier
+- Material
+- Product
+- Warehouse
+- WorkCenter
+- BillOfMaterial
+- BomComponent
+- InventoryBalance
+- PurchaseOrder
+- PurchaseOrderLine
+- SalesOrder
+- SalesOrderLine
+- ProductionOrder
+- Machine
+- WorkOrder
+- Operation
+- ProductionReport
+- DowntimeEvent
+- Batch
+- QualityInspection
+- Defect
+- MaintenanceOrder
+- Opportunity
+- InstalledAsset
+- ServiceTicket
+sources:
+- key: erp
+  name: ERP
+  connectionName: ERP demo source
+  basePath: erp
+  tables:
+  - table: customer
+    file: customer.csv
+    datasetName: ERP customer
+    objectType: Customer
+    keyColumn: customer_id
+    properties:
+    - propertyName: customerId
+      columnName: customer_id
+    - propertyName: customerNumber
+      columnName: customer_number
+    - propertyName: name
+      columnName: name
+    - propertyName: segment
+      columnName: segment
+    - propertyName: country
+      columnName: country
+    - propertyName: status
+      columnName: status
+    - propertyName: creditLimit
+      columnName: credit_limit
+      transform:
+        kind: json
+    - propertyName: billingAddress
+      columnName: billing_address
+      transform:
+        kind: json
+    - propertyName: primaryContact
+      columnName: primary_contact
+      transform:
+        kind: json
+    - propertyName: createdAt
+      columnName: created_at
+    - propertyName: updatedAt
+      columnName: updated_at
+    links:
+    - linkType: CustomerSalesOrders
+      fromProperty: customerId
+      toProperty: customerId
+    - linkType: CustomerOpportunities
+      fromProperty: customerId
+      toProperty: customerId
+    - linkType: CustomerServiceTickets
+      fromProperty: customerId
+      toProperty: customerId
+    - linkType: CustomerInstalledAssets
+      fromProperty: customerId
+      toProperty: customerId
+  - table: supplier
+    file: supplier.csv
+    datasetName: ERP supplier
+    objectType: Supplier
+    keyColumn: supplier_id
+    properties:
+    - propertyName: supplierId
+      columnName: supplier_id
+    - propertyName: supplierCode
+      columnName: supplier_code
+    - propertyName: name
+      columnName: name
+    - propertyName: status
+      columnName: status
+    - propertyName: riskTier
+      columnName: risk_tier
+    - propertyName: leadTimeDays
+      columnName: lead_time_days
+    - propertyName: address
+      columnName: address
+      transform:
+        kind: json
+    - propertyName: primaryContact
+      columnName: primary_contact
+      transform:
+        kind: json
+    links:
+    - linkType: SupplierPurchaseOrders
+      fromProperty: supplierId
+      toProperty: supplierId
+  - table: material
+    file: material.csv
+    datasetName: ERP material
+    objectType: Material
+    keyColumn: material_id
+    properties:
+    - propertyName: materialId
+      columnName: material_id
+    - propertyName: materialCode
+      columnName: material_code
+    - propertyName: name
+      columnName: name
+    - propertyName: materialType
+      columnName: material_type
+    - propertyName: uom
+      columnName: uom
+    - propertyName: standardCost
+      columnName: standard_cost
+      transform:
+        kind: json
+    - propertyName: safetyStock
+      columnName: safety_stock
+    - propertyName: status
+      columnName: status
+    links:
+    - linkType: MaterialInventoryBalances
+      fromProperty: materialId
+      toProperty: materialId
+  - table: product
+    file: product.csv
+    datasetName: ERP product
+    objectType: Product
+    keyColumn: product_id
+    properties:
+    - propertyName: productId
+      columnName: product_id
+    - propertyName: sku
+      columnName: sku
+    - propertyName: name
+      columnName: name
+    - propertyName: category
+      columnName: category
+    - propertyName: status
+      columnName: status
+    - propertyName: listPrice
+      columnName: list_price
+      transform:
+        kind: json
+    - propertyName: uom
+      columnName: uom
+    - propertyName: materialId
+      columnName: material_id
+    links:
+    - linkType: ProductMaterial
+      fromProperty: materialId
+      toProperty: materialId
+    - linkType: ProductBillOfMaterials
+      fromProperty: productId
+      toProperty: productId
+  - table: warehouse
+    file: warehouse.csv
+    datasetName: ERP warehouse
+    objectType: Warehouse
+    keyColumn: warehouse_id
+    properties:
+    - propertyName: warehouseId
+      columnName: warehouse_id
+    - propertyName: code
+      columnName: code
+    - propertyName: name
+      columnName: name
+    - propertyName: siteCode
+      columnName: site_code
+    - propertyName: region
+      columnName: region
+    - propertyName: address
+      columnName: address
+      transform:
+        kind: json
+    links:
+    - linkType: WarehouseInventoryBalances
+      fromProperty: warehouseId
+      toProperty: warehouseId
+  - table: bill_of_material
+    file: bill_of_material.csv
+    datasetName: ERP bill_of_material
+    objectType: BillOfMaterial
+    keyColumn: bom_id
+    properties:
+    - propertyName: bomId
+      columnName: bom_id
+    - propertyName: bomCode
+      columnName: bom_code
+    - propertyName: version
+      columnName: version
+    - propertyName: status
+      columnName: status
+    - propertyName: productId
+      columnName: product_id
+    - propertyName: effectiveFrom
+      columnName: effective_from
+    links:
+    - linkType: BomComponents
+      fromProperty: bomId
+      toProperty: bomId
+  - table: bom_component
+    file: bom_component.csv
+    datasetName: ERP bom_component
+    objectType: BomComponent
+    keyColumn: bom_component_id
+    properties:
+    - propertyName: bomComponentId
+      columnName: bom_component_id
+    - propertyName: componentNumber
+      columnName: component_number
+    - propertyName: quantity
+      columnName: quantity
+      transform:
+        kind: json
+    - propertyName: scrapRate
+      columnName: scrap_rate
+    - propertyName: bomId
+      columnName: bom_id
+    - propertyName: materialId
+      columnName: material_id
+    links:
+    - linkType: BomComponentMaterial
+      fromProperty: materialId
+      toProperty: materialId
+  - table: inventory_balance
+    file: inventory_balance.csv
+    datasetName: ERP inventory_balance
+    objectType: InventoryBalance
+    keyColumn: inventory_balance_id
+    properties:
+    - propertyName: inventoryBalanceId
+      columnName: inventory_balance_id
+    - propertyName: balanceCode
+      columnName: balance_code
+    - propertyName: onHandQuantity
+      columnName: on_hand_quantity
+    - propertyName: reservedQuantity
+      columnName: reserved_quantity
+    - propertyName: availableQuantity
+      columnName: available_quantity
+    - propertyName: asOf
+      columnName: as_of
+    - propertyName: materialId
+      columnName: material_id
+    - propertyName: warehouseId
+      columnName: warehouse_id
+    links: []
+  - table: purchase_order
+    file: purchase_order.csv
+    datasetName: ERP purchase_order
+    objectType: PurchaseOrder
+    keyColumn: purchase_order_id
+    properties:
+    - propertyName: purchaseOrderId
+      columnName: purchase_order_id
+    - propertyName: poNumber
+      columnName: po_number
+    - propertyName: status
+      columnName: status
+    - propertyName: orderDate
+      columnName: order_date
+    - propertyName: expectedDate
+      columnName: expected_date
+    - propertyName: totalAmount
+      columnName: total_amount
+      transform:
+        kind: json
+    - propertyName: supplierId
+      columnName: supplier_id
+    - propertyName: buyerId
+      columnName: buyer_id
+    - propertyName: approvedAt
+      columnName: approved_at
+    links:
+    - linkType: PurchaseOrderLines
+      fromProperty: purchaseOrderId
+      toProperty: purchaseOrderId
+  - table: purchase_order_line
+    file: purchase_order_line.csv
+    datasetName: ERP purchase_order_line
+    objectType: PurchaseOrderLine
+    keyColumn: purchase_order_line_id
+    properties:
+    - propertyName: purchaseOrderLineId
+      columnName: purchase_order_line_id
+    - propertyName: lineNumber
+      columnName: line_number
+    - propertyName: quantity
+      columnName: quantity
+    - propertyName: receivedQuantity
+      columnName: received_quantity
+    - propertyName: unitPrice
+      columnName: unit_price
+      transform:
+        kind: json
+    - propertyName: purchaseOrderId
+      columnName: purchase_order_id
+    - propertyName: materialId
+      columnName: material_id
+    links:
+    - linkType: PurchaseOrderLineMaterial
+      fromProperty: materialId
+      toProperty: materialId
+  - table: sales_order
+    file: sales_order.csv
+    datasetName: ERP sales_order
+    objectType: SalesOrder
+    keyColumn: sales_order_id
+    properties:
+    - propertyName: salesOrderId
+      columnName: sales_order_id
+    - propertyName: orderNumber
+      columnName: order_number
+    - propertyName: status
+      columnName: status
+    - propertyName: orderDate
+      columnName: order_date
+    - propertyName: requestedDate
+      columnName: requested_date
+    - propertyName: totalAmount
+      columnName: total_amount
+      transform:
+        kind: json
+    - propertyName: customerId
+      columnName: customer_id
+    - propertyName: salesRepId
+      columnName: sales_rep_id
+    - propertyName: confirmedAt
+      columnName: confirmed_at
+    - propertyName: releasedAt
+      columnName: released_at
+    - propertyName: createdAt
+      columnName: created_at
+    - propertyName: updatedAt
+      columnName: updated_at
+    links:
+    - linkType: SalesOrderCustomer
+      fromProperty: customerId
+      toProperty: customerId
+    - linkType: SalesOrderLines
+      fromProperty: salesOrderId
+      toProperty: salesOrderId
+    - linkType: SalesOrderProductionOrders
+      fromProperty: salesOrderId
+      toProperty: salesOrderId
+  - table: sales_order_line
+    file: sales_order_line.csv
+    datasetName: ERP sales_order_line
+    objectType: SalesOrderLine
+    keyColumn: sales_order_line_id
+    properties:
+    - propertyName: salesOrderLineId
+      columnName: sales_order_line_id
+    - propertyName: lineNumber
+      columnName: line_number
+    - propertyName: quantity
+      columnName: quantity
+    - propertyName: unitPrice
+      columnName: unit_price
+      transform:
+        kind: json
+    - propertyName: lineAmount
+      columnName: line_amount
+      transform:
+        kind: json
+    - propertyName: status
+      columnName: status
+    - propertyName: salesOrderId
+      columnName: sales_order_id
+    - propertyName: productId
+      columnName: product_id
+    links:
+    - linkType: SalesOrderLineProduct
+      fromProperty: productId
+      toProperty: productId
+  - table: production_order
+    file: production_order.csv
+    datasetName: ERP production_order
+    objectType: ProductionOrder
+    keyColumn: production_order_id
+    properties:
+    - propertyName: productionOrderId
+      columnName: production_order_id
+    - propertyName: orderNumber
+      columnName: order_number
+    - propertyName: status
+      columnName: status
+    - propertyName: plannedStart
+      columnName: planned_start
+    - propertyName: plannedEnd
+      columnName: planned_end
+    - propertyName: plannedQuantity
+      columnName: planned_quantity
+    - propertyName: completedQuantity
+      columnName: completed_quantity
+    - propertyName: productId
+      columnName: product_id
+    - propertyName: salesOrderId
+      columnName: sales_order_id
+    - propertyName: releasedAt
+      columnName: released_at
+    - propertyName: createdAt
+      columnName: created_at
+    - propertyName: updatedAt
+      columnName: updated_at
+    links:
+    - linkType: ProductionOrderProduct
+      fromProperty: productId
+      toProperty: productId
+    - linkType: ProductionOrderWorkOrders
+      fromProperty: productionOrderId
+      toProperty: productionOrderId
+- key: mes
+  name: MES
+  connectionName: MES demo source
+  basePath: mes
+  tables:
+  - table: work_center
+    file: work_center.csv
+    datasetName: MES work_center
+    objectType: WorkCenter
+    keyColumn: work_center_id
+    properties:
+    - propertyName: workCenterId
+      columnName: work_center_id
+    - propertyName: code
+      columnName: code
+    - propertyName: name
+      columnName: name
+    - propertyName: siteCode
+      columnName: site_code
+    - propertyName: capacityPerHour
+      columnName: capacity_per_hour
+    - propertyName: status
+      columnName: status
+    - propertyName: supervisorId
+      columnName: supervisor_id
+    links:
+    - linkType: WorkCenterMachines
+      fromProperty: workCenterId
+      toProperty: workCenterId
+    - linkType: WorkCenterSupervisor
+      fromProperty: supervisorId
+      toProperty: employeeId
+  - table: machine
+    file: machine.csv
+    datasetName: MES machine
+    objectType: Machine
+    keyColumn: machine_id
+    properties:
+    - propertyName: machineId
+      columnName: machine_id
+    - propertyName: assetTag
+      columnName: asset_tag
+    - propertyName: name
+      columnName: name
+    - propertyName: model
+      columnName: model
+    - propertyName: manufacturer
+      columnName: manufacturer
+    - propertyName: status
+      columnName: status
+    - propertyName: installedAt
+      columnName: installed_at
+    - propertyName: workCenterId
+      columnName: work_center_id
+    links:
+    - linkType: MachineDowntimeEvents
+      fromProperty: machineId
+      toProperty: machineId
+    - linkType: MachineMaintenanceOrders
+      fromProperty: machineId
+      toProperty: machineId
+  - table: work_order
+    file: work_order.csv
+    datasetName: MES work_order
+    objectType: WorkOrder
+    keyColumn: work_order_id
+    properties:
+    - propertyName: workOrderId
+      columnName: work_order_id
+    - propertyName: workOrderNumber
+      columnName: work_order_number
+    - propertyName: status
+      columnName: status
+    - propertyName: plannedQuantity
+      columnName: planned_quantity
+    - propertyName: completedQuantity
+      columnName: completed_quantity
+    - propertyName: scrapQuantity
+      columnName: scrap_quantity
+    - propertyName: plannedStart
+      columnName: planned_start
+    - propertyName: plannedEnd
+      columnName: planned_end
+    - propertyName: actualStart
+      columnName: actual_start
+    - propertyName: actualEnd
+      columnName: actual_end
+    - propertyName: productionOrderId
+      columnName: production_order_id
+    - propertyName: workCenterId
+      columnName: work_center_id
+    - propertyName: createdAt
+      columnName: created_at
+    - propertyName: updatedAt
+      columnName: updated_at
+    links:
+    - linkType: WorkOrderProductionOrder
+      fromProperty: productionOrderId
+      toProperty: productionOrderId
+    - linkType: WorkOrderOperations
+      fromProperty: workOrderId
+      toProperty: workOrderId
+    - linkType: WorkOrderWorkCenter
+      fromProperty: workCenterId
+      toProperty: workCenterId
+    - linkType: WorkOrderProductionReports
+      fromProperty: workOrderId
+      toProperty: workOrderId
+    - linkType: WorkOrderDowntimeEvents
+      fromProperty: workOrderId
+      toProperty: workOrderId
+    - linkType: WorkOrderQualityInspections
+      fromProperty: workOrderId
+      toProperty: workOrderId
+    - linkType: WorkOrderBatches
+      fromProperty: workOrderId
+      toProperty: workOrderId
+  - table: operation
+    file: operation.csv
+    datasetName: MES operation
+    objectType: Operation
+    keyColumn: operation_id
+    properties:
+    - propertyName: operationId
+      columnName: operation_id
+    - propertyName: sequenceNumber
+      columnName: sequence_number
+    - propertyName: name
+      columnName: name
+    - propertyName: status
+      columnName: status
+    - propertyName: plannedMinutes
+      columnName: planned_minutes
+    - propertyName: actualMinutes
+      columnName: actual_minutes
+    - propertyName: workOrderId
+      columnName: work_order_id
+    - propertyName: workCenterId
+      columnName: work_center_id
+    links:
+    - linkType: OperationWorkCenter
+      fromProperty: workCenterId
+      toProperty: workCenterId
+  - table: production_report
+    file: production_report.csv
+    datasetName: MES production_report
+    objectType: ProductionReport
+    keyColumn: production_report_id
+    properties:
+    - propertyName: productionReportId
+      columnName: production_report_id
+    - propertyName: reportNumber
+      columnName: report_number
+    - propertyName: reportedAt
+      columnName: reported_at
+    - propertyName: goodQuantity
+      columnName: good_quantity
+    - propertyName: scrapQuantity
+      columnName: scrap_quantity
+    - propertyName: operatorId
+      columnName: operator_id
+    - propertyName: workOrderId
+      columnName: work_order_id
+    - propertyName: machineId
+      columnName: machine_id
+    links:
+    - linkType: ProductionReportMachine
+      fromProperty: machineId
+      toProperty: machineId
+    - linkType: ProductionReportOperator
+      fromProperty: operatorId
+      toProperty: employeeId
+  - table: downtime_event
+    file: downtime_event.csv
+    datasetName: MES downtime_event
+    objectType: DowntimeEvent
+    keyColumn: downtime_event_id
+    properties:
+    - propertyName: downtimeEventId
+      columnName: downtime_event_id
+    - propertyName: eventNumber
+      columnName: event_number
+    - propertyName: reasonCode
+      columnName: reason_code
+    - propertyName: category
+      columnName: category
+    - propertyName: startedAt
+      columnName: started_at
+    - propertyName: endedAt
+      columnName: ended_at
+    - propertyName: durationMinutes
+      columnName: duration_minutes
+    - propertyName: machineId
+      columnName: machine_id
+    - propertyName: workOrderId
+      columnName: work_order_id
+    links: []
+  - table: batch
+    file: batch.csv
+    datasetName: MES batch
+    objectType: Batch
+    keyColumn: batch_id
+    properties:
+    - propertyName: batchId
+      columnName: batch_id
+    - propertyName: batchNumber
+      columnName: batch_number
+    - propertyName: status
+      columnName: status
+    - propertyName: producedAt
+      columnName: produced_at
+    - propertyName: expiryDate
+      columnName: expiry_date
+    - propertyName: quantity
+      columnName: quantity
+      transform:
+        kind: json
+    - propertyName: quarantineReason
+      columnName: quarantine_reason
+    - propertyName: quarantinedAt
+      columnName: quarantined_at
+    - propertyName: workOrderId
+      columnName: work_order_id
+    - propertyName: materialId
+      columnName: material_id
+    links:
+    - linkType: BatchQualityInspections
+      fromProperty: batchId
+      toProperty: batchId
+    - linkType: BatchMaterial
+      fromProperty: materialId
+      toProperty: materialId
+  - table: quality_inspection
+    file: quality_inspection.csv
+    datasetName: MES quality_inspection
+    objectType: QualityInspection
+    keyColumn: quality_inspection_id
+    properties:
+    - propertyName: qualityInspectionId
+      columnName: quality_inspection_id
+    - propertyName: inspectionNumber
+      columnName: inspection_number
+    - propertyName: inspectedAt
+      columnName: inspected_at
+    - propertyName: result
+      columnName: result
+    - propertyName: sampleSize
+      columnName: sample_size
+    - propertyName: defectCount
+      columnName: defect_count
+    - propertyName: workOrderId
+      columnName: work_order_id
+    - propertyName: batchId
+      columnName: batch_id
+    - propertyName: inspectorId
+      columnName: inspector_id
+    links:
+    - linkType: QualityInspectionDefects
+      fromProperty: qualityInspectionId
+      toProperty: qualityInspectionId
+  - table: defect
+    file: defect.csv
+    datasetName: MES defect
+    objectType: Defect
+    keyColumn: defect_id
+    properties:
+    - propertyName: defectId
+      columnName: defect_id
+    - propertyName: defectNumber
+      columnName: defect_number
+    - propertyName: defectCode
+      columnName: defect_code
+    - propertyName: description
+      columnName: description
+    - propertyName: severity
+      columnName: severity
+    - propertyName: detectedAt
+      columnName: detected_at
+    - propertyName: quantity
+      columnName: quantity
+    - propertyName: qualityInspectionId
+      columnName: quality_inspection_id
+    - propertyName: ownerId
+      columnName: owner_id
+    links:
+    - linkType: DefectOwner
+      fromProperty: ownerId
+      toProperty: employeeId
+  - table: maintenance_order
+    file: maintenance_order.csv
+    datasetName: MES maintenance_order
+    objectType: MaintenanceOrder
+    keyColumn: maintenance_order_id
+    properties:
+    - propertyName: maintenanceOrderId
+      columnName: maintenance_order_id
+    - propertyName: orderNumber
+      columnName: order_number
+    - propertyName: maintenanceType
+      columnName: maintenance_type
+    - propertyName: status
+      columnName: status
+    - propertyName: scheduledStart
+      columnName: scheduled_start
+    - propertyName: completedAt
+      columnName: completed_at
+    - propertyName: maintenanceWindow
+      columnName: maintenance_window
+      transform:
+        kind: json
+    - propertyName: notes
+      columnName: notes
+    - propertyName: machineId
+      columnName: machine_id
+    - propertyName: technicianId
+      columnName: technician_id
+    links:
+    - linkType: MaintenanceOrderTechnician
+      fromProperty: technicianId
+      toProperty: employeeId
+- key: crm
+  name: CRM
+  connectionName: CRM demo source
+  basePath: crm
+  tables:
+  - table: opportunity
+    file: opportunity.csv
+    datasetName: CRM opportunity
+    objectType: Opportunity
+    keyColumn: opportunity_id
+    properties:
+    - propertyName: opportunityId
+      columnName: opportunity_id
+    - propertyName: opportunityNumber
+      columnName: opportunity_number
+    - propertyName: name
+      columnName: name
+    - propertyName: stage
+      columnName: stage
+    - propertyName: amount
+      columnName: amount
+      transform:
+        kind: json
+    - propertyName: probability
+      columnName: probability
+    - propertyName: expectedCloseDate
+      columnName: expected_close_date
+    - propertyName: customerId
+      columnName: customer_id
+    links: []
+  - table: installed_asset
+    file: installed_asset.csv
+    datasetName: CRM installed_asset
+    objectType: InstalledAsset
+    keyColumn: installed_asset_id
+    properties:
+    - propertyName: installedAssetId
+      columnName: installed_asset_id
+    - propertyName: assetTag
+      columnName: asset_tag
+    - propertyName: serialNumber
+      columnName: serial_number
+    - propertyName: name
+      columnName: name
+    - propertyName: status
+      columnName: status
+    - propertyName: installedAt
+      columnName: installed_at
+    - propertyName: warrantyEndDate
+      columnName: warranty_end_date
+    - propertyName: customerId
+      columnName: customer_id
+    - propertyName: productId
+      columnName: product_id
+    links:
+    - linkType: InstalledAssetProduct
+      fromProperty: productId
+      toProperty: productId
+  - table: service_ticket
+    file: service_ticket.csv
+    datasetName: CRM service_ticket
+    objectType: ServiceTicket
+    keyColumn: service_ticket_id
+    properties:
+    - propertyName: serviceTicketId
+      columnName: service_ticket_id
+    - propertyName: ticketNumber
+      columnName: ticket_number
+    - propertyName: subject
+      columnName: subject
+    - propertyName: priority
+      columnName: priority
+    - propertyName: status
+      columnName: status
+    - propertyName: openedAt
+      columnName: opened_at
+    - propertyName: resolvedAt
+      columnName: resolved_at
+    - propertyName: resolutionNotes
+      columnName: resolution_notes
+    - propertyName: customerId
+      columnName: customer_id
+    - propertyName: installedAssetId
+      columnName: installed_asset_id
+    - propertyName: assigneeId
+      columnName: assignee_id
+    - propertyName: createdAt
+      columnName: created_at
+    - propertyName: updatedAt
+      columnName: updated_at
+    links:
+    - linkType: ServiceTicketCustomer
+      fromProperty: customerId
+      toProperty: customerId
+    - linkType: ServiceTicketInstalledAsset
+      fromProperty: installedAssetId
+      toProperty: installedAssetId
+    - linkType: ServiceTicketAssignee
+      fromProperty: assigneeId
+      toProperty: employeeId
+- key: hrm
+  name: HRM
+  connectionName: HRM demo source
+  basePath: hrm
+  tables:
+  - table: skill
+    file: skill.csv
+    datasetName: HRM skill
+    objectType: Skill
+    keyColumn: skill_id
+    properties:
+    - propertyName: skillId
+      columnName: skill_id
+    - propertyName: skillCode
+      columnName: skill_code
+    - propertyName: name
+      columnName: name
+    - propertyName: category
+      columnName: category
+    - propertyName: status
+      columnName: status
+    links: []
+  - table: shift
+    file: shift.csv
+    datasetName: HRM shift
+    objectType: Shift
+    keyColumn: shift_id
+    properties:
+    - propertyName: shiftId
+      columnName: shift_id
+    - propertyName: shiftCode
+      columnName: shift_code
+    - propertyName: name
+      columnName: name
+    - propertyName: startTime
+      columnName: start_time
+    - propertyName: endTime
+      columnName: end_time
+    - propertyName: siteCode
+      columnName: site_code
+    - propertyName: supervisorId
+      columnName: supervisor_id
+    links:
+    - linkType: ShiftSupervisor
+      fromProperty: supervisorId
+      toProperty: employeeId
+  - table: employee
+    file: employee.csv
+    datasetName: HRM employee
+    objectType: Employee
+    keyColumn: employee_id
+    properties:
+    - propertyName: employeeId
+      columnName: employee_id
+    - propertyName: employeeNumber
+      columnName: employee_number
+    - propertyName: name
+      columnName: name
+    - propertyName: department
+      columnName: department
+    - propertyName: jobTitle
+      columnName: job_title
+    - propertyName: status
+      columnName: status
+    - propertyName: siteCode
+      columnName: site_code
+    - propertyName: hireDate
+      columnName: hire_date
+    - propertyName: shiftId
+      columnName: shift_id
+    - propertyName: createdAt
+      columnName: created_at
+    - propertyName: updatedAt
+      columnName: updated_at
+    links:
+    - linkType: EmployeeSkills
+      fromProperty: employeeId
+      toProperty: employeeId
+    - linkType: EmployeeCertifications
+      fromProperty: employeeId
+      toProperty: employeeId
+    - linkType: EmployeeShift
+      fromProperty: shiftId
+      toProperty: shiftId
+  - table: employee_skill
+    file: employee_skill.csv
+    datasetName: HRM employee_skill
+    objectType: EmployeeSkill
+    keyColumn: employee_skill_id
+    properties:
+    - propertyName: employeeSkillId
+      columnName: employee_skill_id
+    - propertyName: recordNumber
+      columnName: record_number
+    - propertyName: proficiency
+      columnName: proficiency
+    - propertyName: certifiedAt
+      columnName: certified_at
+    - propertyName: expiresAt
+      columnName: expires_at
+    - propertyName: employeeId
+      columnName: employee_id
+    - propertyName: skillId
+      columnName: skill_id
+    links:
+    - linkType: EmployeeSkillSkill
+      fromProperty: skillId
+      toProperty: skillId
+  - table: certification
+    file: certification.csv
+    datasetName: HRM certification
+    objectType: Certification
+    keyColumn: certification_id
+    properties:
+    - propertyName: certificationId
+      columnName: certification_id
+    - propertyName: certificationCode
+      columnName: certification_code
+    - propertyName: name
+      columnName: name
+    - propertyName: issuer
+      columnName: issuer
+    - propertyName: issuedAt
+      columnName: issued_at
+    - propertyName: expiresAt
+      columnName: expires_at
+    - propertyName: employeeId
+      columnName: employee_id
+    - propertyName: skillId
+      columnName: skill_id
+    links:
+    - linkType: CertificationSkill
+      fromProperty: skillId
+      toProperty: skillId

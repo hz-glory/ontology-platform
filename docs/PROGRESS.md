@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-01
+> 最后更新：2026-11-02
 
 ## 1. 当前状态
 
@@ -10,17 +10,27 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | D3 制造业演示数据：制造业本体包 + 四源确定性数据已完成；认证延后 D9 |
+| 当前里程碑   | D3 制造业演示：制造业本体包、四源确定性数据、映射与一键导入已完成；认证延后 D9 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
-| Demo 路线 | D0 完成；D1 完成；D2 完成；D3 进行中（T1 本体包、T2 确定性四源数据完成；映射/导入/`make demo-seed` 待做）；D4–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
+| Demo 路线 | D0 完成；D1 完成；D2 完成；D3 完成（T1 本体包、T2 确定性四源数据、T3 映射/一键导入/`make demo-seed`）；D4–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
 | 产品化    | 原 E4（认证/多租户/成员/组/Onboarding）延后到 D9               |
 | 工作区     | 本文件提交后应保持 clean                                |
 
 
 ### 本轮已完成
 
+- **D3-T3 完成：映射 YAML、一键导入、演示项目 seed 与 `make demo-seed`**
+  - 新增 `schema/examples/discrete-manufacturing.demo-mapping.yaml`：31 张源表、269 个属性映射、48 条关系；按 `syncOrder` 先同步被引用对象（技能、班次、员工、客户、供应商、物料、产品、工作中心等），再同步订单、工单、批次、质检与缺陷。
+  - 共享结构属性（Money/Address/Quantity/ContactInfo/DateRange）共 17 个映射使用 `transform: {kind: json}`；集成服务现在会解析 CSV 中的 JSON 字符串，而不是把字符串直接写入结构字段。
+  - 新增 `packages/db/odp_db/demo_mapping.py`：加载并校验映射 YAML（来源/表唯一性、对象唯一、`syncOrder` 全覆盖、相对路径、主键列必须在映射属性中、关系不得重复）。
+  - 新增 `packages/db/odp_db/demo_seed.py`：确保租户/项目存在并安装发布 `discrete-manufacturing` 模板；创建 4 个 CSV 连接、31 个文件数据集（含剖析）、31 个对象映射；按顺序同步并最后统一物化父→子关系；验证销售订单到员工资质的完整追踪链。
+  - 幂等：连接/数据集/映射按名称或对象类型复用；默认跳过上次成功同步的映射，`--refresh` 才重新剖析并同步。第二次全量导入输出 `synced=0 skipped=31`。
+  - 集成服务增强：`json` 转换解析 JSON 字符串；新增 `IntegrationService.rematerialize_links` 在全部对象类型同步后补齐因目标尚未存在而缺失的关系；链接物化改为批量键值查找，避免大对象集触发 PostgreSQL 参数上限。
+  - 工具：新增 `scripts/demo_seed.py`（支持 `--data-dir`、`--mapping`、`--tenant`、`--project`、`--max-rows`、`--refresh`、`--json`）；`make demo-seed` 依赖 `make demo-data`，先确定性生成四源 CSV，再一键导入。
+  - 测试：新增 `tests/test_demo_mapping.py` 2 项（映射规模、包内对象/属性/关系一致性、CSV 表头、必填/标题属性、JSON 转换覆盖）；新增 `tests/test_demo_seed_pg.py` 2 项（首次导入 4 连接/31 数据集/31 映射/155 对象与完整追踪链、同步全部成功；二次导入 31 个映射全部跳过且对象/关系/追踪链不变）。
+  - 验收：演示库执行 `make demo-seed` 成功，导入 **210,474 个对象、364,187 条关系**；追踪链为 `CUS-00001 → SO-00001 → SOL-00001 → PRO-00001 → WO-00001 → WC-00001 → MCH-00001 → RPT-000001 → BAT-00001 → QI-00001 → DEF-00001 → EMP-00001 → ESK-00001 → SKL-01 → CERT-00001 → SHF-SH-A`；再次执行 `synced=0 skipped=31`，对象与关系数量不变。全量 `make check` **216 passed**，schema 校验通过。
 - **D3-T2 完成：ERP/MES/CRM/HRM 确定性演示数据生成器**
   - 新增 `packages/db/odp_db/demo_manufacturing.py`，可用 `python -m odp_db.demo_manufacturing` 或 `make demo-data` 生成 `demo-data/manufacturing/{erp,mes,crm,hrm}`。
   - 固定 seed `20261101`、锚点 `2025-11-01T00:00:00Z`、365 天窗口；所有 ID、时间、金额、状态、人员分配均由 SHA-256 哈希推导，不含运行时时间戳，输出逐字节可复现。
@@ -1193,6 +1203,17 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 测试：新增 `tests/test_demo_manufacturing.py` 12 项（计数、manifest、确定性、ERP/MES/CRM/HRM 外键、追踪链、工单不变量、缺陷一致、JSON 列、主键、非法 seed）；不需要 PostgreSQL。
 - 限制：仅生成数据文件，不导入平台；映射 YAML、一键导入、演示项目 seed 与 `make demo-seed` 属于 D3-T3。
 
+### 9.13 D3-T3 交付记录：映射 YAML、一键导入与演示项目 seed（2026-11-02）
+
+- 映射文件：`schema/examples/discrete-manufacturing.demo-mapping.yaml`，来源 `erp`/`mes`/`crm`/`hrm`，31 张表、269 个属性、48 条关系、17 个 JSON 结构转换。
+- 对象来源：`packages/db/odp_db/demo_manufacturing.py` 生成的四源 CSV；`make demo-seed` 自动先执行 `make demo-data`（`--clean`，固定 seed 与锚点）。
+- 导入器：`packages/db/odp_db/demo_seed.py` + `scripts/demo_seed.py`。默认租户 `acme`、项目 `manufacturing-demo`；创建 CSV 连接与文件数据集、剖析列、创建对象映射、按 `syncOrder` 同步，最后调用 `rematerialize_links` 补齐父→子关系并执行 `verify_trace`。
+- 幂等策略：连接按项目+名称复用；数据集按项目+名称复用；映射按对象类型复用；已成功同步的映射默认跳过。`--refresh` 会重新剖析数据集并重新同步所有映射。
+- 关系物化：目标键查找从逐对象 SQL 改为按对象类型批量构建键值索引；现有关系查询按 5,000 个 source id 分批，规避 PostgreSQL 65,535 参数上限。
+- 测试：`tests/test_demo_mapping.py` 2 项（无数据库）；`tests/test_demo_seed_pg.py` 2 项（PostgreSQL，`max_rows=5`，含首次导入与二次幂等）。全量 `make check` **216 passed**。
+- 演示库验收：`make demo-seed` 生成并导入 210,474 个对象、364,187 条关系；完整追踪链 16 个节点全部连通；第二次执行 `synced=0 skipped=31`，数量与追踪链不变。
+- 限制：演示映射假定源 CSV 已由 `make demo-data` 生成；CSV 连接器仍为本地目录读取，文件行数上限 100,000；本任务不包含外部系统写回（D4）。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1328,7 +1349,7 @@ npm run build
 - [x] D2-T4 CSV/文件连接器、路径安全、剖析空值率/基数/主键建议（迁移 `0008_dataset_quality`）
 - [x] D3-T1 制造业本体包（31 对象、48 关系、12 动作、4 查询、5 共享属性、4 接口）
 - [x] D3-T2 四源确定性演示数据（ERP/MES/CRM/HRM、manifest、追踪链、逐字节可复现）
-- [ ] D3-T3 映射 YAML、一键导入、演示项目 seed 与 `make demo-seed`
+- [x] D3-T3 映射 YAML、一键导入、演示项目 seed 与 `make demo-seed`
 - [ ] D4 写回与 outbox 投递、补偿
 - [ ] D5 运行时 v2：查询、对象集、派生、检索
 - [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测
