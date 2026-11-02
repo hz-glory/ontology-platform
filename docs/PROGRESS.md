@@ -1214,6 +1214,20 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 演示库验收：`make demo-seed` 生成并导入 210,474 个对象、364,187 条关系；完整追踪链 16 个节点全部连通；第二次执行 `synced=0 skipped=31`，数量与追踪链不变。
 - 限制：演示映射假定源 CSV 已由 `make demo-data` 生成；CSV 连接器仍为本地目录读取，文件行数上限 100,000；本任务不包含外部系统写回（D4）。
 
+### 9.14 D4-T1 交付记录：outbox 投递、重试、DLQ 与手工重放（2026-11-02）
+
+- 迁移 `0009_outbox_delivery`：新增 `ix_outbox_events_project_status_created`，支撑按项目/状态/时间查询；`alembic check` 无漂移。
+- 投递模型：`OutboxService.deliver_due()` 每轮按 `available_at`、`created_at` 顺序扫描 `pending` 事件，使用 `FOR UPDATE SKIP LOCKED`；单个事件提交后继续，适配器异常不会阻塞整批。
+- 适配器：`event`/`notification` 视为内部事件直接成功；`webhook` 发送 JSON（`eventId`、`topic`、`idempotencyKey`、`payload`），带 `Idempotency-Key`、`X-ODP-Event-Id`、`X-ODP-Topic` 头；配置 `OUTBOX_SIGNING_SECRET` 时附加 `X-ODP-Signature: sha256=...`；`mock://` URL 支持演示成功/失败。
+- 重试与 DLQ：状态为 `pending`/`succeeded`/`failed`/`dead`；默认最大 8 次、指数退避（基数 2s、上限 300s），每条副作用可通过 `retry.maxAttempts` 与 ISO-8601 `retry.backoff` 覆盖；4xx（除 408/429）直接进入 `dead`；成功写入 `processed_at`，失败写 `last_error`。
+- 重放：`POST /api/v1/projects/{project_id}/outbox-events/{event_id}/replay` 仅允许 `dead`/`failed`，重置 `attempts`/`status`/`available_at`/`last_error` 并写 `outbox.replayed` 审计。
+- API：`GET /outbox-events` 支持 `status`、`topic`、分页；`GET /outbox-events/{event_id}` 返回 payload、尝试次数、可用时间、最后错误与处理时间。
+- Worker：每轮投递一批（默认 `OUTBOX_BATCH_SIZE=200`）事件，与 job 队列消费解耦；内部事件在演示库积压时也能批量出清。
+- 配置：`OUTBOX_MAX_ATTEMPTS`、`OUTBOX_RETRY_BASE_SECONDS`、`OUTBOX_BATCH_SIZE`、`OUTBOX_TIMEOUT_SECONDS`、`OUTBOX_SIGNING_SECRET` 已写入 `.env.example`。
+- 测试：`tests/test_outbox_service_pg.py` 6 项，覆盖 webhook 成功与 HMAC、500 重试到 DLQ、4xx 直接 DLQ、重放后成功、内部事件、列表/详情/404/409/非法状态与审计。
+- 验收：全量 `make check` **222 passed**（ruff、mypy、pytest、schema validation）。
+- 限制：本任务只交付 outbox 投递基础设施；Action 写回绑定（目标系统/字段映射/响应映射）、补偿执行与执行详情 UI 属于 D4 后续任务。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1350,7 +1364,8 @@ npm run build
 - [x] D3-T1 制造业本体包（31 对象、48 关系、12 动作、4 查询、5 共享属性、4 接口）
 - [x] D3-T2 四源确定性演示数据（ERP/MES/CRM/HRM、manifest、追踪链、逐字节可复现）
 - [x] D3-T3 映射 YAML、一键导入、演示项目 seed 与 `make demo-seed`
-- [ ] D4 写回与 outbox 投递、补偿
+- [x] D4-T1 outbox 投递：webhook/mock 适配器、重试、DLQ、手工重放与查询 API
+- [ ] D4 写回绑定、补偿与执行详情
 - [ ] D5 运行时 v2：查询、对象集、派生、检索
 - [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测
 - [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot

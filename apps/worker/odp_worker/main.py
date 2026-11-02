@@ -27,6 +27,7 @@ from odp_db.import_service import (
 )
 from odp_db.integration_service import IntegrationService, run_sync_job
 from odp_db.models import JobQueue
+from odp_db.outbox_service import OutboxService
 from odp_db.session import SessionLocal
 
 logger = logging.getLogger(__name__)
@@ -69,6 +70,23 @@ def _claim_job(session: Session) -> JobQueue | None:
     job.locked_at = _utcnow()
     session.commit()
     return job
+
+
+def deliver_outbox() -> None:
+    """Deliver one batch of due outbox events. Errors are retried later."""
+
+    with SessionLocal() as session:
+        batch = OutboxService(session).deliver_due()
+    if batch.scanned:
+        logger.info(
+            "outbox.delivered",
+            extra={
+                "scanned": batch.scanned,
+                "delivered": batch.delivered,
+                "retried": batch.retried,
+                "dead": batch.dead,
+            },
+        )
 
 
 def process_one() -> bool:
@@ -158,6 +176,11 @@ def run_forever() -> None:
                     logger.info("sync.scheduled", extra={"jobs": len(queued)})
             except Exception:
                 logger.exception("sync.schedule_error")
+
+        try:
+            deliver_outbox()
+        except Exception:
+            logger.exception("outbox.delivery_error")
 
         try:
             worked = process_one()

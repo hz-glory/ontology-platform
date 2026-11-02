@@ -481,6 +481,12 @@ class OutboxEvent(TimestampMixin, Base):
             name="uq_outbox_events_idempotency",
         ),
         Index("ix_outbox_events_pending", "status", "available_at"),
+        Index(
+            "ix_outbox_events_project_status_created",
+            "project_id",
+            "status",
+            "created_at",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)

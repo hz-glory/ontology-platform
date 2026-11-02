@@ -158,7 +158,7 @@
 | 参数/条件/规则 | Action Type | ✅ | 每个动作最多一个 objectRef | — |
 | 事务/回滚/幂等 | Action runtime | ✅ | 无 | — |
 | 审批/quorum | Approvals | ✅ 运行时 | 无审批箱 UI、无超时升级 | P1 |
-| outbox 投递 | Side effects | ◐ 只写 outbox | 无 consumer、重试、DLQ、查询 | **P0** |
+| outbox 投递 | Side effects | ✅ consumer + webhook/mock + 重试/DLQ/重放 | 写回绑定、补偿、外部确认 UI | **P0** |
 | 外部写回绑定 | Writeback | ✗ | Action→ERP/MES 的适配与确认 | **P0** |
 | 补偿动作 | Compensation | ◐ schema 有声明 | 无执行、无窗口校验 | P1 |
 | 函数规则 | Function rule | ◐ schema 可声明 | 无运行时；发布时应明确拒绝 | P1 |
@@ -326,7 +326,7 @@ D9 认证/多租户/产品化（原 E4）
 
 #### D4：写回与 outbox 投递
 
-- [ ] outbox consumer：投递状态、重试（指数退避）、最大次数、DLQ、手工重放。
+- [x] outbox consumer：投递状态、重试（指数退避）、最大次数、DLQ、手工重放。
 - [ ] 适配器：`rest`（JSON/HMAC）、`postgres`（upsert/存储过程）、`mock`（演示用 MES/ERP 端点）。
 - [ ] Action 写回绑定：目标系统、操作、字段映射、幂等键透传、响应映射。
 - [ ] 补偿：`governance.compensation` 可执行；窗口校验；补偿也走审计/日志。

@@ -84,6 +84,14 @@ class Settings(BaseSettings):
     worker_id: str = "worker-local"
     sync_schedule_interval: float = 30.0
 
+    # Outbox delivery. Each event may override maxAttempts/backoff through its
+    # side-effect contract; these values are the fallback used by the worker.
+    outbox_max_attempts: int = Field(default=8, ge=1, le=100)
+    outbox_retry_base_seconds: float = Field(default=2.0, gt=0, le=300)
+    outbox_batch_size: int = Field(default=200, ge=1, le=1000)
+    outbox_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+    outbox_signing_secret: str = ""
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_origins(cls, value: object) -> object:

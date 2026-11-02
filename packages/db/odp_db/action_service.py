@@ -1955,14 +1955,18 @@ class ActionService:
 
             if not isinstance(payload, dict):
                 payload = {"value": payload}
-            if effect_type != "event" or delivery != "outbox":
-                payload = {
+            retry = effect.get("retry")
+            if effect_type != "event" or delivery != "outbox" or isinstance(retry, Mapping):
+                wrapped: dict[str, Any] = {
                     "type": effect_type,
                     "delivery": delivery,
                     "url": effect.get("url"),
                     "template": effect.get("template"),
                     "payload": payload,
                 }
+                if isinstance(retry, Mapping):
+                    wrapped["retry"] = copy.deepcopy(dict(retry))
+                payload = wrapped
             if key in used_keys:
                 key = f"{key}:{index}"
             used_keys.add(key)
