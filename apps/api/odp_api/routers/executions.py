@@ -10,6 +10,7 @@ from fastapi import APIRouter, Query
 
 from odp_api.dependencies import ActionServiceDep, PrincipalDep
 from odp_api.errors import ERROR_RESPONSES
+from odp_api.outbox_schemas import OutboxEventListResponse, OutboxEventResponse
 from odp_api.schemas import (
     ActionDecisionRequest,
     ActionExecutionListResponse,
@@ -96,6 +97,26 @@ def get_execution_endpoint(
 ) -> ActionExecutionResponse:
     execution = service.get_execution(project_id, execution_id, principal)
     return ActionExecutionResponse(**execution.to_dict())
+
+
+@router.get(
+    "/projects/{project_id}/action-executions/{execution_id}/outbox-events",
+    response_model=OutboxEventListResponse,
+)
+def list_execution_outbox_events_endpoint(
+    project_id: UUID,
+    execution_id: UUID,
+    principal: PrincipalDep,
+    service: ActionServiceDep,
+) -> OutboxEventListResponse:
+    events = service.list_execution_outbox_events(project_id, execution_id, principal)
+    items = [OutboxEventResponse(**event.to_dict()) for event in events]
+    return OutboxEventListResponse(
+        items=items,
+        total=len(items),
+        limit=len(items),
+        offset=0,
+    )
 
 
 @router.post(

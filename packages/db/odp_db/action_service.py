@@ -61,6 +61,7 @@ from odp_db.ontology_service import (
     OntologyServiceError,
     ProjectNotFound,
 )
+from odp_db.outbox_service import OutboxEventView
 
 _NUMERIC_PATTERN = re.compile(r"^-?\d+(?:\.\d+)?$")
 _REQUIRED_PATTERN = re.compile(r"'(.+)' is a required property")
@@ -916,6 +917,44 @@ class ActionService:
         if execution is None:
             raise ActionExecutionNotFound(execution_id)
         return self._execution_view(execution)
+
+    def list_execution_outbox_events(
+        self,
+        project_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        principal: Principal,
+    ) -> tuple[OutboxEventView, ...]:
+        """Return the outbox events declared by one execution, in side-effect order."""
+
+        execution = self.get_execution(project_id, execution_id, principal)
+        result = execution.result if isinstance(execution.result, dict) else {}
+        raw_effects = result.get("sideEffects")
+        event_ids: list[uuid.UUID] = []
+        seen: set[uuid.UUID] = set()
+        if isinstance(raw_effects, list):
+            for effect in raw_effects:
+                if not isinstance(effect, Mapping):
+                    continue
+                raw_id = effect.get("outboxEventId")
+                if not isinstance(raw_id, str):
+                    continue
+                try:
+                    event_id = uuid.UUID(raw_id)
+                except ValueError:
+                    continue
+                if event_id not in seen:
+                    seen.add(event_id)
+                    event_ids.append(event_id)
+        if not event_ids:
+            return ()
+        rows = self.session.scalars(
+            select(OutboxEvent).where(
+                OutboxEvent.project_id == project_id,
+                OutboxEvent.id.in_(event_ids),
+            )
+        )
+        by_id = {row.id: OutboxEventView.from_record(row) for row in rows}
+        return tuple(by_id[event_id] for event_id in event_ids if event_id in by_id)
 
     def list_approval_inbox(
         self,

@@ -2,7 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Badge, PageHeader, Panel, StatusBadge } from "@/components/ontology/ui";
-import { fetchActionExecution, isApiError } from "@/lib/api";
+import { OutboxReplayButton } from "@/components/ontology/actions/OutboxReplayButton";
+import {
+  fetchActionExecution,
+  fetchExecutionOutboxEvents,
+  isApiError,
+} from "@/lib/api";
+import type { OutboxEvent } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { getDevContext, ontologyBasePath } from "@/lib/ontology";
 
@@ -35,6 +41,17 @@ export default async function ExecutionDetailPage({
         target.primaryKey,
       )}`
     : null;
+
+  let outboxEvents: OutboxEvent[] = [];
+  try {
+    outboxEvents = (
+      await fetchExecutionOutboxEvents(context.project.id, executionId)
+    ).items;
+  } catch (error) {
+    if (!isApiError(error)) {
+      throw error;
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -106,6 +123,78 @@ export default async function ExecutionDetailPage({
                   ? "等待审批通过后才会执行规则并生成结果。"
                   : "暂无执行结果。"}
               </p>
+            )}
+          </Panel>
+
+          <Panel>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-semibold">外部写回 / outbox</h3>
+              <Badge>{outboxEvents.length} 条</Badge>
+            </div>
+            {outboxEvents.length === 0 ? (
+              <p className="mt-3 text-sm text-ink/50">
+                该执行没有外部写回副作用，或执行尚未完成。
+              </p>
+            ) : (
+              <ul className="mt-4 space-y-3">
+                {outboxEvents.map((event) => (
+                  <li
+                    key={event.id}
+                    className="rounded-xl border border-ink/10 bg-ink/[0.02] p-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <OutboxStatusBadge status={event.status} />
+                          <span className="font-mono text-[11px] text-ink/50">
+                            {event.topic}
+                          </span>
+                        </div>
+                        <p className="mt-1 font-mono text-[10px] text-ink/35">
+                          {event.id}
+                        </p>
+                      </div>
+                      {event.status === "dead" || event.status === "failed" ? (
+                        <OutboxReplayButton
+                          tenant={context.tenant.slug}
+                          project={context.project.slug}
+                          executionId={executionId}
+                          eventId={event.id}
+                        />
+                      ) : null}
+                    </div>
+                    <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
+                      <OutboxMeta label="尝试次数" value={String(event.attempts)} />
+                      <OutboxMeta
+                        label="可用时间"
+                        value={formatDateTime(event.availableAt)}
+                      />
+                      <OutboxMeta
+                        label="处理时间"
+                        value={
+                          event.processedAt ? formatDateTime(event.processedAt) : "—"
+                        }
+                      />
+                      <OutboxMeta
+                        label="幂等键"
+                        value={event.idempotencyKey ?? "—"}
+                        mono
+                      />
+                    </dl>
+                    {event.lastError ? (
+                      <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 font-mono text-[11px] leading-5 text-rose-700">
+                        {event.lastError}
+                      </p>
+                    ) : null}
+                    <details className="mt-3">
+                      <summary className="cursor-pointer text-xs font-semibold text-ink/55">
+                        投递载荷
+                      </summary>
+                      <JsonBlock value={event.payload} />
+                    </details>
+                  </li>
+                ))}
+              </ul>
             )}
           </Panel>
         </div>
@@ -225,5 +314,39 @@ function JsonBlock({ value }: { value: unknown }) {
     <pre className="mt-3 max-h-96 overflow-auto rounded-xl bg-ink/[0.04] p-4 font-mono text-[11px] leading-5 text-ink/70">
       {JSON.stringify(value, null, 2)}
     </pre>
+  );
+}
+
+function OutboxStatusBadge({ status }: { status: string }) {
+  if (status === "succeeded") {
+    return <Badge tone="success">已投递</Badge>;
+  }
+  if (status === "pending") {
+    return <Badge tone="warning">待投递</Badge>;
+  }
+  if (status === "dead" || status === "failed") {
+    return <Badge tone="danger">{status === "dead" ? "DLQ" : "失败"}</Badge>;
+  }
+  return <Badge>{status}</Badge>;
+}
+
+function OutboxMeta({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
+  return (
+    <div>
+      <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink/35">
+        {label}
+      </dt>
+      <dd className={`mt-0.5 break-all text-ink/70 ${mono ? "font-mono text-[10px]" : ""}`}>
+        {value}
+      </dd>
+    </div>
   );
 }

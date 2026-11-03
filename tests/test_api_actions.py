@@ -28,6 +28,7 @@ from odp_db.action_service import (
     ApprovalNotPending,
     SelfApprovalForbidden,
 )
+from odp_db.outbox_service import OutboxEventView
 
 
 @pytest.fixture()
@@ -245,6 +246,62 @@ def _execution() -> ActionExecutionView:
     )
 
 
+def _outbox_event_view() -> OutboxEventView:
+    now = datetime(2026, 10, 29, 12, 0, tzinfo=UTC)
+    return OutboxEventView(
+        id=uuid.uuid4(),
+        project_id=uuid.uuid4(),
+        topic="retail.shipment.status_changed",
+        payload={"type": "webhook", "url": "mock://ok"},
+        status="dead",
+        attempts=3,
+        available_at=now,
+        idempotency_key="SH-1:execution",
+        last_error="webhook returned HTTP 500",
+        processed_at=now,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def test_execution_outbox_events_endpoint_returns_events(client: TestClient) -> None:
+    project_id = uuid.uuid4()
+    execution_id = uuid.uuid4()
+    event = _outbox_event_view()
+    calls: dict[str, Any] = {}
+
+    class FakeService:
+        def list_execution_outbox_events(
+            self,
+            requested_project_id: uuid.UUID,
+            requested_execution_id: uuid.UUID,
+            principal: Principal,
+        ) -> tuple[OutboxEventView, ...]:
+            calls.update(
+                project_id=requested_project_id,
+                execution_id=requested_execution_id,
+                principal=principal,
+            )
+            return (event,)
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+
+    response = client.get(
+        f"/api/v1/projects/{project_id}/action-executions/{execution_id}/outbox-events"
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["total"] == 1
+    assert payload["items"][0]["id"] == str(event.id)
+    assert payload["items"][0]["status"] == "dead"
+    assert payload["items"][0]["attempts"] == 3
+    assert payload["items"][0]["lastError"] == "webhook returned HTTP 500"
+    assert calls["project_id"] == project_id
+    assert calls["execution_id"] == execution_id
+
+
 def test_execute_endpoint_returns_execution_and_forwards_idempotency_key(
     client: TestClient,
 ) -> None:
@@ -363,6 +420,10 @@ def test_action_routes_are_in_openapi(client: TestClient) -> None:
     )
     assert (
         "/api/v1/projects/{project_id}/action-executions/{execution_id}/cancel"
+        in paths
+    )
+    assert (
+        "/api/v1/projects/{project_id}/action-executions/{execution_id}/outbox-events"
         in paths
     )
 

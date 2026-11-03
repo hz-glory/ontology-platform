@@ -6,8 +6,9 @@ import {
   executeAction,
   isApiError,
   previewAction,
+  replayOutboxEvent,
 } from "@/lib/api";
-import type { ActionExecution, ActionPreview } from "@/lib/api";
+import type { ActionExecution, ActionPreview, OutboxEvent } from "@/lib/api";
 import type { ActionIssue, ActionRequestResult } from "@/lib/action-data";
 import { getDevContext, ontologyBasePath } from "@/lib/ontology";
 
@@ -58,6 +59,23 @@ export async function executeActionEntryAction(
       revalidatePath(`${objectPath}/${encodeURIComponent(execution.target.primaryKey)}`);
     }
     return { ok: true, data: execution };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function replayExecutionOutboxEventAction(input: {
+  tenant: string;
+  project: string;
+  executionId: string;
+  eventId: string;
+}): Promise<ActionRequestResult<OutboxEvent>> {
+  try {
+    const context = await getDevContext(input.tenant, input.project);
+    const event = await replayOutboxEvent(context.project.id, input.eventId);
+    const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
+    revalidatePath(`${basePath}/actions/executions/${input.executionId}`);
+    return { ok: true, data: event };
   } catch (error) {
     return failure(error);
   }

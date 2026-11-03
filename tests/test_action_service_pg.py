@@ -1121,6 +1121,33 @@ def test_execute_writes_one_outbox_event_per_side_effect(
         )
 
 
+def test_execution_outbox_events_follow_side_effect_order(
+    project_context: ProjectContext,
+) -> None:
+    with _session() as session:
+        service = ActionService(session)
+        execution = service.execute(
+            project_context.project_id,
+            "UpdateShipmentStatus",
+            _shipment_parameters(),
+            project_context.principal,
+            idempotency_key="shipment-outbox-list-1",
+        )
+        events = service.list_execution_outbox_events(
+            project_context.project_id,
+            execution.id,
+            project_context.principal,
+        )
+
+    assert execution.result is not None
+    side_effects = execution.result["sideEffects"]
+    assert len(events) == len(side_effects) == 1
+    assert str(events[0].id) == side_effects[0]["outboxEventId"]
+    assert events[0].topic == "retail.shipment.status_changed"
+    assert events[0].status == "pending"
+    assert events[0].attempts == 0
+
+
 def test_approval_runs_after_quorum_and_writes_once(
     project_context: ProjectContext,
 ) -> None:

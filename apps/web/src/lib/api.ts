@@ -301,6 +301,28 @@ export type ActionExecutionListResponse = {
   offset: number;
 };
 
+export type OutboxEvent = {
+  id: string;
+  projectId: string;
+  topic: string;
+  payload: Record<string, unknown>;
+  status: string;
+  attempts: number;
+  availableAt: string;
+  idempotencyKey: string | null;
+  lastError: string | null;
+  processedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type OutboxEventListResponse = {
+  items: OutboxEvent[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type ActionExecutionOptions = {
   status?: string;
   actionType?: string;
@@ -837,6 +859,29 @@ export async function fetchActionExecution(
     `/api/v1/projects/${encodeURIComponent(projectId)}/action-executions/${encodeURIComponent(
       executionId,
     )}`,
+  );
+}
+
+export async function fetchExecutionOutboxEvents(
+  projectId: string,
+  executionId: string,
+): Promise<OutboxEventListResponse> {
+  return requestJson<OutboxEventListResponse>(
+    `/api/v1/projects/${encodeURIComponent(
+      projectId,
+    )}/action-executions/${encodeURIComponent(executionId)}/outbox-events`,
+  );
+}
+
+export async function replayOutboxEvent(
+  projectId: string,
+  eventId: string,
+): Promise<OutboxEvent> {
+  return requestJson<OutboxEvent>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/outbox-events/${encodeURIComponent(
+      eventId,
+    )}/replay`,
+    { method: "POST" },
   );
 }
 

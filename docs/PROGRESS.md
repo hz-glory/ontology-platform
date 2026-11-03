@@ -386,8 +386,8 @@ npm run build
 | D0 | 差距盘点、演示定义、路线图                    | 完成         |
 | D1 | 本体数据绑定：数据集、字段映射、同步骨架             | 完成并验收     |
 | D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 完成并验收（PostgreSQL/REST/CSV、调度/重试、质量指标、血缘） |
-| D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 进行中（T1 本体包、T2 四源确定性数据完成） |
-| D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 待开始        |
+| D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 完成并验收（T1 本体包、T2 四源确定性数据、T3 映射与一键导入） |
+| D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 进行中（T1 投递基础设施、T2 执行详情/重放） |
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 待开始        |
 | D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 待开始        |
 | D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot   | 待开始        |
@@ -1228,6 +1228,16 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验收：全量 `make check` **222 passed**（ruff、mypy、pytest、schema validation）。
 - 限制：本任务只交付 outbox 投递基础设施；Action 写回绑定（目标系统/字段映射/响应映射）、补偿执行与执行详情 UI 属于 D4 后续任务。
 
+### 9.15 D4-T2 交付记录：执行详情外部写回与重放（2026-11-03）
+
+- 服务：`ActionService.list_execution_outbox_events()` 从执行结果 `sideEffects[].outboxEventId` 提取事件，按副作用顺序返回，不新增迁移。
+- API：`GET /api/v1/projects/{project_id}/action-executions/{execution_id}/outbox-events` 返回关联 outbox 事件（topic、状态、尝试次数、可用/处理时间、幂等键、最后错误、payload）。
+- Web：执行详情页新增「外部写回 / outbox」面板，展示投递状态、DLQ/失败原因、投递载荷；`dead`/`failed` 事件可在页面内直接重放。
+- 交互：重放调用 `POST /outbox-events/{event_id}/replay` 后刷新详情页，worker 会在下一轮投递。
+- 测试：`test_api_actions.py` 新增端点与 OpenAPI 路径断言；`test_action_service_pg.py` 新增执行到 outbox 事件顺序断言；`test_outbox_service_pg.py` 覆盖投递与重放。
+- 验证：后端定向测试 38 项通过；Web `lint`、`typecheck`、`next build` 通过；真实 API 返回演示执行 `SmokeApprove` 的 outbox 事件，执行详情页 200。
+- 限制：投递响应体尚未持久化；Action 写回绑定、Postgres 适配器与补偿仍属 D4 后续。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1365,7 +1375,8 @@ npm run build
 - [x] D3-T2 四源确定性演示数据（ERP/MES/CRM/HRM、manifest、追踪链、逐字节可复现）
 - [x] D3-T3 映射 YAML、一键导入、演示项目 seed 与 `make demo-seed`
 - [x] D4-T1 outbox 投递：webhook/mock 适配器、重试、DLQ、手工重放与查询 API
-- [ ] D4 写回绑定、补偿与执行详情
+- [x] D4-T2 执行详情：关联 outbox 状态、失败原因与页面内重放
+- [ ] D4 写回绑定、补偿与 Postgres 适配器
 - [ ] D5 运行时 v2：查询、对象集、派生、检索
 - [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测
 - [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot

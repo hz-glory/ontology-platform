@@ -330,7 +330,7 @@ D9 认证/多租户/产品化（原 E4）
 - [ ] 适配器：`rest`（JSON/HMAC）、`postgres`（upsert/存储过程）、`mock`（演示用 MES/ERP 端点）。
 - [ ] Action 写回绑定：目标系统、操作、字段映射、幂等键透传、响应映射。
 - [ ] 补偿：`governance.compensation` 可执行；窗口校验；补偿也走审计/日志。
-- [ ] 执行详情展示：本体写入、outbox、外部确认/失败原因。
+- [x] 执行详情展示：本体写入、outbox、外部确认/失败原因。
 - [ ] 验收：`ReleaseProductionOrder` 同时更新本体 + 调 MES mock + 写 ERP 表；重试不重复；断网后进入 DLQ 并可重放。
 
 #### D5：运行时 v2（查询、对象集、检索）
