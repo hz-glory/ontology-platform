@@ -20,6 +20,7 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from odp_core.auth import Principal, require_role
+from odp_core.duration import parse_duration_seconds
 from odp_core.enums import BUILDER_ROLES, MEMBER_ROLES
 from odp_core.settings import get_settings
 from odp_db.connection_config import ConnectionConfigError, engine_for_connection
@@ -27,10 +28,6 @@ from odp_db.models import AuditEvent, Connection, OutboxEvent, Project
 from odp_db.ontology_service import OntologyServiceError, ProjectNotFound
 
 OUTBOX_STATUSES = frozenset({"pending", "succeeded", "failed", "dead"})
-_DURATION = re.compile(
-    r"^P(?:(?P<days>\d+)D)?(?:T(?:(?P<hours>\d+)H)?"
-    r"(?:(?P<minutes>\d+)M)?(?:(?P<seconds>\d+(?:\.\d+)?)S)?)?$"
-)
 _MAX_BACKOFF_SECONDS = 300.0
 _MIN_RETRY_DELAY_SECONDS = 0.001
 _MAX_RESPONSE_BYTES = 64 * 1024
@@ -225,30 +222,6 @@ def _connection_for_event(
     return connection
 
 
-def _parse_duration(value: Any) -> float | None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return max(0.0, float(value))
-    if not isinstance(value, str):
-        return None
-    text = value.strip()
-    try:
-        return max(0.0, float(text))
-    except ValueError:
-        pass
-    match = _DURATION.fullmatch(text)
-    if match is None:
-        return None
-    parts = match.groupdict()
-    if not any(parts.values()):
-        return None
-    return (
-        float(parts["days"] or 0) * 86_400
-        + float(parts["hours"] or 0) * 3_600
-        + float(parts["minutes"] or 0) * 60
-        + float(parts["seconds"] or 0)
-    )
-
-
 def _max_attempts(event: OutboxEvent) -> int:
     payload = event.payload if isinstance(event.payload, dict) else {}
     retry = payload.get("retry")
@@ -267,7 +240,7 @@ def _backoff_seconds(event: OutboxEvent) -> float:
     retry = payload.get("retry")
     configured: float | None = None
     if isinstance(retry, dict):
-        configured = _parse_duration(retry.get("backoff"))
+        configured = parse_duration_seconds(retry.get("backoff"))
     if configured is not None:
         return min(configured, _MAX_BACKOFF_SECONDS)
     base = float(get_settings().outbox_retry_base_seconds)

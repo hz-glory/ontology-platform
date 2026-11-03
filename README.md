@@ -280,9 +280,11 @@ D3-T3 delivered the declarative mapping, one-click import, and `make demo-seed`.
 D4-T1/T2 delivered outbox delivery with retry, DLQ, and execution-detail replay;
 D4-T3 added the PostgreSQL writeback adapter and action writeback bindings, so
 `ReleaseProductionOrder` now updates the ontology, writes the ERP table, and calls
-the MES mock webhook without duplicate rows on retry. Compensation and external
-acknowledgement remain before moving to the query/object-set runtime and AI agent
-layer. The goal
+the MES mock webhook without duplicate rows on retry. D4-T4 made
+`governance.compensation` executable: compensation is a normal action execution
+with parameter seeding, manual-reason enforcement, an ISO-8601 window, audit
+links, and an execution-detail panel. External acknowledgement remains before
+moving to the query/object-set runtime and AI agent layer. The goal
 is a repeatable customer demo by D8; authentication and multi-tenancy move to D9.
 
 The gap analysis, two build tracks (ontology configuration and business-system

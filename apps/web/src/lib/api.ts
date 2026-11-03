@@ -267,6 +267,11 @@ export type ActionContract = {
   requiresApproval: boolean;
   approval: ActionApprovalRequirement | null;
   riskTier: string | null;
+  compensation: {
+    action: string;
+    window?: string;
+    mode?: "automatic" | "manual";
+  } | null;
 };
 
 export type ActionPreview = ActionContract & {
@@ -302,6 +307,9 @@ export type ActionExecution = {
   requestedBy: string;
   createdAt: string;
   updatedAt: string;
+  compensatesExecutionId: string | null;
+  compensatedByExecutionId: string | null;
+  compensationReason: string | null;
 };
 
 export type ActionExecutionListResponse = {

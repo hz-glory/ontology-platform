@@ -225,6 +225,50 @@ export default async function ExecutionDetailPage({
           </Panel>
 
           <Panel>
+            <h3 className="text-base font-semibold">补偿</h3>
+            {execution.compensatesExecutionId ||
+            execution.compensatedByExecutionId ||
+            execution.compensationReason ? (
+              <div className="mt-4 space-y-3 text-sm">
+                {execution.compensatesExecutionId ? (
+                  <div>
+                    <p className="text-xs font-semibold text-ink/45">本执行补偿原执行</p>
+                    <Link
+                      href={`${basePath}/actions/executions/${execution.compensatesExecutionId}`}
+                      className="mt-0.5 block font-mono text-[11px] text-accent underline-offset-2 hover:underline"
+                    >
+                      {execution.compensatesExecutionId}
+                    </Link>
+                  </div>
+                ) : null}
+                {execution.compensatedByExecutionId ? (
+                  <div>
+                    <p className="text-xs font-semibold text-ink/45">补偿执行</p>
+                    <Link
+                      href={`${basePath}/actions/executions/${execution.compensatedByExecutionId}`}
+                      className="mt-0.5 block font-mono text-[11px] text-accent underline-offset-2 hover:underline"
+                    >
+                      {execution.compensatedByExecutionId}
+                    </Link>
+                  </div>
+                ) : null}
+                {execution.compensationReason ? (
+                  <div>
+                    <p className="text-xs font-semibold text-ink/45">补偿原因</p>
+                    <p className="mt-0.5 text-xs leading-5 text-ink/60">
+                      {execution.compensationReason}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-3 text-sm text-ink/50">
+                该执行没有补偿关系。
+              </p>
+            )}
+          </Panel>
+
+          <Panel>
             <h3 className="text-base font-semibold">审批</h3>
             {execution.approval ? (
               <div className="mt-4 space-y-3 text-sm">

@@ -329,9 +329,9 @@ D9 认证/多租户/产品化（原 E4）
 - [x] outbox consumer：投递状态、重试（指数退避）、最大次数、DLQ、手工重放。
 - [x] 适配器：`rest`（JSON/HMAC）、`postgres`（insert/update/upsert/CALL）、`mock`（演示用 MES/ERP 端点）。
 - [x] Action 写回绑定：目标系统、操作、字段映射、幂等键透传；响应映射模板待补。
-- [ ] 补偿：`governance.compensation` 可执行；窗口校验；补偿也走审计/日志。
+- [x] 补偿：`governance.compensation` 可执行；窗口校验；补偿也走审计/日志。
 - [x] 执行详情展示：本体写入、outbox、外部确认/失败原因。
-- [x] 验收：`ReleaseProductionOrder` 同时更新本体 + 调 MES mock + 写 ERP 表；重试不重复；断网后进入 DLQ 并可重放（补偿除外）。
+- [x] 验收：`ReleaseProductionOrder` 同时更新本体 + 调 MES mock + 写 ERP 表；重试不重复；断网后进入 DLQ 并可重放；补偿动作复用普通执行链路并受窗口约束。
 
 #### D5：运行时 v2（查询、对象集、检索）
 

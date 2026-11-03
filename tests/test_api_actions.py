@@ -13,8 +13,12 @@ from odp_api.main import app
 from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
 from odp_db.action_service import (
+    ActionAlreadyCompensated,
     ActionApprovalView,
     ActionCancellationForbidden,
+    ActionCompensationReasonRequired,
+    ActionCompensationUnavailable,
+    ActionCompensationWindowExpired,
     ActionContract,
     ActionCriterionFailed,
     ActionExecutionNotFound,
@@ -85,6 +89,11 @@ def _contract() -> ActionContract:
         },
         risk_tier="high",
         action_config={"apiName": "ApproveRefund"},
+        compensation={
+            "action": "ReverseRefund",
+            "window": "PT24H",
+            "mode": "manual",
+        },
     )
 
 
@@ -119,6 +128,11 @@ def test_contract_endpoint_returns_parameters_and_approval(client: TestClient) -
     assert payload["targetObjectType"] == "Refund"
     assert payload["requiresApproval"] is True
     assert payload["approval"]["quorum"] == 1
+    assert payload["compensation"] == {
+        "action": "ReverseRefund",
+        "window": "PT24H",
+        "mode": "manual",
+    }
     assert payload["parameters"][0]["name"] == "refund"
     assert payload["parameters"][0]["schema"] == {"type": "object"}
     assert payload["parameterSchema"]["required"] == ["refund"]
@@ -401,6 +415,155 @@ def test_execute_endpoint_maps_domain_failure(client: TestClient) -> None:
     assert error["details"][0]["path"] == "submissionCriteria[0]"
 
 
+def _compensation_execution(original_id: uuid.UUID) -> ActionExecutionView:
+    execution = _execution()
+    return ActionExecutionView(
+        id=uuid.uuid4(),
+        action_type="ReverseRefund",
+        action_version=execution.action_version,
+        status="succeeded",
+        target=execution.target,
+        parameters={
+            "refund": {"objectType": "Refund", "primaryKey": "RF-1"},
+            "reason": "customer returned the item",
+        },
+        result={"rules": [{"index": 0, "type": "modifyObject"}]},
+        error=None,
+        audit_event_ids=execution.audit_event_ids,
+        approval=None,
+        requested_by=execution.requested_by,
+        created_at=execution.created_at,
+        updated_at=execution.updated_at,
+        compensates_execution_id=original_id,
+        compensation_reason="customer returned the item",
+    )
+
+
+def test_compensate_endpoint_forwards_reason_and_idempotency_key(
+    client: TestClient,
+) -> None:
+    project_id = uuid.uuid4()
+    original_id = uuid.uuid4()
+    execution = _compensation_execution(original_id)
+    calls: dict[str, Any] = {}
+
+    class FakeService:
+        def compensate_execution(
+            self,
+            requested_project_id: uuid.UUID,
+            requested_execution_id: uuid.UUID,
+            parameters: dict[str, Any],
+            principal: Principal,
+            *,
+            idempotency_key: str,
+            reason: str | None,
+        ) -> ActionExecutionView:
+            calls.update(
+                project_id=requested_project_id,
+                execution_id=requested_execution_id,
+                parameters=parameters,
+                principal=principal,
+                idempotency_key=idempotency_key,
+                reason=reason,
+            )
+            return execution
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+
+    response = client.post(
+        f"/api/v1/projects/{project_id}/action-executions/{original_id}/compensate",
+        headers={"Idempotency-Key": "comp-reverse-1"},
+        json={
+            "parameters": {
+                "refund": {"objectType": "Refund", "primaryKey": "RF-1"},
+            },
+            "reason": "customer returned the item",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["id"] == str(execution.id)
+    assert payload["actionType"] == "ReverseRefund"
+    assert payload["status"] == "succeeded"
+    assert payload["compensatesExecutionId"] == str(original_id)
+    assert payload["compensatedByExecutionId"] is None
+    assert payload["compensationReason"] == "customer returned the item"
+    assert calls["project_id"] == project_id
+    assert calls["execution_id"] == original_id
+    assert calls["parameters"]["refund"]["primaryKey"] == "RF-1"
+    assert calls["idempotency_key"] == "comp-reverse-1"
+    assert calls["reason"] == "customer returned the item"
+
+
+def test_compensate_endpoint_requires_idempotency_key(client: TestClient) -> None:
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: pytest.fail(
+        "service must not be called without an Idempotency-Key"
+    )
+
+    response = client.post(
+        f"/api/v1/projects/{uuid.uuid4()}/action-executions/{uuid.uuid4()}/compensate",
+        json={"parameters": {}},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "IDEMPOTENCY_KEY_REQUIRED"
+
+
+@pytest.mark.parametrize(
+    ("error", "status_code", "code"),
+    [
+        (
+            ActionCompensationUnavailable(uuid.uuid4(), "no compensation action"),
+            409,
+            "COMPENSATION_NOT_AVAILABLE",
+        ),
+        (
+            ActionCompensationWindowExpired(
+                uuid.uuid4(),
+                "PT24H",
+                datetime(2026, 10, 30, 12, 0, tzinfo=UTC),
+            ),
+            409,
+            "COMPENSATION_WINDOW_EXPIRED",
+        ),
+        (
+            ActionAlreadyCompensated(uuid.uuid4(), uuid.uuid4(), "succeeded"),
+            409,
+            "ACTION_ALREADY_COMPENSATED",
+        ),
+        (
+            ActionCompensationReasonRequired(uuid.uuid4()),
+            422,
+            "COMPENSATION_REASON_REQUIRED",
+        ),
+    ],
+)
+def test_compensate_endpoint_maps_domain_errors(
+    client: TestClient,
+    error: Exception,
+    status_code: int,
+    code: str,
+) -> None:
+    class FakeService:
+        def compensate_execution(self, *args: Any, **kwargs: Any) -> ActionExecutionView:
+            raise error
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+
+    response = client.post(
+        f"/api/v1/projects/{uuid.uuid4()}/action-executions/{uuid.uuid4()}/compensate",
+        headers={"Idempotency-Key": "comp-reverse-error"},
+        json={"parameters": {}},
+    )
+
+    assert response.status_code == status_code, response.text
+    assert response.json()["error"]["code"] == code
+
+
 def test_action_routes_are_in_openapi(client: TestClient) -> None:
     openapi = client.get("/openapi.json").json()
     paths = openapi["paths"]
@@ -420,6 +583,10 @@ def test_action_routes_are_in_openapi(client: TestClient) -> None:
     )
     assert (
         "/api/v1/projects/{project_id}/action-executions/{execution_id}/cancel"
+        in paths
+    )
+    assert (
+        "/api/v1/projects/{project_id}/action-executions/{execution_id}/compensate"
         in paths
     )
     assert (

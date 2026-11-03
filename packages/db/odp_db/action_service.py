@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from odp_core.auth import Principal, require_role
 from odp_core.cel import CelError, evaluate_cel
+from odp_core.duration import parse_duration_seconds
 from odp_core.enums import (
     MANAGER_ROLES,
     MEMBER_ROLES,
@@ -269,6 +270,72 @@ class ActionCancellationForbidden(ActionServiceError):
         )
 
 
+class ActionCompensationUnavailable(ActionServiceError):
+    code = "COMPENSATION_NOT_AVAILABLE"
+    status_code = 409
+
+    def __init__(self, execution_id: uuid.UUID, reason: str) -> None:
+        super().__init__(
+            "action execution cannot be compensated",
+            details=[{"executionId": str(execution_id), "reason": reason}],
+        )
+
+
+class ActionCompensationWindowExpired(ActionServiceError):
+    code = "COMPENSATION_WINDOW_EXPIRED"
+    status_code = 409
+
+    def __init__(
+        self,
+        execution_id: uuid.UUID,
+        window: str,
+        expired_at: datetime,
+    ) -> None:
+        super().__init__(
+            "the compensation window has expired",
+            details=[
+                {
+                    "executionId": str(execution_id),
+                    "window": window,
+                    "expiredAt": _utc(expired_at).isoformat(),
+                }
+            ],
+        )
+
+
+class ActionAlreadyCompensated(ActionServiceError):
+    code = "ACTION_ALREADY_COMPENSATED"
+    status_code = 409
+
+    def __init__(
+        self,
+        execution_id: uuid.UUID,
+        compensation_execution_id: uuid.UUID,
+        status: str,
+    ) -> None:
+        super().__init__(
+            "action execution already has a compensation execution",
+            details=[
+                {
+                    "executionId": str(execution_id),
+                    "compensationExecutionId": str(compensation_execution_id),
+                    "status": status,
+                }
+            ],
+        )
+
+
+class ActionCompensationReasonRequired(ActionServiceError):
+    code = "COMPENSATION_REASON_REQUIRED"
+    status_code = 422
+
+    def __init__(self, execution_id: uuid.UUID) -> None:
+        super().__init__(
+            "manual compensation requires a reason",
+            details=[{"executionId": str(execution_id)}],
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class ActionValidationIssue:
     path: str
@@ -388,6 +455,7 @@ class ActionContract:
     requires_approval: bool
     approval: dict[str, Any] | None
     risk_tier: str | None
+    compensation: dict[str, Any] | None
     action_config: dict[str, Any]
 
     def to_dict(self) -> dict[str, Any]:
@@ -407,6 +475,7 @@ class ActionContract:
             "requiresApproval": self.requires_approval,
             "approval": copy.deepcopy(self.approval),
             "riskTier": self.risk_tier,
+            "compensation": copy.deepcopy(self.compensation),
         }
 
 
@@ -442,6 +511,9 @@ class ActionExecutionView:
     requested_by: str
     created_at: datetime
     updated_at: datetime
+    compensates_execution_id: uuid.UUID | None = None
+    compensated_by_execution_id: uuid.UUID | None = None
+    compensation_reason: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -458,6 +530,17 @@ class ActionExecutionView:
             "requestedBy": self.requested_by,
             "createdAt": _utc(self.created_at).isoformat(),
             "updatedAt": _utc(self.updated_at).isoformat(),
+            "compensatesExecutionId": (
+                str(self.compensates_execution_id)
+                if self.compensates_execution_id is not None
+                else None
+            ),
+            "compensatedByExecutionId": (
+                str(self.compensated_by_execution_id)
+                if self.compensated_by_execution_id is not None
+                else None
+            ),
+            "compensationReason": self.compensation_reason,
         }
 
 
@@ -684,6 +767,8 @@ class ActionService:
         principal: Principal,
         *,
         idempotency_key: str,
+        compensates_execution_id: uuid.UUID | None = None,
+        compensation_reason: str | None = None,
     ) -> ActionExecutionView:
         require_role(principal, OPERATOR_ROLES)
         request_hash = _request_hash(action_type, parameters)
@@ -729,6 +814,8 @@ class ActionService:
                 actor_subject=principal.subject,
                 input=copy.deepcopy(validated),
                 audit_event_ids=[],
+                compensates_execution_id=compensates_execution_id,
+                compensation_reason=compensation_reason,
             )
             self.session.add(execution)
             try:
@@ -773,6 +860,8 @@ class ActionService:
         principal: Principal,
         *,
         idempotency_key: str,
+        compensates_execution_id: uuid.UUID | None = None,
+        compensation_reason: str | None = None,
     ) -> ActionExecutionView:
         """Execute an action once, returning the original outcome on replay.
 
@@ -788,6 +877,8 @@ class ActionService:
             parameters,
             principal,
             idempotency_key=idempotency_key,
+            compensates_execution_id=compensates_execution_id,
+            compensation_reason=compensation_reason,
         )
         if started.status == ActionExecutionStatus.APPROVED.value:
             return self._run_approved_execution(started.id, principal)
@@ -805,6 +896,198 @@ class ActionService:
             self._fail_execution(execution.id, exc)
             raise
         return self._execution_view_by_id(execution.id)
+
+    def compensate_execution(
+        self,
+        project_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        parameters: Mapping[str, Any],
+        principal: Principal,
+        *,
+        idempotency_key: str,
+        reason: str | None = None,
+    ) -> ActionExecutionView:
+        """Run the declared compensation action for a succeeded execution.
+
+        Compensation is a normal action execution: it reuses parameter
+        validation, submission criteria, rules, audit, approvals, and side
+        effects. The original parameters seed the compensation parameters,
+        caller overrides win, and a matching objectRef parameter is filled from
+        the original target when possible. ``manual`` compensation requires an
+        explicit reason; both modes enforce ``governance.compensation.window``.
+        """
+
+        require_role(principal, OPERATOR_ROLES)
+        project = self._project(project_id, principal)
+        original = self.session.scalar(
+            select(ActionExecution).where(
+                ActionExecution.id == execution_id,
+                ActionExecution.project_id == project.id,
+            )
+        )
+        if original is None:
+            raise ActionExecutionNotFound(execution_id)
+        if original.status != ActionExecutionStatus.SUCCEEDED.value:
+            raise ActionCompensationUnavailable(
+                original.id,
+                f"original execution status is {original.status!r}",
+            )
+
+        version = self._require_published(project)
+        contract = self._contract_from_config(
+            version, original.action_type, original.action_config
+        )
+        compensation = contract.compensation
+        compensation_action = (
+            compensation.get("action") if isinstance(compensation, dict) else None
+        )
+        if not isinstance(compensation_action, str) or not compensation_action:
+            raise ActionCompensationUnavailable(
+                original.id, "the action declares no compensation action"
+            )
+
+        existing = self._find_execution(
+            project.id, compensation_action, idempotency_key
+        )
+        if existing is not None:
+            if existing.compensates_execution_id != original.id:
+                raise ActionExecutionConflict(compensation_action, idempotency_key)
+            return self._execution_view(existing)
+
+        current = self.session.scalar(
+            select(ActionExecution)
+            .where(
+                ActionExecution.compensates_execution_id == original.id,
+                ActionExecution.status.in_(
+                    ("pending", "running", "succeeded", "pending_approval", "approved")
+                ),
+            )
+            .order_by(ActionExecution.created_at.desc())
+            .limit(1)
+        )
+        if current is not None:
+            raise ActionAlreadyCompensated(original.id, current.id, current.status)
+
+        window = compensation.get("window") if isinstance(compensation, dict) else None
+        if window is not None:
+            seconds = parse_duration_seconds(window)
+            if seconds is None:
+                raise ActionCompensationUnavailable(
+                    original.id, f"invalid compensation window: {window!r}"
+                )
+            base = _utc(original.finished_at or original.created_at)
+            expired_at = base + timedelta(seconds=seconds)
+            if datetime.now(UTC) > expired_at:
+                raise ActionCompensationWindowExpired(
+                    original.id, str(window), expired_at
+                )
+
+        mode = compensation.get("mode") if isinstance(compensation, dict) else None
+        if mode is not None and mode not in {"automatic", "manual"}:
+            raise ActionCompensationUnavailable(
+                original.id, f"invalid compensation mode: {mode!r}"
+            )
+        if mode == "manual" and not (reason and reason.strip()):
+            raise ActionCompensationReasonRequired(original.id)
+
+        resolved = self._compensation_parameters(
+            version,
+            original,
+            compensation_action,
+            parameters,
+            reason,
+        )
+        result = self.execute(
+            project.id,
+            compensation_action,
+            resolved,
+            principal,
+            idempotency_key=idempotency_key,
+            compensates_execution_id=original.id,
+            compensation_reason=reason.strip() if reason else None,
+        )
+
+        if result.status in {
+            ActionExecutionStatus.PENDING_APPROVAL.value,
+            ActionExecutionStatus.APPROVED.value,
+        }:
+            current = self.session.get(ActionExecution, result.id)
+            source = self.session.get(ActionExecution, original.id)
+            if current is not None and source is not None:
+                audit = self._compensation_audit(
+                    project,
+                    source,
+                    current,
+                    event_type="action.compensation_requested",
+                )
+                self.session.add(audit)
+                self.session.flush()
+                source.audit_event_ids = [*source.audit_event_ids, str(audit.id)]
+                self.session.commit()
+        return result
+
+    def _compensation_parameters(
+        self,
+        version: OntologyVersion,
+        original: ActionExecution,
+        compensation_action: str,
+        parameters: Mapping[str, Any],
+        reason: str | None,
+    ) -> dict[str, Any]:
+        contract = self._contract(
+            version, self._action_type_index(version, compensation_action)
+        )
+        names = {parameter.name for parameter in contract.parameters}
+        resolved = {
+            name: copy.deepcopy(value)
+            for name, value in original.input.items()
+            if name in names
+        }
+        resolved.update(copy.deepcopy(dict(parameters)))
+        for parameter in contract.parameters:
+            data_type = parameter.data_type
+            if (
+                parameter.name not in resolved
+                and data_type.get("type") == "objectRef"
+                and original.target_object_type == data_type.get("objectType")
+                and original.target_primary_key is not None
+            ):
+                resolved[parameter.name] = {
+                    "objectType": original.target_object_type,
+                    "primaryKey": original.target_primary_key,
+                }
+        if reason and "reason" in names:
+            resolved["reason"] = reason.strip()
+        return resolved
+
+    def _compensation_audit(
+        self,
+        project: Project,
+        original: ActionExecution,
+        compensation: ActionExecution,
+        *,
+        event_type: str,
+    ) -> AuditEvent:
+        return AuditEvent(
+            tenant_id=project.tenant_id,
+            project_id=project.id,
+            actor_type=compensation.actor_type,
+            actor_id=compensation.actor_id,
+            event_type=event_type,
+            resource_type="action_execution",
+            resource_id=str(original.id),
+            before=None,
+            after={
+                "compensationExecutionId": str(compensation.id),
+                "actionType": compensation.action_type,
+                "status": compensation.status,
+                "reason": compensation.compensation_reason,
+            },
+            event_metadata={
+                "sourceExecutionId": str(original.id),
+                "compensationExecutionId": str(compensation.id),
+            },
+        )
 
     def _run_approved_execution(
         self,
@@ -1366,6 +1649,23 @@ class ActionService:
         self.session.add(audit)
         self.session.flush()
         execution.audit_event_ids = [*execution.audit_event_ids, str(audit.id)]
+        if execution.compensates_execution_id is not None:
+            source = self.session.get(
+                ActionExecution, execution.compensates_execution_id
+            )
+            if source is not None:
+                compensation_audit = self._compensation_audit(
+                    project,
+                    source,
+                    execution,
+                    event_type="action.compensated",
+                )
+                self.session.add(compensation_audit)
+                self.session.flush()
+                source.audit_event_ids = [
+                    *source.audit_event_ids,
+                    str(compensation_audit.id),
+                ]
         self.session.commit()
 
     def _fail_execution(self, execution_id: uuid.UUID, exc: Exception) -> None:
@@ -2566,6 +2866,7 @@ class ActionService:
         governance = config.get("governance")
         governance = governance if isinstance(governance, dict) else {}
         risk_tier = governance.get("riskTier")
+        compensation = governance.get("compensation")
         return ActionContract(
             action_type=action_type,
             display_name=str(config.get("displayName") or action_type),
@@ -2584,6 +2885,11 @@ class ActionService:
             requires_approval=approval is not None,
             approval=approval,
             risk_tier=risk_tier if isinstance(risk_tier, str) else None,
+            compensation=(
+                copy.deepcopy(compensation)
+                if isinstance(compensation, dict)
+                else None
+            ),
             action_config=copy.deepcopy(dict(config)),
         )
 
@@ -2692,6 +2998,14 @@ class ActionService:
             requested_by=execution.actor_subject,
             created_at=execution.created_at,
             updated_at=execution.updated_at,
+            compensates_execution_id=execution.compensates_execution_id,
+            compensated_by_execution_id=self.session.scalar(
+                select(ActionExecution.id)
+                .where(ActionExecution.compensates_execution_id == execution.id)
+                .order_by(ActionExecution.created_at.desc())
+                .limit(1)
+            ),
+            compensation_reason=execution.compensation_reason,
         )
 
     def _requested_audit(

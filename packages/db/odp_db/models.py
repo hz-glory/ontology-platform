@@ -15,6 +15,7 @@ from sqlalchemy import (
     Integer,
     PrimaryKeyConstraint,
     String,
+    Text,
     UniqueConstraint,
     func,
     text,
@@ -546,6 +547,10 @@ class ActionExecution(TimestampMixin, Base):
             "action_type",
             "status",
         ),
+        Index(
+            "ix_action_executions_compensates",
+            "compensates_execution_id",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
@@ -586,6 +591,12 @@ class ActionExecution(TimestampMixin, Base):
     audit_event_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    compensates_execution_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("action_executions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    compensation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class ActionApproval(TimestampMixin, Base):

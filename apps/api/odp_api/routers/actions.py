@@ -115,6 +115,7 @@ def _contract_payload(contract: ActionContract) -> dict[str, Any]:
         "requires_approval": contract.requires_approval,
         "approval": contract.approval,
         "risk_tier": contract.risk_tier,
+        "compensation": contract.compensation,
     }
 
 

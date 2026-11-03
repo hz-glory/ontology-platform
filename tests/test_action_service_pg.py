@@ -16,8 +16,12 @@ from sqlalchemy.orm import Session
 from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
 from odp_db.action_service import (
+    ActionAlreadyCompensated,
     ActionApprovalPermissionDenied,
     ActionCancellationForbidden,
+    ActionCompensationReasonRequired,
+    ActionCompensationUnavailable,
+    ActionCompensationWindowExpired,
     ActionCriterionFailed,
     ActionExecutionConflict,
     ActionExecutionNotFound,
@@ -445,6 +449,248 @@ def _custom_actions() -> list[dict[str, Any]]:
                         "timeout": "PT24H",
                     },
                 },
+            },
+        },
+    ]
+
+
+def _compensation_actions() -> list[dict[str, Any]]:
+    refund_parameter = {
+        "name": "refund",
+        "displayName": "Refund",
+        "dataType": {"type": "objectRef", "objectType": "Refund"},
+        "required": True,
+    }
+    reason_parameter = {
+        "name": "reason",
+        "displayName": "Reason",
+        "dataType": {"type": "string"},
+        "required": True,
+        "validation": {
+            "engine": "cel",
+            "expression": "size(reason) >= 10",
+            "message": "Reason must be at least 10 characters.",
+        },
+    }
+    return [
+        {
+            "apiName": "CompCharge",
+            "displayName": "Charge refund",
+            "description": "Approve a refund and declare a manual reversal.",
+            "status": "active",
+            "parameters": [refund_parameter, reason_parameter],
+            "rules": [
+                {
+                    "type": "modifyObject",
+                    "object": "$refund",
+                    "assignments": {"status": "approved", "decisionNotes": "$reason"},
+                }
+            ],
+            "permissions": {"execute": {"roles": ["finance-approver"]}},
+            "audit": {"enabled": True},
+            "governance": {
+                "riskTier": "high",
+                "autonomy": {"requiresHumanApproval": False},
+                "compensation": {
+                    "action": "CompReverse",
+                    "window": "PT24H",
+                    "mode": "manual",
+                },
+            },
+        },
+        {
+            "apiName": "CompReverse",
+            "displayName": "Reverse refund",
+            "description": "Reverse an approved refund as compensation.",
+            "status": "active",
+            "parameters": [refund_parameter, reason_parameter],
+            "rules": [
+                {
+                    "type": "modifyObject",
+                    "object": "$refund",
+                    "assignments": {"status": "reversed", "decisionNotes": "$reason"},
+                }
+            ],
+            "sideEffects": [
+                {
+                    "type": "event",
+                    "topic": "retail.refund.compensated.test",
+                    "payload": {
+                        "refundId": "$refund.refundId",
+                        "reason": "$reason",
+                    },
+                    "delivery": "outbox",
+                    "idempotencyKey": "$refund.refundId:$action.id",
+                }
+            ],
+            "permissions": {"execute": {"roles": ["finance-controller"]}},
+            "audit": {"enabled": True},
+            "governance": {
+                "riskTier": "critical",
+                "autonomy": {"requiresHumanApproval": False},
+            },
+        },
+        {
+            "apiName": "CompChargeAuto",
+            "displayName": "Charge refund automatically reversible",
+            "description": "Approve a refund with automatic compensation.",
+            "status": "active",
+            "parameters": [refund_parameter, reason_parameter],
+            "rules": [
+                {
+                    "type": "modifyObject",
+                    "object": "$refund",
+                    "assignments": {"status": "approved", "decisionNotes": "$reason"},
+                }
+            ],
+            "permissions": {"execute": {"roles": ["finance-approver"]}},
+            "governance": {
+                "riskTier": "medium",
+                "autonomy": {"requiresHumanApproval": False},
+                "compensation": {
+                    "action": "CompReverseAuto",
+                    "window": "P1D",
+                    "mode": "automatic",
+                },
+            },
+        },
+        {
+            "apiName": "CompReverseAuto",
+            "displayName": "Reverse refund automatically",
+            "description": "Automatic compensation action for CompChargeAuto.",
+            "status": "active",
+            "parameters": [
+                refund_parameter,
+                {
+                    "name": "reason",
+                    "displayName": "Reason",
+                    "dataType": {"type": "string"},
+                    "required": False,
+                },
+            ],
+            "rules": [
+                {
+                    "type": "modifyObject",
+                    "object": "$refund",
+                    "assignments": {"status": "reversed"},
+                }
+            ],
+            "permissions": {"execute": {"roles": ["finance-controller"]}},
+            "governance": {
+                "riskTier": "medium",
+                "autonomy": {"requiresHumanApproval": False},
+            },
+        },
+        {
+            "apiName": "CompChargeWindowed",
+            "displayName": "Charge refund with a short window",
+            "description": "Approve a refund that can only be compensated briefly.",
+            "status": "active",
+            "parameters": [refund_parameter],
+            "rules": [
+                {
+                    "type": "modifyObject",
+                    "object": "$refund",
+                    "assignments": {"status": "approved"},
+                }
+            ],
+            "permissions": {"execute": {"roles": ["finance-approver"]}},
+            "governance": {
+                "riskTier": "medium",
+                "autonomy": {"requiresHumanApproval": False},
+                "compensation": {
+                    "action": "CompReverseWindowed",
+                    "window": "PT1S",
+                    "mode": "automatic",
+                },
+            },
+        },
+        {
+            "apiName": "CompReverseWindowed",
+            "displayName": "Reverse a windowed refund",
+            "description": "Compensation action for CompChargeWindowed.",
+            "status": "active",
+            "parameters": [refund_parameter],
+            "rules": [
+                {
+                    "type": "modifyObject",
+                    "object": "$refund",
+                    "assignments": {"status": "reversed"},
+                }
+            ],
+            "permissions": {"execute": {"roles": ["finance-controller"]}},
+            "governance": {
+                "riskTier": "medium",
+                "autonomy": {"requiresHumanApproval": False},
+            },
+        },
+        {
+            "apiName": "CompChargeApproval",
+            "displayName": "Charge refund with approval-based compensation",
+            "description": "Approve a refund whose reversal needs another approval.",
+            "status": "active",
+            "parameters": [refund_parameter, reason_parameter],
+            "rules": [
+                {
+                    "type": "modifyObject",
+                    "object": "$refund",
+                    "assignments": {"status": "approved", "decisionNotes": "$reason"},
+                }
+            ],
+            "permissions": {"execute": {"roles": ["finance-approver"]}},
+            "governance": {
+                "riskTier": "medium",
+                "autonomy": {"requiresHumanApproval": False},
+                "compensation": {
+                    "action": "CompReverseApproval",
+                    "window": "P7D",
+                    "mode": "manual",
+                },
+            },
+        },
+        {
+            "apiName": "CompReverseApproval",
+            "displayName": "Reverse refund with approval",
+            "description": "Compensation action that requires human approval.",
+            "status": "active",
+            "parameters": [refund_parameter, reason_parameter],
+            "rules": [
+                {
+                    "type": "modifyObject",
+                    "object": "$refund",
+                    "assignments": {"status": "reversed", "decisionNotes": "$reason"},
+                }
+            ],
+            "permissions": {"execute": {"roles": ["finance-controller"]}},
+            "governance": {
+                "riskTier": "medium",
+                "autonomy": {
+                    "requiresHumanApproval": True,
+                    "approval": {
+                        "roles": ["finance-controller"],
+                        "quorum": 1,
+                        "timeout": "PT24H",
+                    },
+                },
+            },
+        },
+        {
+            "apiName": "CompChargeIrreversible",
+            "displayName": "Charge refund irreversibly",
+            "description": "Approve a refund without any compensation action.",
+            "status": "active",
+            "parameters": [refund_parameter],
+            "rules": [
+                {
+                    "type": "modifyObject",
+                    "object": "$refund",
+                    "assignments": {"status": "approved"},
+                }
+            ],
+            "permissions": {"execute": {"roles": ["finance-approver"]}},
+            "governance": {
+                "riskTier": "medium",
+                "autonomy": {"requiresHumanApproval": False},
             },
         },
     ]
@@ -1934,3 +2180,387 @@ def test_execution_log_lists_filters_and_details(
                 project_context.principal,
                 status="not-a-status",
             )
+
+
+def _compensation_parameters() -> dict[str, Any]:
+    return {
+        "refund": {"objectType": "Refund", "primaryKey": "RF-1"},
+        "reason": "approved by finance",
+    }
+
+
+def _compensable_context(project_context: ProjectContext) -> None:
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        _compensation_actions(),
+    )
+
+
+def _charge(project_context: ProjectContext, key: str) -> Any:
+    with _session() as session:
+        return ActionService(session).execute(
+            project_context.project_id,
+            "CompCharge",
+            _compensation_parameters(),
+            project_context.principal,
+            idempotency_key=key,
+        )
+
+
+def test_compensation_executes_linked_action_with_audit_and_outbox(
+    project_context: ProjectContext,
+) -> None:
+    _compensable_context(project_context)
+
+    with _session() as session:
+        contract = ActionService(session).get_contract(
+            project_context.project_id, "CompCharge", project_context.principal
+        )
+    assert contract.compensation == {
+        "action": "CompReverse",
+        "window": "PT24H",
+        "mode": "manual",
+    }
+    assert contract.to_dict()["compensation"] == contract.compensation
+
+    original = _charge(project_context, "comp-charge-1")
+    assert original.status == "succeeded"
+    assert original.compensated_by_execution_id is None
+
+    with _session() as session:
+        compensation = ActionService(session).compensate_execution(
+            project_context.project_id,
+            original.id,
+            {"reason": "customer returned the item"},
+            project_context.principal,
+            idempotency_key="comp-reverse-1",
+            reason="customer returned the item",
+        )
+    assert compensation.status == "succeeded"
+    assert compensation.action_type == "CompReverse"
+    assert compensation.compensates_execution_id == original.id
+    assert compensation.compensation_reason == "customer returned the item"
+    # Original parameters seed the compensation input; objectRef is retained.
+    assert compensation.parameters["refund"] == {
+        "objectType": "Refund",
+        "primaryKey": "RF-1",
+    }
+    assert compensation.parameters["reason"] == "customer returned the item"
+
+    with _session() as session:
+        service = ActionService(session)
+        source = service.get_execution(
+            project_context.project_id, original.id, project_context.principal
+        )
+        assert source.compensated_by_execution_id == compensation.id
+        linked = session.get(ActionExecution, source.compensated_by_execution_id)
+        assert linked is not None
+        assert linked.compensates_execution_id == original.id
+
+        compensated_events = list(
+            session.scalars(
+                select(AuditEvent).where(
+                    AuditEvent.event_type == "action.compensated",
+                    AuditEvent.resource_id == str(original.id),
+                )
+            )
+        )
+        assert len(compensated_events) == 1
+        assert compensated_events[0].after["compensationExecutionId"] == str(
+            compensation.id
+        )
+        assert compensated_events[0].after["reason"] == "customer returned the item"
+        assert str(compensated_events[0].id) in source.audit_event_ids
+
+        refund = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == project_context.project_id,
+                ObjectRecord.object_type == "Refund",
+                ObjectRecord.primary_key == "RF-1",
+            )
+        )
+        assert refund is not None
+        assert refund.data["status"] == "reversed"
+
+        events = _side_effect_events(
+            session,
+            project_context.project_id,
+            "retail.refund.compensated.test",
+        )
+        assert len(events) == 1
+        assert events[0].payload["refundId"] == "RF-1"
+        assert events[0].payload["reason"] == "customer returned the item"
+
+
+def test_compensation_replay_is_idempotent(
+    project_context: ProjectContext,
+) -> None:
+    _compensable_context(project_context)
+    original = _charge(project_context, "comp-charge-replay")
+
+    with _session() as session:
+        first = ActionService(session).compensate_execution(
+            project_context.project_id,
+            original.id,
+            {"reason": "customer returned the item"},
+            project_context.principal,
+            idempotency_key="comp-reverse-replay",
+            reason="customer returned the item",
+        )
+    with _session() as session:
+        replay = ActionService(session).compensate_execution(
+            project_context.project_id,
+            original.id,
+            {"reason": "customer returned the item"},
+            project_context.principal,
+            idempotency_key="comp-reverse-replay",
+            reason="customer returned the item",
+        )
+    assert replay.id == first.id
+
+    with _session() as session:
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(ActionExecution)
+                .where(ActionExecution.compensates_execution_id == original.id)
+            )
+            == 1
+        )
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(OutboxEvent)
+                .where(OutboxEvent.project_id == project_context.project_id)
+                .where(OutboxEvent.topic == "retail.refund.compensated.test")
+            )
+            == 1
+        )
+
+
+def test_manual_compensation_requires_a_reason(
+    project_context: ProjectContext,
+) -> None:
+    _compensable_context(project_context)
+    original = _charge(project_context, "comp-charge-reason")
+
+    for key, reason in (("comp-reason-missing", None), ("comp-reason-blank", "   ")):
+        with pytest.raises(ActionCompensationReasonRequired), _session() as session:
+            ActionService(session).compensate_execution(
+                project_context.project_id,
+                original.id,
+                {},
+                project_context.principal,
+                idempotency_key=key,
+                reason=reason,
+            )
+
+    with _session() as session:
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(ActionExecution)
+                .where(ActionExecution.compensates_execution_id == original.id)
+            )
+            == 0
+        )
+
+
+def test_automatic_compensation_does_not_require_a_reason(
+    project_context: ProjectContext,
+) -> None:
+    _compensable_context(project_context)
+    with _session() as session:
+        original = ActionService(session).execute(
+            project_context.project_id,
+            "CompChargeAuto",
+            _compensation_parameters(),
+            project_context.principal,
+            idempotency_key="comp-charge-auto",
+        )
+    with _session() as session:
+        compensation = ActionService(session).compensate_execution(
+            project_context.project_id,
+            original.id,
+            {},
+            project_context.principal,
+            idempotency_key="comp-reverse-auto",
+        )
+    assert compensation.status == "succeeded"
+    assert compensation.action_type == "CompReverseAuto"
+    assert compensation.compensation_reason is None
+    assert compensation.compensates_execution_id == original.id
+
+
+def test_compensation_window_is_enforced(
+    project_context: ProjectContext,
+) -> None:
+    _compensable_context(project_context)
+    with _session() as session:
+        original = ActionService(session).execute(
+            project_context.project_id,
+            "CompChargeWindowed",
+            {"refund": {"objectType": "Refund", "primaryKey": "RF-1"}},
+            project_context.principal,
+            idempotency_key="comp-charge-window",
+        )
+    with _session() as session:
+        record = session.get(ActionExecution, original.id)
+        assert record is not None
+        record.finished_at = datetime.now(UTC) - timedelta(hours=2)
+        session.commit()
+
+    with pytest.raises(ActionCompensationWindowExpired) as error, _session() as session:
+        ActionService(session).compensate_execution(
+            project_context.project_id,
+            original.id,
+            {},
+            project_context.principal,
+            idempotency_key="comp-reverse-window",
+        )
+    assert error.value.details[0]["window"] == "PT1S"
+    assert error.value.details[0]["executionId"] == str(original.id)
+
+
+def test_compensation_requires_a_succeeded_original_with_a_declared_action(
+    project_context: ProjectContext,
+) -> None:
+    _compensable_context(project_context)
+    irreversible = _charge(project_context, "comp-charge-irreversible")
+    with _session() as session:
+        latest = ActionService(session).execute(
+            project_context.project_id,
+            "CompChargeIrreversible",
+            {"refund": {"objectType": "Refund", "primaryKey": "RF-1"}},
+            project_context.principal,
+            idempotency_key="comp-charge-no-action",
+        )
+    assert irreversible.status == "succeeded"
+
+    with pytest.raises(ActionCompensationUnavailable) as error, _session() as session:
+        ActionService(session).compensate_execution(
+            project_context.project_id,
+            latest.id,
+            {},
+            project_context.principal,
+            idempotency_key="comp-reverse-none",
+        )
+    assert "no compensation action" in error.value.details[0]["reason"]
+
+    # A failed original cannot be compensated either.
+    with _session() as session:
+        record = session.get(ActionExecution, irreversible.id)
+        assert record is not None
+        record.status = "failed"
+        session.commit()
+    with pytest.raises(ActionCompensationUnavailable) as failed, _session() as session:
+        ActionService(session).compensate_execution(
+            project_context.project_id,
+            irreversible.id,
+            {},
+            project_context.principal,
+            idempotency_key="comp-reverse-failed",
+        )
+    assert "status" in failed.value.details[0]["reason"]
+
+
+def test_already_compensated_execution_is_rejected(
+    project_context: ProjectContext,
+) -> None:
+    _compensable_context(project_context)
+    original = _charge(project_context, "comp-charge-twice")
+    with _session() as session:
+        first = ActionService(session).compensate_execution(
+            project_context.project_id,
+            original.id,
+            {},
+            project_context.principal,
+            idempotency_key="comp-reverse-first",
+            reason="customer returned the item",
+        )
+    assert first.status == "succeeded"
+
+    with pytest.raises(ActionAlreadyCompensated) as error, _session() as session:
+        ActionService(session).compensate_execution(
+            project_context.project_id,
+            original.id,
+            {},
+            project_context.principal,
+            idempotency_key="comp-reverse-second",
+            reason="customer returned the item",
+        )
+    assert error.value.details[0]["compensationExecutionId"] == str(first.id)
+    assert error.value.details[0]["status"] == "succeeded"
+
+
+def test_compensation_that_needs_approval_audits_request_and_completion(
+    project_context: ProjectContext,
+) -> None:
+    _compensable_context(project_context)
+    with _session() as session:
+        original = ActionService(session).execute(
+            project_context.project_id,
+            "CompChargeApproval",
+            _compensation_parameters(),
+            project_context.principal,
+            idempotency_key="comp-charge-approval",
+        )
+    with _session() as session:
+        pending = ActionService(session).compensate_execution(
+            project_context.project_id,
+            original.id,
+            {},
+            project_context.principal,
+            idempotency_key="comp-reverse-approval",
+            reason="customer returned the item",
+        )
+    assert pending.status == "pending_approval"
+    assert pending.compensates_execution_id == original.id
+    assert pending.approval is not None
+
+    with _session() as session:
+        requested = list(
+            session.scalars(
+                select(AuditEvent).where(
+                    AuditEvent.event_type == "action.compensation_requested",
+                    AuditEvent.resource_id == str(original.id),
+                )
+            )
+        )
+        assert len(requested) == 1
+        assert requested[0].after["compensationExecutionId"] == str(pending.id)
+        assert requested[0].after["reason"] == "customer returned the item"
+
+    approver = _principal(project_context.tenant_id, "comp-approver")
+    with _session() as session:
+        done = ActionService(session).approve_execution(
+            project_context.project_id,
+            pending.id,
+            approver,
+            comment="approved",
+        )
+    assert done.status == "succeeded"
+    assert done.compensates_execution_id == original.id
+
+    with _session() as session:
+        compensated = list(
+            session.scalars(
+                select(AuditEvent).where(
+                    AuditEvent.event_type == "action.compensated",
+                    AuditEvent.resource_id == str(original.id),
+                )
+            )
+        )
+        assert len(compensated) == 1
+        assert compensated[0].after["status"] == "succeeded"
+
+    with pytest.raises(ActionAlreadyCompensated), _session() as session:
+        ActionService(session).compensate_execution(
+            project_context.project_id,
+            original.id,
+            {},
+            project_context.principal,
+            idempotency_key="comp-reverse-approval-second",
+            reason="customer returned the item",
+        )

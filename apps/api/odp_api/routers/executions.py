@@ -8,10 +8,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 
-from odp_api.dependencies import ActionServiceDep, PrincipalDep
+from odp_api.dependencies import ActionServiceDep, IdempotencyKeyDep, PrincipalDep
 from odp_api.errors import ERROR_RESPONSES
 from odp_api.outbox_schemas import OutboxEventListResponse, OutboxEventResponse
 from odp_api.schemas import (
+    ActionCompensateRequest,
     ActionDecisionRequest,
     ActionExecutionListResponse,
     ActionExecutionResponse,
@@ -117,6 +118,29 @@ def list_execution_outbox_events_endpoint(
         limit=len(items),
         offset=0,
     )
+
+
+@router.post(
+    "/projects/{project_id}/action-executions/{execution_id}/compensate",
+    response_model=ActionExecutionResponse,
+)
+def compensate_execution_endpoint(
+    project_id: UUID,
+    execution_id: UUID,
+    body: ActionCompensateRequest,
+    idempotency_key: IdempotencyKeyDep,
+    principal: PrincipalDep,
+    service: ActionServiceDep,
+) -> ActionExecutionResponse:
+    execution = service.compensate_execution(
+        project_id,
+        execution_id,
+        body.parameters,
+        principal,
+        idempotency_key=idempotency_key,
+        reason=body.reason,
+    )
+    return ActionExecutionResponse(**execution.to_dict())
 
 
 @router.post(

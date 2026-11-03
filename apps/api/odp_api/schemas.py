@@ -213,6 +213,7 @@ class ActionContractResponse(ApiModel):
     requires_approval: bool
     approval: dict[str, Any] | None = None
     risk_tier: str | None = None
+    compensation: dict[str, Any] | None = None
 
 
 class ActionTestRequest(ApiModel):
@@ -227,6 +228,11 @@ class ActionPreviewResponse(ActionContractResponse):
 
 class ActionExecuteRequest(ApiModel):
     parameters: dict[str, Any] = Field(default_factory=dict)
+
+
+class ActionCompensateRequest(ApiModel):
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    reason: str | None = Field(default=None, max_length=2048)
 
 
 class ActionApprovalResponse(ApiModel):
@@ -255,6 +261,9 @@ class ActionExecutionResponse(ApiModel):
     requested_by: str
     created_at: datetime
     updated_at: datetime
+    compensates_execution_id: uuid.UUID | None = None
+    compensated_by_execution_id: uuid.UUID | None = None
+    compensation_reason: str | None = None
 
 
 class ActionDecisionRequest(ApiModel):

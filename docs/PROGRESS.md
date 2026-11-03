@@ -387,7 +387,7 @@ npm run build
 | D1 | 本体数据绑定：数据集、字段映射、同步骨架             | 完成并验收     |
 | D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 完成并验收（PostgreSQL/REST/CSV、调度/重试、质量指标、血缘） |
 | D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 完成并验收（T1 本体包、T2 四源确定性数据、T3 映射与一键导入） |
-| D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 进行中（T1 投递、T2 执行详情/重放、T3 PostgreSQL 写回绑定） |
+| D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 进行中（T1 投递、T2 执行详情/重放、T3 PostgreSQL 写回绑定、T4 补偿执行；外部确认待补） |
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 待开始        |
 | D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 待开始        |
 | D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot   | 待开始        |
@@ -1251,6 +1251,22 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：全量 `make check` **228 passed**；Web `lint`/`typecheck`/`next build` 通过。真实演示执行 `PRO-00020` 后三个事件全部 `succeeded`，`writeback.erp_production_order_release` 只有一行 `PRO-00020 / released`；重置事件重投后行数仍为 1；执行详情页渲染三个 outbox 事件。
 - 限制：补偿执行（`governance.compensation`）、投递响应体持久化与外部确认 UI 仍待 D4 后续。
 
+### 9.17 D4-T4 交付记录：动作补偿执行（2026-11-03）
+
+- 契约：`governance.compensation` 进入 `ActionContract`（`action`、`window`、`mode`），动作契约 API 与 Web 类型同步返回。
+- 服务：新增 `ActionService.compensate_execution()`。仅允许补偿 `succeeded` 的原执行；补偿动作仍是普通 ActionType，复用参数校验、提交条件、规则、审批、审计与 outbox 副作用。
+- 参数：原执行参数按名称注入补偿参数，调用方覆盖优先；补偿动作中与原目标同类型的 `objectRef` 参数自动填充；`reason` 覆盖同名参数。
+- 治理：`mode=manual` 必须提供非空原因；`automatic` 不需要。`window` 支持 ISO-8601 时长（如 `PT24H`、`P7D`），从原执行 `finished_at`（缺失时 `created_at`）起算，超窗拒绝补偿。
+- 幂等与重试：同一幂等键重复调用返回同一补偿执行；活跃/成功的补偿每个原执行最多一个；失败/拒绝/取消的补偿允许重试。
+- 数据：`action_executions` 新增 `compensates_execution_id` 自引用外键与 `compensation_reason`，迁移 `0010_action_compensation`；执行视图与 API 返回 `compensatesExecutionId`、`compensatedByExecutionId`、`compensationReason`。
+- 审计：补偿执行成功写 `action.compensated`，需要审批时先写 `action.compensation_requested`，两者都关联原执行；补偿动作自身仍写普通 `action.succeeded` 等事件。
+- API：`POST /api/v1/projects/{project_id}/action-executions/{execution_id}/compensate`，请求体 `{parameters, reason}`，需 `Idempotency-Key`。
+- 复用：把 ISO-8601 时长解析抽到 `odp_core.duration.parse_duration_seconds`，outbox 退避与补偿窗口共用。
+- Web：执行详情新增「补偿」面板，展示补偿原执行/补偿执行链接与原因。
+- 测试：`test_action_service_pg.py` 覆盖成功链路、审计、outbox、幂等重放、手工原因、自动模式、窗口过期、无补偿声明、非成功原执行、重复补偿、需审批补偿；`test_api_actions.py` 覆盖端点、幂等键、错误映射与 OpenAPI 路径。
+- 验证：迁移 `0010_action_compensation` 已应用到测试库与演示库，`alembic check` 无差异；全量 `make check` **242 passed**；Web `lint`/`typecheck`/`next build` 通过。
+- 限制：投递响应体持久化与外部确认 UI 仍待 D4 后续。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1390,7 +1406,8 @@ npm run build
 - [x] D4-T1 outbox 投递：webhook/mock 适配器、重试、DLQ、手工重放与查询 API
 - [x] D4-T2 执行详情：关联 outbox 状态、失败原因与页面内重放
 - [x] D4-T3 PostgreSQL 写回：insert/update/upsert/CALL、连接解析、动作写回绑定与演示 ERP 表
-- [ ] D4 补偿执行与外部确认
+- [x] D4-T4 补偿执行：`governance.compensation`、窗口校验、手工原因、审计与执行详情
+- [ ] D4 外部确认（投递响应体持久化与确认 UI）
 - [ ] D5 运行时 v2：查询、对象集、派生、检索
 - [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测
 - [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot
