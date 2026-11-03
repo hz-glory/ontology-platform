@@ -14,6 +14,7 @@ import threading
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -29,7 +30,7 @@ from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
 from odp_core.settings import Settings
 from odp_db import outbox_service as outbox_module
-from odp_db.models import OutboxEvent, Project, Tenant
+from odp_db.models import Connection, OutboxEvent, Project, Tenant
 from odp_db.outbox_service import OutboxService
 from odp_db.session import get_session
 
@@ -235,6 +236,47 @@ def _read_event(context: OutboxContext, event_id: uuid.UUID) -> OutboxEvent:
         return event
 
 
+def _add_postgres_connection(context: OutboxContext) -> uuid.UUID:
+    assert DATABASE_URL is not None
+    with context.session_factory() as session:
+        connection = Connection(
+            tenant_id=context.tenant_id,
+            project_id=context.project_id,
+            name=f"erp-writeback-{uuid.uuid4().hex[:8]}",
+            type="postgresql",
+            config_json={"dsn": DATABASE_URL},
+            status="active",
+        )
+        session.add(connection)
+        session.commit()
+        return connection.id
+
+
+def _postgres_payload(
+    connection_id: uuid.UUID,
+    table: str,
+    *,
+    operation: str = "upsert",
+    keys: list[str] | None = None,
+    values: dict[str, Any] | None = None,
+    retry: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "type": "postgres",
+        "delivery": "outbox",
+        "connectionId": str(connection_id),
+        "operation": operation,
+        "schema": "public",
+        "table": table,
+        "keys": keys or ["id"],
+        "idempotencyColumn": "idempotency_key",
+        "values": values or {"id": "PO-1", "status": "released"},
+    }
+    if retry is not None:
+        payload["retry"] = retry
+    return payload
+
+
 def test_webhook_delivery_succeeds_with_hmac(
     outbox_context: OutboxContext,
     monkeypatch: pytest.MonkeyPatch,
@@ -353,6 +395,143 @@ def test_internal_event_is_marked_delivered(outbox_context: OutboxContext) -> No
 
     assert batch.to_dict() == {"scanned": 1, "delivered": 1, "retried": 0, "dead": 0}
     assert _read_event(outbox_context, event_id).status == "succeeded"
+
+
+def test_postgres_upsert_delivers_and_is_idempotent(
+    outbox_context: OutboxContext,
+) -> None:
+    engine = _engine_or_skip()
+    table = f"writeback_test_{uuid.uuid4().hex[:10]}"
+    connection_id = _add_postgres_connection(outbox_context)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                f'CREATE TABLE public."{table}" ('
+                "id text PRIMARY KEY, "
+                "status text NOT NULL, "
+                "idempotency_key text NOT NULL"
+                ")"
+            )
+        )
+    try:
+        event_id = _add_event(
+            outbox_context,
+            payload=_postgres_payload(connection_id, table),
+            idempotency_key="PO-1:erp:exec-1",
+        )
+
+        with outbox_context.session_factory() as session:
+            first = OutboxService(session).deliver_due()
+        assert first.to_dict() == {
+            "scanned": 1,
+            "delivered": 1,
+            "retried": 0,
+            "dead": 0,
+        }
+        event = _read_event(outbox_context, event_id)
+        assert event.status == "succeeded"
+        assert event.attempts == 1
+        with engine.connect() as connection:
+            row = connection.execute(
+                text(f'SELECT id, status, idempotency_key FROM public."{table}"')
+            ).one()
+        assert row == ("PO-1", "released", "PO-1:erp:exec-1")
+
+        with outbox_context.session_factory() as session:
+            event = session.get(OutboxEvent, event_id)
+            assert event is not None
+            event.status = "pending"
+            event.attempts = 0
+            event.processed_at = None
+            event.available_at = datetime.now(UTC)
+            session.commit()
+
+        with outbox_context.session_factory() as session:
+            second = OutboxService(session).deliver_due()
+        assert second.to_dict() == {
+            "scanned": 1,
+            "delivered": 1,
+            "retried": 0,
+            "dead": 0,
+        }
+        with engine.connect() as connection:
+            count = connection.execute(
+                text(f'SELECT count(*) FROM public."{table}"')
+            ).scalar_one()
+            row = connection.execute(
+                text(f'SELECT status, idempotency_key FROM public."{table}"')
+            ).one()
+        assert count == 1
+        assert row == ("released", "PO-1:erp:exec-1")
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text(f'DROP TABLE IF EXISTS public."{table}"'))
+
+
+def test_postgres_missing_connection_goes_dead(
+    outbox_context: OutboxContext,
+) -> None:
+    event_id = _add_event(
+        outbox_context,
+        payload=_postgres_payload(
+            uuid.uuid4(),
+            "missing_target",
+            retry={"maxAttempts": 5},
+        ),
+    )
+
+    with outbox_context.session_factory() as session:
+        batch = OutboxService(session).deliver_due()
+
+    assert batch.to_dict() == {"scanned": 1, "delivered": 0, "retried": 0, "dead": 1}
+    event = _read_event(outbox_context, event_id)
+    assert event.status == "dead"
+    assert "connection not found" in (event.last_error or "")
+
+
+def test_postgres_update_without_match_goes_dead(
+    outbox_context: OutboxContext,
+) -> None:
+    engine = _engine_or_skip()
+    table = f"writeback_test_{uuid.uuid4().hex[:10]}"
+    connection_id = _add_postgres_connection(outbox_context)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                f'CREATE TABLE public."{table}" ('
+                "id text PRIMARY KEY, "
+                "status text NOT NULL, "
+                "idempotency_key text NOT NULL"
+                ")"
+            )
+        )
+    try:
+        event_id = _add_event(
+            outbox_context,
+            payload=_postgres_payload(
+                connection_id,
+                table,
+                operation="update",
+                values={"id": "PO-MISSING", "status": "released"},
+                retry={"maxAttempts": 5},
+            ),
+        )
+
+        with outbox_context.session_factory() as session:
+            batch = OutboxService(session).deliver_due()
+
+        assert batch.to_dict() == {
+            "scanned": 1,
+            "delivered": 0,
+            "retried": 0,
+            "dead": 1,
+        }
+        event = _read_event(outbox_context, event_id)
+        assert event.status == "dead"
+        assert "matched no rows" in (event.last_error or "")
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text(f'DROP TABLE IF EXISTS public."{table}"'))
 
 
 def test_list_detail_and_replay_validation(outbox_context: OutboxContext) -> None:

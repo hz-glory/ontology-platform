@@ -197,6 +197,14 @@ export function ActionTypeCard({ actionType }: { actionType: ActionTypeIndex }) 
                           {effect.topic ?? effect.template}
                         </p>
                       ) : null}
+                      {effect.type === "postgres" ? (
+                        <p className="mt-2 break-all font-mono text-xs text-ink/55">
+                          {effect.connection ?? "connection"} · {effect.operation ?? "upsert"} ·{" "}
+                          {[effect.schema, effect.table ?? effect.procedure]
+                            .filter(Boolean)
+                            .join(".")}
+                        </p>
+                      ) : null}
                     </li>
                   ))}
                 </ul>

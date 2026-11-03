@@ -38,6 +38,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="re-profile datasets and re-sync mappings whose last run succeeded",
     )
+    parser.add_argument(
+        "--refresh-ontology",
+        action="store_true",
+        help="replace the draft with the current built-in template and publish it",
+    )
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
     return parser
 
@@ -56,6 +61,7 @@ def main(argv: list[str] | None = None) -> None:
                 project_name=args.project_name,
                 max_rows=args.max_rows,
                 refresh=args.refresh,
+                refresh_ontology=args.refresh_ontology,
             )
     except DemoSeedError as exc:
         raise SystemExit(f"demo seed failed: {exc}") from exc

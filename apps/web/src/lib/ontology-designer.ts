@@ -147,10 +147,19 @@ export type SubmissionCriterionDefinition = {
 };
 
 export type SideEffectDefinition = {
-  type: "event" | "webhook" | "notification";
+  type: "event" | "webhook" | "notification" | "postgres";
   topic?: string;
   url?: string;
   template?: string;
+  connection?: string;
+  operation?: "insert" | "update" | "upsert" | "call";
+  schema?: string;
+  table?: string;
+  keys?: string[];
+  values?: Record<string, unknown>;
+  procedure?: string;
+  arguments?: Record<string, unknown>;
+  idempotencyColumn?: string;
   payload?: Record<string, unknown>;
   delivery: "outbox" | "at_least_once" | "exactly_once";
   idempotencyKey: string;
@@ -305,7 +314,12 @@ export const RISK_TIERS = ["low", "medium", "high", "critical"] as const;
 
 export const AUTONOMY_LEVELS = ["L0", "L1", "L2", "L3", "L4", "L5"] as const;
 
-export const SIDE_EFFECT_TYPES = ["event", "webhook", "notification"] as const;
+export const SIDE_EFFECT_TYPES = [
+  "event",
+  "webhook",
+  "notification",
+  "postgres",
+] as const;
 
 export const DELIVERY_MODES = ["outbox", "at_least_once", "exactly_once"] as const;
 

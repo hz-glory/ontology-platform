@@ -387,7 +387,7 @@ npm run build
 | D1 | 本体数据绑定：数据集、字段映射、同步骨架             | 完成并验收     |
 | D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 完成并验收（PostgreSQL/REST/CSV、调度/重试、质量指标、血缘） |
 | D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 完成并验收（T1 本体包、T2 四源确定性数据、T3 映射与一键导入） |
-| D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 进行中（T1 投递基础设施、T2 执行详情/重放） |
+| D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 进行中（T1 投递、T2 执行详情/重放、T3 PostgreSQL 写回绑定） |
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 待开始        |
 | D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 待开始        |
 | D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot   | 待开始        |
@@ -1238,6 +1238,19 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：后端定向测试 38 项通过；Web `lint`、`typecheck`、`next build` 通过；真实 API 返回演示执行 `SmokeApprove` 的 outbox 事件，执行详情页 200。
 - 限制：投递响应体尚未持久化；Action 写回绑定、Postgres 适配器与补偿仍属 D4 后续。
 
+### 9.16 D4-T3 交付记录：PostgreSQL 写回适配器与动作写回绑定（2026-11-03）
+
+- 连接解析：新增 `packages/db/odp_db/connection_config.py`，从项目连接（`dsn`/`url` 或 host/port/database/username/password）统一生成 SQLAlchemy 引擎；集成服务与 outbox 共用，避免两套 DSN 逻辑。
+- 适配器：`outbox_service` 新增 `postgres` 副作用，支持 `insert`/`update`/`upsert`/`call`（存储过程）。`insert` 带 keys 时使用 `ON CONFLICT DO NOTHING`；`upsert` 使用 `ON CONFLICT DO UPDATE`；`update` 无匹配行视为不可重试失败；`call` 通过 `CALL` 执行。模式/表/列/过程名做标识符校验，值通过绑定参数写入；连接必须属于当前项目且类型为 `postgresql`。
+- 幂等：`idempotencyColumn` 自动写入 outbox 的 `idempotencyKey`；演示 upsert 以 `production_order_id` 为键，重复投递不会产生重复行。
+- 写回绑定：动作副作用新增 `postgres` 声明（`connection`、`operation`、`schema`、`table`/`procedure`、`keys`、`values`/`arguments`、`idempotencyColumn`）；执行时解析项目连接并写入 outbox payload 的 `connectionId`。连接不存在、类型不符或字段缺失在执行阶段以 `ACTION_VALIDATION_FAILED` 拒绝。
+- 演示：`ReleaseProductionOrder` 声明三个副作用：内部事件、ERP PostgreSQL upsert、MES `mock://` webhook；`make demo-seed` 创建 `erp-writeback` 连接与 `writeback.erp_production_order_release` 表（共 5 个连接），`--refresh-ontology` 可把最新模板发布到已有演示项目。
+- 演示吞吐：批量导入会为每个对象写 `object.synced` 变更事件；演示 seed 在导入后清理本项目未投递的该类事件（结果字段 `discardedEvents`），避免 20 万级内部事件把真实写回排到数小时之后；真实动作副作用不受影响。
+- Web：动作设计器支持新增/编辑 `postgres` 副作用；动作卡片展示连接、操作与目标表/存储过程。
+- 测试：`test_outbox_service_pg.py` 新增 PostgreSQL upsert 幂等、缺少连接 DLQ、update 无匹配 DLQ；`test_action_service_pg.py` 覆盖连接解析、payload `connectionId` 与缺失连接拒绝；`test_demo_seed_pg.py` 断言 5 个连接、模板刷新与内部事件清理。
+- 验证：全量 `make check` **228 passed**；Web `lint`/`typecheck`/`next build` 通过。真实演示执行 `PRO-00020` 后三个事件全部 `succeeded`，`writeback.erp_production_order_release` 只有一行 `PRO-00020 / released`；重置事件重投后行数仍为 1；执行详情页渲染三个 outbox 事件。
+- 限制：补偿执行（`governance.compensation`）、投递响应体持久化与外部确认 UI 仍待 D4 后续。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1376,7 +1389,8 @@ npm run build
 - [x] D3-T3 映射 YAML、一键导入、演示项目 seed 与 `make demo-seed`
 - [x] D4-T1 outbox 投递：webhook/mock 适配器、重试、DLQ、手工重放与查询 API
 - [x] D4-T2 执行详情：关联 outbox 状态、失败原因与页面内重放
-- [ ] D4 写回绑定、补偿与 Postgres 适配器
+- [x] D4-T3 PostgreSQL 写回：insert/update/upsert/CALL、连接解析、动作写回绑定与演示 ERP 表
+- [ ] D4 补偿执行与外部确认
 - [ ] D5 运行时 v2：查询、对象集、派生、检索
 - [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测
 - [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot

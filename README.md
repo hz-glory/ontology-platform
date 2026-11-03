@@ -101,12 +101,16 @@ employee skill, and certification. Output uses a fixed seed and anchor, is
 byte-for-byte reproducible, and is covered by count, determinism, foreign-key,
 and trace-chain tests. D3-T3 adds a declarative demo mapping
 (`schema/examples/discrete-manufacturing.demo-mapping.yaml`) covering 31 tables,
-269 properties, and 48 links, plus `make demo-seed`: it creates CSV connections,
-file datasets, and object mappings for the `manufacturing-demo` project,
-synchronizes objects in dependency order, materializes the parent-to-child links,
-and verifies the full sales-order-to-employee-qualification trace. Re-running the
-seed is idempotent and skips mappings whose last sync succeeded. Authentication,
-multi-tenancy,
+269 properties, and 48 links, plus `make demo-seed`: it creates four CSV
+connections, a PostgreSQL `erp-writeback` connection, file datasets, and object
+mappings for the `manufacturing-demo` project, creates the ERP
+`writeback.erp_production_order_release` table, synchronizes objects in
+dependency order, materializes the parent-to-child links, and verifies the full
+sales-order-to-employee-qualification trace. Re-running the seed is idempotent
+and skips mappings whose last sync succeeded; `--refresh-ontology` republishes
+the current template for an existing demo project. `ReleaseProductionOrder`
+writes the ontology object, an ERP PostgreSQL upsert row, and a MES `mock://`
+webhook through the outbox. Authentication, multi-tenancy,
 members, groups, and onboarding are deferred to D9 after the demo is complete,
 but remain release gates.
 
@@ -120,8 +124,8 @@ Current implementation status and the next-session handoff are tracked in
 | Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` + `0003_object_instances` + `0004_csv_imports` + `0005_action_executions` + `0006_datasets_and_mappings` + `0007_sync_scheduling` + `0008_dataset_quality` + `0009_outbox_delivery` |
 | Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, retail and discrete-manufacturing reference packs, ontology browser, visual ontology map, YAML draft editing loop, Web version rollback, full T9 form designer, instance-aware destructive publish guards |
 | Objects | Persisted object/link instances, manual create/update/archive, CSV preview/async import, insert/upsert, row-level error reports, cancellation, retention purge, foreign-key relationship materialization, field validation, title recomputation, soft archive, revisions, idempotency, audit, outbox; filters/sorts, object audit timeline, Web data browser and generated forms; archived instances still protect published schema; dataset-driven full/incremental sync with watermark, tombstone, idempotent upsert, and row-level errors |
-| Integration | PostgreSQL, REST/JSON, and CSV/file connections with redacted credentials and test endpoints, dataset profiling (REST recordsPath, inferred types/PK/samples, null counts, distinct/cardinality counts, CSV delimiter/encoding and base-path safety), object/property/link mapping validation and preview, full/incremental sync with watermark parameters, sync runs and row-level error queries, scheduled/retried sync on the job queue, and live lineage with unmapped-object detection; outbox delivery with webhook/mock adapters, HMAC signing, exponential retry, dead-letter and manual replay |
-| Demo data | Deterministic ERP/MES/CRM/HRM CSV trees (32 tables) with fixed seed/anchor, exact counts (2,000 sales orders, 5,000 production orders, 20,000 work orders), manifest primary keys, byte-stable output, cross-source foreign-key checks, and a walkable sales-order-to-certification trace; declarative 31-table/269-property/48-link demo mapping and idempotent `make demo-seed` import (210k objects, 364k links) into the `manufacturing-demo` project |
+| Integration | PostgreSQL, REST/JSON, and CSV/file connections with redacted credentials and test endpoints, dataset profiling (REST recordsPath, inferred types/PK/samples, null counts, distinct/cardinality counts, CSV delimiter/encoding and base-path safety), object/property/link mapping validation and preview, full/incremental sync with watermark parameters, sync runs and row-level error queries, scheduled/retried sync on the job queue, and live lineage with unmapped-object detection; outbox delivery with event/webhook/postgres adapters, HMAC signing, PostgreSQL insert/update/upsert/CALL writeback with idempotency keys, exponential retry, dead-letter and manual replay |
+| Demo data | Deterministic ERP/MES/CRM/HRM CSV trees (32 tables) with fixed seed/anchor, exact counts (2,000 sales orders, 5,000 production orders, 20,000 work orders), manifest primary keys, byte-stable output, cross-source foreign-key checks, and a walkable sales-order-to-certification trace; declarative 31-table/269-property/48-link demo mapping and idempotent `make demo-seed` import (210k objects, 364k links, 5 connections including `erp-writeback`) into the `manufacturing-demo` project |
 | API | `/api/v1` ontology draft/version/template/index endpoints, object list/detail/create/update/archive/link/audit endpoints with filters and sorts, CSV preview/list/detail/cancel/error-download endpoints, action contract/test/execute endpoints, action execution log/detail, execution outbox events and approval inbox/decision endpoints, connection/dataset/mapping/preview/sync/sync-run/lineage endpoints, outbox event list/detail/replay endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
 | Local stack | Docker Compose + `make dev` |
 | Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
@@ -272,8 +276,12 @@ E1–E3 are complete and accepted; D1 is complete (backend plus the Web
 integration workbench) and D2 is complete with scheduled sync, retry, lineage,
 PostgreSQL/REST/CSV connectors, and dataset quality metrics. D3-T1 delivered the
 manufacturing pack, D3-T2 delivered its deterministic four-source data set, and
-D3-T3 delivered the declarative mapping, one-click import, and `make demo-seed`;
-the next step is outbound writeback, query/object-set runtime, and the AI agent
+D3-T3 delivered the declarative mapping, one-click import, and `make demo-seed`.
+D4-T1/T2 delivered outbox delivery with retry, DLQ, and execution-detail replay;
+D4-T3 added the PostgreSQL writeback adapter and action writeback bindings, so
+`ReleaseProductionOrder` now updates the ontology, writes the ERP table, and calls
+the MES mock webhook without duplicate rows on retry. Compensation and external
+acknowledgement remain before moving to the query/object-set runtime and AI agent
 layer. The goal
 is a repeatable customer demo by D8; authentication and multi-tenancy move to D9.
 

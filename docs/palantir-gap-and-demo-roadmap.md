@@ -131,7 +131,7 @@
 | 实体解析/去重 | Entity resolution | ✗ | 供应商/客户多源合并、黄金记录 | P1 |
 | 多源冲突策略 | Source priority | ✗ | 按属性优先级/最后写入/人工裁决 | P1 |
 | 数据质量 | Data health | ◐ 剖析指标 | 必填/类型/枚举/唯一/引用完整性规则与隔离区后续 | **P0** |
-| 血缘 | Lineage | ✅ | connection→dataset→object→action；external target 待 D4 | **P0** |
+| 血缘 | Lineage | ✅ | connection→dataset→object→action；外部目标由 D4 写回衔接 | **P0** |
 | 写回外部系统 | Writeback | ✗ outbox 只写入库 | 适配器、签名、重试、DLQ、补偿 | **P0** |
 | 流式/Kafka | Streaming | ✗ | 演示不需要，P2 | P2 |
 | CDC/Debezium | CDC | ✗ | P1 再做 | P1 |
@@ -158,8 +158,8 @@
 | 参数/条件/规则 | Action Type | ✅ | 每个动作最多一个 objectRef | — |
 | 事务/回滚/幂等 | Action runtime | ✅ | 无 | — |
 | 审批/quorum | Approvals | ✅ 运行时 | 无审批箱 UI、无超时升级 | P1 |
-| outbox 投递 | Side effects | ✅ consumer + webhook/mock + 重试/DLQ/重放 | 写回绑定、补偿、外部确认 UI | **P0** |
-| 外部写回绑定 | Writeback | ✗ | Action→ERP/MES 的适配与确认 | **P0** |
+| outbox 投递 | Side effects | ✅ consumer + event/webhook/postgres 适配器 + 重试/DLQ/重放 | 补偿、外部确认 UI | **P0** |
+| 外部写回绑定 | Writeback | ✅ PostgreSQL insert/update/upsert/CALL + webhook；连接、字段、幂等键 | REST 响应映射模板、补偿 | **P0** |
 | 补偿动作 | Compensation | ◐ schema 有声明 | 无执行、无窗口校验 | P1 |
 | 函数规则 | Function rule | ◐ schema 可声明 | 无运行时；发布时应明确拒绝 | P1 |
 | Query/Function | Query Type | ✗ | 无 SQL/Python 查询执行 | P1 |
@@ -309,7 +309,7 @@ D9 认证/多租户/产品化（原 E4）
 - [ ] 断点续跑与 DLQ。
 - [x] 调度：复用 `job_queue`，支持手动/每小时/每日；运行历史与错误详情。
 - [ ] 数据质量规则：必填/类型/枚举/唯一/引用完整性；错误行隔离与下载。
-- [x] 血缘：connection → dataset → object type → action；Web 可查（external target 待 D4）。
+- [x] 血缘：connection → dataset → object type → action；Web 可查（外部目标由 D4 写回衔接）。
 - [x] 验收：两个 PostgreSQL schema（模拟 ERP/MES）→ 定时增量同步 → 失败注入后重试成功 → 血缘页面能追到源表。
 
 #### D3：制造业本体包 + 模拟系统
@@ -327,11 +327,11 @@ D9 认证/多租户/产品化（原 E4）
 #### D4：写回与 outbox 投递
 
 - [x] outbox consumer：投递状态、重试（指数退避）、最大次数、DLQ、手工重放。
-- [ ] 适配器：`rest`（JSON/HMAC）、`postgres`（upsert/存储过程）、`mock`（演示用 MES/ERP 端点）。
-- [ ] Action 写回绑定：目标系统、操作、字段映射、幂等键透传、响应映射。
+- [x] 适配器：`rest`（JSON/HMAC）、`postgres`（insert/update/upsert/CALL）、`mock`（演示用 MES/ERP 端点）。
+- [x] Action 写回绑定：目标系统、操作、字段映射、幂等键透传；响应映射模板待补。
 - [ ] 补偿：`governance.compensation` 可执行；窗口校验；补偿也走审计/日志。
 - [x] 执行详情展示：本体写入、outbox、外部确认/失败原因。
-- [ ] 验收：`ReleaseProductionOrder` 同时更新本体 + 调 MES mock + 写 ERP 表；重试不重复；断网后进入 DLQ 并可重放。
+- [x] 验收：`ReleaseProductionOrder` 同时更新本体 + 调 MES mock + 写 ERP 表；重试不重复；断网后进入 DLQ 并可重放（补偿除外）。
 
 #### D5：运行时 v2（查询、对象集、检索）
 

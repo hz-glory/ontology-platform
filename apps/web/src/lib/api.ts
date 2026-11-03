@@ -194,6 +194,16 @@ export type SideEffect = {
   type?: string;
   topic?: string;
   template?: string;
+  url?: string;
+  connection?: string;
+  operation?: string;
+  schema?: string;
+  table?: string;
+  keys?: string[];
+  values?: Record<string, unknown>;
+  procedure?: string;
+  arguments?: Record<string, unknown>;
+  idempotencyColumn?: string;
   delivery?: string;
 };
 

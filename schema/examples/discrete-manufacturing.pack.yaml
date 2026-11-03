@@ -2757,6 +2757,28 @@ spec:
             productId: "$productionOrder.productId"
           delivery: outbox
           idempotencyKey: "$productionOrder.productionOrderId:$action.id"
+        - type: postgres
+          connection: erp-writeback
+          operation: upsert
+          schema: writeback
+          table: erp_production_order_release
+          keys: [production_order_id]
+          idempotencyColumn: idempotency_key
+          values:
+            production_order_id: "$productionOrder.productionOrderId"
+            product_id: "$productionOrder.productId"
+            status: released
+            released_at: "$now"
+          delivery: outbox
+          idempotencyKey: "$productionOrder.productionOrderId:erp:$action.id"
+        - type: webhook
+          url: mock://mes/production-orders/release
+          payload:
+            productionOrderId: "$productionOrder.productionOrderId"
+            productId: "$productionOrder.productId"
+            status: released
+          delivery: outbox
+          idempotencyKey: "$productionOrder.productionOrderId:mes:$action.id"
       permissions:
         execute:
           roles: [operator]

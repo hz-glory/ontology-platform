@@ -87,6 +87,19 @@ export function ActionEffectsEditor({
     if (type !== "notification") {
       delete next.template;
     }
+    if (type !== "postgres") {
+      delete next.connection;
+      delete next.operation;
+      delete next.schema;
+      delete next.table;
+      delete next.keys;
+      delete next.values;
+      delete next.procedure;
+      delete next.arguments;
+      delete next.idempotencyColumn;
+    } else {
+      next.operation = next.operation ?? "upsert";
+    }
     onSideEffectsChange(
       sideEffects.map((effect, effectIndex) => (effectIndex === index ? next : effect)),
     );
@@ -243,7 +256,7 @@ export function ActionEffectsEditor({
 
       <Section
         title="副作用"
-        description="动作成功后的事件、Webhook 或通知。payload 支持 $ 表达式和合法 JSON；delivery 与 idempotencyKey 是可靠投递的基础。"
+        description="动作成功后的事件、Webhook、通知或 PostgreSQL 写回。payload/values 支持 $ 表达式和合法 JSON；delivery 与 idempotencyKey 是可靠投递的基础。"
         actions={
           <button
             type="button"
@@ -330,6 +343,84 @@ export function ActionEffectsEditor({
                       className="md:col-span-2"
                     />
                   ) : null}
+                  {effect.type === "postgres" ? (
+                    <>
+                      <TextField
+                        label="Connection"
+                        value={effect.connection ?? ""}
+                        onChange={(value) => updateEffect(index, { connection: value })}
+                        placeholder="erp-writeback"
+                        mono
+                      />
+                      <SelectField
+                        label="Operation"
+                        value={effect.operation ?? "upsert"}
+                        onChange={(value) =>
+                          updateEffect(index, {
+                            operation: value as SideEffectDefinition["operation"],
+                          })
+                        }
+                        options={["insert", "update", "upsert", "call"].map(
+                          (operation) => ({ value: operation, label: operation }),
+                        )}
+                      />
+                      {effect.operation === "call" ? (
+                        <TextField
+                          label="Procedure"
+                          value={effect.procedure ?? ""}
+                          onChange={(value) =>
+                            updateEffect(index, { procedure: value })
+                          }
+                          placeholder="release_production_order"
+                          mono
+                          className="md:col-span-2"
+                        />
+                      ) : (
+                        <>
+                          <TextField
+                            label="Schema"
+                            value={effect.schema ?? ""}
+                            onChange={(value) =>
+                              updateEffect(index, { schema: value })
+                            }
+                            placeholder="writeback"
+                            mono
+                          />
+                          <TextField
+                            label="Table"
+                            value={effect.table ?? ""}
+                            onChange={(value) => updateEffect(index, { table: value })}
+                            placeholder="erp_production_order_release"
+                            mono
+                          />
+                          <TextField
+                            label="Keys"
+                            value={(effect.keys ?? []).join(", ")}
+                            onChange={(value) =>
+                              updateEffect(index, {
+                                keys: value
+                                  .split(",")
+                                  .map((key) => key.trim())
+                                  .filter(Boolean),
+                              })
+                            }
+                            placeholder="production_order_id"
+                            mono
+                            className="md:col-span-2"
+                          />
+                          <TextField
+                            label="Idempotency column"
+                            value={effect.idempotencyColumn ?? ""}
+                            onChange={(value) =>
+                              updateEffect(index, { idempotencyColumn: value })
+                            }
+                            placeholder="idempotency_key"
+                            mono
+                          />
+                        </>
+                      )}
+                    </>
+                  ) : null}
                   <TextField
                     label="Idempotency key"
                     value={effect.idempotencyKey}
@@ -360,13 +451,35 @@ export function ActionEffectsEditor({
                   />
                 </div>
                 <div className="mt-4">
-                  <KeyValueEditor
-                    label="Payload"
-                    value={effect.payload}
-                    onChange={(payload) => updateEffect(index, { payload })}
-                    addLabel="添加字段"
-                    hint="payload 会作为事件/请求体发送；合法 JSON 会按 JSON 解析。"
-                  />
+                  {effect.type === "postgres" ? (
+                    effect.operation === "call" ? (
+                      <KeyValueEditor
+                        label="Arguments"
+                        value={effect.arguments}
+                        onChange={(nextArguments) =>
+                          updateEffect(index, { arguments: nextArguments })
+                        }
+                        addLabel="添加参数"
+                        hint="存储过程参数；合法 JSON 会按 JSON 解析。"
+                      />
+                    ) : (
+                      <KeyValueEditor
+                        label="Values"
+                        value={effect.values}
+                        onChange={(values) => updateEffect(index, { values })}
+                        addLabel="添加字段"
+                        hint="写入目标表的列值；支持 $ 表达式。"
+                      />
+                    )
+                  ) : (
+                    <KeyValueEditor
+                      label="Payload"
+                      value={effect.payload}
+                      onChange={(payload) => updateEffect(index, { payload })}
+                      addLabel="添加字段"
+                      hint="payload 会作为事件/请求体发送；合法 JSON 会按 JSON 解析。"
+                    />
+                  )}
                 </div>
               </article>
             ))}

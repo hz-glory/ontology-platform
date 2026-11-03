@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from odp_core.auth import Principal
@@ -41,10 +42,12 @@ from odp_db.models import (
     ObjectLink,
     ObjectMapping,
     ObjectRecord,
+    OutboxEvent,
     Project,
     SyncRun,
     Tenant,
 )
+from odp_db.ontology_service import DraftNotFound, OntologyService
 from odp_db.seed import SeedResult, seed_demo
 
 DEFAULT_TENANT_SLUG = "acme"
@@ -52,6 +55,9 @@ DEFAULT_TENANT_NAME = "Acme"
 DEFAULT_PROJECT_SLUG = "manufacturing-demo"
 DEFAULT_PROJECT_NAME = "Discrete Manufacturing Demo"
 DEFAULT_DATA_DIR = Path("demo-data/manufacturing")
+DEFAULT_WRITEBACK_CONNECTION = "erp-writeback"
+WRITEBACK_SCHEMA = "writeback"
+WRITEBACK_TABLE = "erp_production_order_release"
 
 
 class DemoSeedError(RuntimeError):
@@ -72,6 +78,7 @@ class ManufacturingSeedResult:
     objects: int
     links: int
     trace: dict[str, str]
+    discarded_events: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -87,6 +94,7 @@ class ManufacturingSeedResult:
             "objects": self.objects,
             "links": self.links,
             "trace": dict(self.trace),
+            "discardedEvents": self.discarded_events,
         }
 
 
@@ -158,6 +166,90 @@ def _ensure_connection(
         view = ConnectionView.from_record(existing)
     service.test_connection(project.id, view.id, principal)
     return service.get_connection(project.id, view.id, principal), created
+
+
+def _discard_pending_sync_events(
+    session: Session,
+    project_id: uuid.UUID,
+) -> int:
+    """Drop undelivered per-row sync change events.
+
+    Bulk import emits one ``object.synced`` outbox row per object. Nothing
+    consumes those change events, and a full demo import would leave hundreds
+    of thousands of them queued ahead of real side effects (writebacks,
+    webhooks), delaying delivery for hours. Real action side effects are never
+    touched; only the demo project's pending sync feed is discarded.
+    """
+
+    result = session.execute(
+        delete(OutboxEvent).where(
+            OutboxEvent.project_id == project_id,
+            OutboxEvent.topic == "object.synced",
+            OutboxEvent.status == "pending",
+        )
+    )
+    session.commit()
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
+def _ensure_writeback_target(session: Session) -> str:
+    """Create the demo ERP writeback table and return its DSN."""
+
+    session.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{WRITEBACK_SCHEMA}"'))
+    session.execute(
+        text(
+            f'CREATE TABLE IF NOT EXISTS "{WRITEBACK_SCHEMA}"."{WRITEBACK_TABLE}" ('
+            "production_order_id text PRIMARY KEY, "
+            "product_id text, "
+            "status text NOT NULL, "
+            "released_at timestamptz, "
+            "idempotency_key text NOT NULL"
+            ")"
+        )
+    )
+    session.commit()
+    bind = session.get_bind()
+    engine = bind if isinstance(bind, Engine) else bind.engine
+    return engine.url.render_as_string(hide_password=False)
+
+
+def _ensure_writeback_connection(
+    service: IntegrationService,
+    session: Session,
+    project: Project,
+    dsn: str,
+    principal: Principal,
+) -> ConnectionView:
+    """Create or refresh the demo PostgreSQL writeback connection."""
+
+    config = {"dsn": dsn}
+    existing = session.scalar(
+        select(Connection).where(
+            Connection.project_id == project.id,
+            Connection.name == DEFAULT_WRITEBACK_CONNECTION,
+        )
+    )
+    if existing is None:
+        view = service.create_connection(
+            project.id,
+            name=DEFAULT_WRITEBACK_CONNECTION,
+            type="postgresql",
+            config=config,
+            secret_ref=None,
+            principal=principal,
+        )
+    else:
+        if existing.type != "postgresql":
+            raise DemoSeedError(
+                f"connection {DEFAULT_WRITEBACK_CONNECTION!r} exists with type "
+                f"{existing.type!r}"
+            )
+        existing.config_json = config
+        existing.status = "untested"
+        existing.last_error = None
+        session.commit()
+        view = ConnectionView.from_record(existing)
+    return service.test_connection(project.id, view.id, principal)
 
 
 def _ensure_dataset(
@@ -453,6 +545,7 @@ def seed_manufacturing_demo(
     project_name: str = DEFAULT_PROJECT_NAME,
     max_rows: int | None = None,
     refresh: bool = False,
+    refresh_ontology: bool = False,
 ) -> ManufacturingSeedResult:
     """Create the demo project and import all generated manufacturing sources."""
 
@@ -485,6 +578,33 @@ def seed_manufacturing_demo(
         tenant_id=context.tenant.id,
         display_name="Manufacturing Demo Seed",
     )
+    if refresh_ontology and not seed_result.created_ontology:
+        ontology = OntologyService(session)
+        try:
+            current_draft = ontology.get_draft(context.project.id, principal)
+            expected_revision = current_draft.revision
+        except DraftNotFound:
+            expected_revision = None
+        install = ontology.install_template(
+            context.project.id,
+            config.template,
+            principal,
+            expected_revision=expected_revision,
+            on_conflict="skip",
+            replace_existing=True,
+        )
+        published = ontology.publish(
+            context.project.id,
+            install.draft.revision,
+            principal,
+        )
+        seed_result = SeedResult(
+            tenant_slug=seed_result.tenant_slug,
+            project_slug=seed_result.project_slug,
+            ontology_version=published.published.version,
+            created_ontology=False,
+            template_warnings=seed_result.template_warnings,
+        )
     integration = IntegrationService(session)
 
     connections: dict[str, ConnectionView] = {}
@@ -498,6 +618,14 @@ def seed_manufacturing_demo(
             principal,
         )
         connections[source.key] = connection_view
+
+    _ensure_writeback_connection(
+        integration,
+        session,
+        context.project,
+        _ensure_writeback_target(session),
+        principal,
+    )
 
     datasets: dict[str, DatasetView] = {}
     for source in config.sources:
@@ -544,6 +672,8 @@ def seed_manufacturing_demo(
             max_rows=max_rows,
         )
         synced += 1
+
+    discarded_events = _discard_pending_sync_events(session, context.project.id)
 
     integration.rematerialize_links(
         context.project.id,
@@ -593,6 +723,7 @@ def seed_manufacturing_demo(
         objects=int(object_count or 0),
         links=int(link_count or 0),
         trace=trace,
+        discarded_events=discarded_events,
     )
 
 
@@ -600,6 +731,9 @@ __all__ = [
     "DEFAULT_DATA_DIR",
     "DEFAULT_PROJECT_SLUG",
     "DEFAULT_TENANT_SLUG",
+    "DEFAULT_WRITEBACK_CONNECTION",
+    "WRITEBACK_SCHEMA",
+    "WRITEBACK_TABLE",
     "DemoSeedError",
     "ManufacturingSeedResult",
     "seed_manufacturing_demo",

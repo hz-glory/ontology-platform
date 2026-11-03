@@ -526,10 +526,35 @@
       "type": "object",
       "required": ["type", "delivery", "idempotencyKey"],
       "properties": {
-        "type": { "type": "string", "enum": ["event", "webhook", "notification"] },
+        "type": {
+          "type": "string",
+          "enum": ["event", "webhook", "notification", "postgres"]
+        },
         "topic": { "type": "string" },
         "url": { "type": "string" },
         "template": { "type": "string" },
+        "connection": { "type": "string", "minLength": 1 },
+        "operation": {
+          "type": "string",
+          "enum": ["insert", "update", "upsert", "call"]
+        },
+        "schema": { "type": "string", "minLength": 1 },
+        "table": { "type": "string", "minLength": 1 },
+        "keys": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "procedure": { "type": "string", "minLength": 1 },
+        "arguments": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "idempotencyColumn": { "type": "string", "minLength": 1 },
         "payload": {
           "type": "object",
           "additionalProperties": {}
@@ -561,6 +586,32 @@
         {
           "if": { "properties": { "type": { "const": "notification" } }, "required": ["type"] },
           "then": { "required": ["template"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "postgres" } }, "required": ["type"] },
+          "then": {
+            "required": ["connection", "operation"],
+            "allOf": [
+              {
+                "if": { "properties": { "operation": { "const": "call" } }, "required": ["operation"] },
+                "then": { "required": ["procedure"] }
+              },
+              {
+                "if": {
+                  "properties": { "operation": { "enum": ["insert", "update", "upsert"] } },
+                  "required": ["operation"]
+                },
+                "then": { "required": ["table", "values"] }
+              },
+              {
+                "if": {
+                  "properties": { "operation": { "enum": ["update", "upsert"] } },
+                  "required": ["operation"]
+                },
+                "then": { "required": ["keys"] }
+              }
+            ]
+          }
         }
       ]
     },

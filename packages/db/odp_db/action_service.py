@@ -37,6 +37,7 @@ from odp_db.models import (
     ActionExecution,
     ActionTypeIndex,
     AuditEvent,
+    Connection,
     LinkTypeIndex,
     ObjectLink,
     ObjectRecord,
@@ -71,6 +72,8 @@ _SIDE_EFFECT_REF_PATTERN = re.compile(
 _SIDE_EFFECT_TOKEN_PATTERN = re.compile(
     r"\$([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)"
 )
+_POSTGRES_OPERATIONS = frozenset({"insert", "update", "upsert", "call"})
+_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
 
 
 class ActionServiceError(OntologyServiceError):
@@ -1967,6 +1970,7 @@ class ActionService:
             topic = effect.get("topic")
             if not isinstance(topic, str) or not topic:
                 topic = str(effect.get("url") or effect_type)
+            binding: dict[str, Any] = {}
             try:
                 payload = self._resolve_side_effect_value(
                     effect.get("payload") or {},
@@ -1974,6 +1978,14 @@ class ActionService:
                     created,
                     index=index,
                 )
+                if effect_type == "postgres":
+                    binding = self._postgres_side_effect_payload(
+                        project,
+                        effect,
+                        context,
+                        created,
+                        index=index,
+                    )
                 raw_key = effect.get("idempotencyKey")
                 if isinstance(raw_key, str) and raw_key:
                     key = self._resolve_side_effect_template(
@@ -1994,6 +2006,9 @@ class ActionService:
 
             if not isinstance(payload, dict):
                 payload = {"value": payload}
+            if effect_type == "postgres" and not isinstance(effect.get("topic"), str):
+                target = binding.get("table") or binding.get("procedure")
+                topic = f"postgres.{target}" if target else "postgres"
             retry = effect.get("retry")
             if effect_type != "event" or delivery != "outbox" or isinstance(retry, Mapping):
                 wrapped: dict[str, Any] = {
@@ -2003,6 +2018,7 @@ class ActionService:
                     "template": effect.get("template"),
                     "payload": payload,
                 }
+                wrapped.update(binding)
                 if isinstance(retry, Mapping):
                     wrapped["retry"] = copy.deepcopy(dict(retry))
                 payload = wrapped
@@ -2033,6 +2049,115 @@ class ActionService:
                 }
             )
         return written
+
+    def _postgres_side_effect_payload(
+        self,
+        project: Project,
+        effect: Mapping[str, Any],
+        context: Mapping[str, Any],
+        created: Mapping[str, dict[str, Any]],
+        *,
+        index: int,
+    ) -> dict[str, Any]:
+        """Resolve a PostgreSQL writeback binding into an outbox-safe payload."""
+
+        def invalid(message: str) -> ActionValidationFailed:
+            return ActionValidationFailed(
+                [
+                    ActionValidationIssue(
+                        path=f"sideEffects[{index}]",
+                        code="INVALID_SIDE_EFFECT",
+                        message=message,
+                    )
+                ]
+            )
+
+        connection_name = effect.get("connection")
+        if not isinstance(connection_name, str) or not connection_name.strip():
+            raise invalid("postgres side effect requires a connection name")
+        connection = self.session.scalar(
+            select(Connection).where(
+                Connection.project_id == project.id,
+                Connection.name == connection_name.strip(),
+            )
+        )
+        if connection is None:
+            raise invalid(f"postgres connection not found: {connection_name}")
+        if connection.type != "postgresql":
+            raise invalid(
+                f"connection {connection.name!r} is {connection.type!r}, not 'postgresql'"
+            )
+
+        operation = effect.get("operation")
+        if not isinstance(operation, str) or operation not in _POSTGRES_OPERATIONS:
+            raise invalid(f"unsupported postgres operation: {operation!r}")
+        binding: dict[str, Any] = {
+            "connectionId": str(connection.id),
+            "connection": connection.name,
+            "operation": operation,
+        }
+
+        schema = effect.get("schema")
+        if schema is not None:
+            if not isinstance(schema, str) or not _IDENTIFIER_PATTERN.fullmatch(schema):
+                raise invalid(f"invalid postgres schema: {schema!r}")
+            binding["schema"] = schema
+
+        if operation == "call":
+            procedure = effect.get("procedure")
+            if not isinstance(procedure, str) or not _IDENTIFIER_PATTERN.fullmatch(
+                procedure
+            ):
+                raise invalid(f"invalid postgres procedure: {procedure!r}")
+            arguments = self._resolve_side_effect_value(
+                effect.get("arguments") or {},
+                context,
+                created,
+                index=index,
+            )
+            if not isinstance(arguments, dict):
+                raise invalid("postgres arguments must be an object")
+            binding["procedure"] = procedure
+            binding["arguments"] = arguments
+            return binding
+
+        table = effect.get("table")
+        if not isinstance(table, str) or not _IDENTIFIER_PATTERN.fullmatch(table):
+            raise invalid(f"invalid postgres table: {table!r}")
+        values = self._resolve_side_effect_value(
+            effect.get("values") or {},
+            context,
+            created,
+            index=index,
+        )
+        if not isinstance(values, dict) or not values:
+            raise invalid("postgres side effect requires values")
+        keys = effect.get("keys")
+        if keys is not None:
+            if (
+                not isinstance(keys, list)
+                or not keys
+                or not all(
+                    isinstance(key, str) and _IDENTIFIER_PATTERN.fullmatch(key)
+                    for key in keys
+                )
+            ):
+                raise invalid("postgres keys must be a non-empty array of columns")
+            binding["keys"] = list(keys)
+        elif operation in {"update", "upsert"}:
+            raise invalid(f"postgres {operation} requires keys")
+        idempotency_column = effect.get("idempotencyColumn")
+        if idempotency_column is not None:
+            if not isinstance(
+                idempotency_column, str
+            ) or not _IDENTIFIER_PATTERN.fullmatch(idempotency_column):
+                raise invalid(
+                    f"invalid postgres idempotencyColumn: {idempotency_column!r}"
+                )
+            binding["idempotencyColumn"] = idempotency_column
+        binding["table"] = table
+        binding["values"] = values
+        return binding
 
     def _resolve_side_effect_value(
         self,

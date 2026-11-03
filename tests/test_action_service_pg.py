@@ -34,6 +34,7 @@ from odp_db.models import (
     ActionApprovalVote,
     ActionExecution,
     AuditEvent,
+    Connection,
     ObjectLink,
     ObjectRecord,
     OutboxEvent,
@@ -1119,6 +1120,132 @@ def test_execute_writes_one_outbox_event_per_side_effect(
             )
             == 1
         )
+
+
+def test_postgres_writeback_binding_resolves_connection_and_values(
+    project_context: ProjectContext,
+) -> None:
+    connection_name = f"erp-writeback-{project_context.project_id.hex[:8]}"
+    with _session() as session:
+        session.add(
+            Connection(
+                tenant_id=project_context.tenant_id,
+                project_id=project_context.project_id,
+                name=connection_name,
+                type="postgresql",
+                config_json={"dsn": "postgresql+psycopg://example.invalid/erp"},
+                status="active",
+            )
+        )
+        session.commit()
+        connection_id = session.scalar(
+            select(Connection.id).where(Connection.name == connection_name)
+        )
+    assert connection_id is not None
+
+    def action(api_name: str, target_connection: str) -> dict[str, Any]:
+        return {
+            "apiName": api_name,
+            "displayName": api_name,
+            "description": "Write a shipment release to ERP.",
+            "status": "active",
+            "parameters": [
+                {
+                    "name": "shipment",
+                    "displayName": "Shipment",
+                    "dataType": {"type": "objectRef", "objectType": "Shipment"},
+                    "required": True,
+                },
+                {
+                    "name": "newStatus",
+                    "displayName": "New status",
+                    "dataType": {"type": "string"},
+                    "required": True,
+                },
+            ],
+            "rules": [
+                {
+                    "type": "modifyObject",
+                    "object": "$shipment",
+                    "assignments": {"status": "$newStatus"},
+                }
+            ],
+            "sideEffects": [
+                {
+                    "type": "postgres",
+                    "connection": target_connection,
+                    "operation": "upsert",
+                    "schema": "public",
+                    "table": "shipment_writeback",
+                    "keys": ["shipment_id"],
+                    "idempotencyColumn": "idempotency_key",
+                    "values": {
+                        "shipment_id": "$shipment.shipmentId",
+                        "status": "$newStatus",
+                    },
+                    "delivery": "outbox",
+                    "idempotencyKey": "$shipment.shipmentId:erp:$action.id",
+                }
+            ],
+            "permissions": {"execute": {"roles": ["operator"]}},
+        }
+
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        [
+            action("WriteShipmentToErp", connection_name),
+            action("WriteShipmentToMissingErp", "missing-writeback"),
+        ],
+    )
+    parameters = {
+        "shipment": {"objectType": "Shipment", "primaryKey": "SH-1"},
+        "newStatus": "in_transit",
+    }
+
+    with _session() as session:
+        execution = ActionService(session).execute(
+            project_context.project_id,
+            "WriteShipmentToErp",
+            parameters,
+            project_context.principal,
+            idempotency_key="shipment-postgres-writeback-1",
+        )
+        events = _side_effect_events(
+            session,
+            project_context.project_id,
+            "postgres.shipment_writeback",
+        )
+
+    assert execution.result is not None
+    side_effect = execution.result["sideEffects"][0]
+    assert side_effect["type"] == "postgres"
+    assert side_effect["delivery"] == "outbox"
+    assert len(events) == 1
+    event = events[0]
+    assert event.status == "pending"
+    assert event.payload["type"] == "postgres"
+    assert event.payload["connectionId"] == str(connection_id)
+    assert event.payload["operation"] == "upsert"
+    assert event.payload["schema"] == "public"
+    assert event.payload["table"] == "shipment_writeback"
+    assert event.payload["keys"] == ["shipment_id"]
+    assert event.payload["idempotencyColumn"] == "idempotency_key"
+    assert event.payload["values"] == {
+        "shipment_id": "SH-1",
+        "status": "in_transit",
+    }
+
+    with pytest.raises(ActionValidationFailed) as exc_info, _session() as session:
+        ActionService(session).execute(
+            project_context.project_id,
+            "WriteShipmentToMissingErp",
+            parameters,
+            project_context.principal,
+            idempotency_key="shipment-postgres-writeback-missing-1",
+        )
+    assert exc_info.value.details[0]["path"] == "sideEffects[0]"
+    assert "connection not found" in exc_info.value.details[0]["message"]
 
 
 def test_execution_outbox_events_follow_side_effect_order(

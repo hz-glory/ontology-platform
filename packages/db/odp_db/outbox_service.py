@@ -14,13 +14,16 @@ from urllib import error as urlerror
 from urllib import parse as urlparse
 from urllib import request as urlrequest
 
-from sqlalchemy import func, select
+from sqlalchemy import MetaData, Table, func, select, text, update
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from odp_core.auth import Principal, require_role
 from odp_core.enums import BUILDER_ROLES, MEMBER_ROLES
 from odp_core.settings import get_settings
-from odp_db.models import AuditEvent, OutboxEvent, Project
+from odp_db.connection_config import ConnectionConfigError, engine_for_connection
+from odp_db.models import AuditEvent, Connection, OutboxEvent, Project
 from odp_db.ontology_service import OntologyServiceError, ProjectNotFound
 
 OUTBOX_STATUSES = frozenset({"pending", "succeeded", "failed", "dead"})
@@ -31,6 +34,8 @@ _DURATION = re.compile(
 _MAX_BACKOFF_SECONDS = 300.0
 _MIN_RETRY_DELAY_SECONDS = 0.001
 _MAX_RESPONSE_BYTES = 64 * 1024
+_POSTGRES_OPERATIONS = frozenset({"insert", "update", "upsert", "call"})
+_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
 
 
 class OutboxServiceError(OntologyServiceError):
@@ -186,6 +191,40 @@ def _event(session: Session, project_id: uuid.UUID, event_id: uuid.UUID) -> Outb
     return event
 
 
+def _connection_for_event(
+    session: Session,
+    event: OutboxEvent,
+) -> Connection | None:
+    payload = event.payload if isinstance(event.payload, dict) else {}
+    if payload.get("type") != "postgres":
+        return None
+    raw_id = payload.get("connectionId")
+    if not isinstance(raw_id, str) or not raw_id:
+        raise OutboxDeliveryError(
+            "postgres side effect has no connectionId",
+            retryable=False,
+        )
+    try:
+        connection_id = uuid.UUID(raw_id)
+    except ValueError as exc:
+        raise OutboxDeliveryError(
+            f"invalid postgres connectionId: {raw_id}",
+            retryable=False,
+        ) from exc
+    connection = session.get(Connection, connection_id)
+    if connection is None or connection.project_id != event.project_id:
+        raise OutboxDeliveryError(
+            f"postgres connection not found: {connection_id}",
+            retryable=False,
+        )
+    if connection.type != "postgresql":
+        raise OutboxDeliveryError(
+            f"connection {connection.name!r} is {connection.type!r}, not 'postgresql'",
+            retryable=False,
+        )
+    return connection
+
+
 def _parse_duration(value: Any) -> float | None:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return max(0.0, float(value))
@@ -293,13 +332,203 @@ def _post_webhook(
     return {"kind": "webhook", "status": status, "body": decoded}
 
 
-def deliver_event(event: OutboxEvent) -> dict[str, Any]:
+def _postgres_identifier(value: Any, field: str) -> str:
+    if not isinstance(value, str) or not _IDENTIFIER.fullmatch(value):
+        raise OutboxDeliveryError(
+            f"invalid postgres {field}: {value!r}",
+            retryable=False,
+        )
+    return value
+
+
+def _quoted_identifier(value: str) -> str:
+    return '"' + value.replace('"', '""') + '"'
+
+
+def _postgres_values(payload: dict[str, Any], event: OutboxEvent) -> dict[str, Any]:
+    raw = payload.get("values")
+    if not isinstance(raw, dict) or not raw:
+        raise OutboxDeliveryError(
+            "postgres side effect has no values",
+            retryable=False,
+        )
+    values = {str(name): value for name, value in raw.items()}
+    for name in values:
+        _postgres_identifier(name, "column")
+    idempotency_column = payload.get("idempotencyColumn")
+    if idempotency_column is not None:
+        column = _postgres_identifier(idempotency_column, "idempotencyColumn")
+        values[column] = event.idempotency_key or str(event.id)
+    return values
+
+
+def _postgres_keys(payload: dict[str, Any], values: dict[str, Any]) -> list[str]:
+    raw = payload.get("keys")
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or not raw:
+        raise OutboxDeliveryError(
+            "postgres keys must be a non-empty array",
+            retryable=False,
+        )
+    keys = [_postgres_identifier(key, "key") for key in raw]
+    missing = [key for key in keys if key not in values]
+    if missing:
+        raise OutboxDeliveryError(
+            f"postgres keys are missing from values: {', '.join(missing)}",
+            retryable=False,
+        )
+    return keys
+
+
+def _postgres_table(
+    engine: Any,
+    schema: str | None,
+    name: str,
+) -> Table:
+    return Table(name, MetaData(), schema=schema, autoload_with=engine)
+
+
+def _deliver_postgres(
+    event: OutboxEvent,
+    payload: dict[str, Any],
+    connection: Connection,
+) -> dict[str, Any]:
+    operation = payload.get("operation")
+    if not isinstance(operation, str) or operation not in _POSTGRES_OPERATIONS:
+        raise OutboxDeliveryError(
+            f"unsupported postgres operation: {operation!r}",
+            retryable=False,
+        )
+    schema = payload.get("schema")
+    schema_name = (
+        _postgres_identifier(schema, "schema") if schema is not None else None
+    )
+    try:
+        engine = engine_for_connection(connection)
+    except ConnectionConfigError as exc:
+        raise OutboxDeliveryError(str(exc), retryable=False) from exc
+
+    try:
+        statement: Any
+        if operation == "call":
+            procedure = _postgres_identifier(payload.get("procedure"), "procedure")
+            arguments_raw = payload.get("arguments") or {}
+            if not isinstance(arguments_raw, dict):
+                raise OutboxDeliveryError(
+                    "postgres arguments must be an object",
+                    retryable=False,
+                )
+            arguments = {str(name): value for name, value in arguments_raw.items()}
+            for name in arguments:
+                _postgres_identifier(name, "argument")
+            qualified = (
+                f"{_quoted_identifier(schema_name)}."
+                if schema_name is not None
+                else ""
+            ) + _quoted_identifier(procedure)
+            placeholders = ", ".join(f":{name}" for name in arguments)
+            statement = text(f"CALL {qualified}({placeholders})")
+            with engine.begin() as db_connection:
+                result = db_connection.execute(statement, arguments)
+            return {
+                "kind": "postgres",
+                "operation": operation,
+                "rowcount": int(result.rowcount or 0),
+            }
+
+        table_name = _postgres_identifier(payload.get("table"), "table")
+        values = _postgres_values(payload, event)
+        keys = _postgres_keys(payload, values)
+        table = _postgres_table(engine, schema_name, table_name)
+        known_columns = set(table.c.keys())
+        unknown = [name for name in values if name not in known_columns]
+        if unknown:
+            raise OutboxDeliveryError(
+                f"postgres table {table_name!r} has no columns: {', '.join(unknown)}",
+                retryable=False,
+            )
+
+        if operation == "insert":
+            statement = postgres_insert(table).values(**values)
+            if keys:
+                statement = statement.on_conflict_do_nothing(index_elements=keys)
+        elif operation == "upsert":
+            if not keys:
+                raise OutboxDeliveryError(
+                    "postgres upsert requires keys",
+                    retryable=False,
+                )
+            statement = postgres_insert(table).values(**values)
+            updates = {name: value for name, value in values.items() if name not in keys}
+            if updates:
+                statement = statement.on_conflict_do_update(
+                    index_elements=keys,
+                    set_=updates,
+                )
+            else:
+                statement = statement.on_conflict_do_nothing(index_elements=keys)
+        else:
+            if not keys:
+                raise OutboxDeliveryError(
+                    "postgres update requires keys",
+                    retryable=False,
+                )
+            updates = {name: value for name, value in values.items() if name not in keys}
+            if not updates:
+                raise OutboxDeliveryError(
+                    "postgres update has no non-key values",
+                    retryable=False,
+                )
+            conditions = [table.c[key] == values[key] for key in keys]
+            statement = update(table).where(*conditions).values(**updates)
+
+        with engine.begin() as db_connection:
+            result = db_connection.execute(statement)
+        if operation == "update" and int(result.rowcount or 0) == 0:
+            raise OutboxDeliveryError(
+                "postgres update matched no rows",
+                retryable=False,
+            )
+        return {
+            "kind": "postgres",
+            "operation": operation,
+            "rowcount": int(result.rowcount or 0),
+        }
+    except OutboxDeliveryError:
+        raise
+    except OperationalError as exc:
+        raise OutboxDeliveryError(
+            f"postgres delivery failed: {exc}",
+            retryable=True,
+        ) from exc
+    except SQLAlchemyError as exc:
+        raise OutboxDeliveryError(
+            f"postgres delivery failed: {exc}",
+            retryable=False,
+        ) from exc
+    finally:
+        engine.dispose()
+
+
+def deliver_event(
+    event: OutboxEvent,
+    *,
+    connection: Connection | None = None,
+) -> dict[str, Any]:
     """Deliver one outbox event and return adapter response metadata."""
 
     payload = event.payload if isinstance(event.payload, dict) else {}
     kind = str(payload.get("type") or "event")
     if kind in {"event", "notification"}:
         return {"kind": kind}
+    if kind == "postgres":
+        if connection is None:
+            raise OutboxDeliveryError(
+                "postgres side effect has no connection",
+                retryable=False,
+            )
+        return _deliver_postgres(event, payload, connection)
     if kind != "webhook":
         raise OutboxDeliveryError(
             f"unsupported outbox side effect type: {kind}",
@@ -451,7 +680,8 @@ class OutboxService:
             remaining -= 1
             event.attempts += 1
             try:
-                deliver_event(event)
+                connection = _connection_for_event(self.session, event)
+                deliver_event(event, connection=connection)
             except OutboxDeliveryError as exc:
                 event.last_error = exc.message[:2048]
                 if not exc.retryable or event.attempts >= _max_attempts(event):

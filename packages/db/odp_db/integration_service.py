@@ -24,7 +24,6 @@ from sqlalchemy import (
     Text,
     bindparam,
     cast,
-    create_engine,
     delete,
     distinct,
     func,
@@ -34,14 +33,17 @@ from sqlalchemy import (
 from sqlalchemy import (
     inspect as sqlalchemy_inspect,
 )
-from sqlalchemy.engine import URL, Engine
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import NullPool
 
 from odp_core.auth import Principal, require_role
 from odp_core.enums import BUILDER_ROLES, MEMBER_ROLES, ActorType, ProjectStatus, Role
 from odp_core.ids import uuid7
+from odp_db.connection_config import (
+    ConnectionConfigError,
+    engine_for_connection,
+)
 from odp_db.models import (
     ActionTypeIndex,
     AuditEvent,
@@ -1006,36 +1008,12 @@ def _valid_csv_ref(physical_ref: str) -> bool:
     return all(part not in {"", ".", ".."} for part in parts)
 
 
-def _connection_url(connection: Connection) -> str:
-    config = connection.config_json
-    dsn = config.get("dsn") or config.get("url")
-    if isinstance(dsn, str) and dsn.strip():
-        return dsn.strip()
-    port = config.get("port")
-    try:
-        parsed_port = int(port) if port is not None else None
-    except (TypeError, ValueError):
-        parsed_port = None
-    return URL.create(
-        "postgresql+psycopg",
-        username=config.get("username") or config.get("user"),
-        password=config.get("password"),
-        host=config.get("host"),
-        port=parsed_port,
-        database=config.get("database") or config.get("dbname"),
-    ).render_as_string(hide_password=False)
-
-
 def _source_engine(connection: Connection) -> Engine:
     if connection.type not in _SUPPORTED_CONNECTION_TYPES:
         raise ConnectionTestFailed(f"unsupported connection type: {connection.type}")
     try:
-        return create_engine(
-            _connection_url(connection),
-            poolclass=NullPool,
-            pool_pre_ping=True,
-        )
-    except Exception as exc:  # pragma: no cover - defensive
+        return engine_for_connection(connection)
+    except ConnectionConfigError as exc:
         raise ConnectionTestFailed(str(exc)) from exc
 
 

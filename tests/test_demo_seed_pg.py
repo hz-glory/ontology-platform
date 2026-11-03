@@ -143,13 +143,27 @@ def test_first_import_creates_and_links_objects(demo: DemoContext) -> None:
     assert result.created_ontology is True
     assert payload["tenantSlug"] == demo.tenant_slug
     assert payload["projectSlug"] == demo.project_slug
-    assert result.connections == 4
+    assert result.connections == 5
     assert result.datasets == 31
     assert result.mappings == 31
     assert result.synced == 31
     assert result.skipped_syncs == 0
     assert result.objects == 155
     assert result.links > 0
+    assert result.discarded_events > 0
+    assert payload["discardedEvents"] == result.discarded_events
+
+    with demo.session_factory() as session:
+        pending_sync_events = session.execute(
+            text(
+                "SELECT count(*) FROM outbox_events o "
+                "JOIN projects p ON p.id = o.project_id "
+                "WHERE p.slug = :slug AND o.topic = 'object.synced' "
+                "AND o.status = 'pending'"
+            ),
+            {"slug": demo.project_slug},
+        ).scalar_one()
+    assert pending_sync_events == 0
 
     assert result.trace == {
         "customerId": "CUS-00001",
@@ -201,10 +215,11 @@ def test_second_import_is_idempotent(demo: DemoContext) -> None:
             project_slug=demo.project_slug,
             project_name="Demo Seed Test",
             max_rows=5,
+            refresh_ontology=True,
         )
 
     assert second.created_ontology is False
-    assert second.connections == 4
+    assert second.connections == 5
     assert second.datasets == 31
     assert second.mappings == 31
     assert second.synced == 0
