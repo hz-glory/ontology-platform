@@ -176,6 +176,14 @@ export default async function ExecutionDetailPage({
                         }
                       />
                       <OutboxMeta
+                        label="耗时"
+                        value={
+                          event.deliveryDurationMs !== null
+                            ? `${event.deliveryDurationMs} ms`
+                            : "—"
+                        }
+                      />
+                      <OutboxMeta
                         label="幂等键"
                         value={event.idempotencyKey ?? "—"}
                         mono
@@ -186,6 +194,28 @@ export default async function ExecutionDetailPage({
                         {event.lastError}
                       </p>
                     ) : null}
+                    <div className="mt-3 rounded-lg border border-ink/10 bg-white/70 px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink/35">
+                        外部确认
+                      </p>
+                      {event.deliveryResponse ? (
+                        <>
+                          <p className="mt-1 text-xs text-ink/70">
+                            {describeDeliveryResponse(event.deliveryResponse)}
+                          </p>
+                          <details className="mt-2">
+                            <summary className="cursor-pointer text-xs font-semibold text-ink/55">
+                              确认明细
+                            </summary>
+                            <JsonBlock value={event.deliveryResponse} />
+                          </details>
+                        </>
+                      ) : (
+                        <p className="mt-1 text-xs text-ink/45">
+                          暂无投递响应。
+                        </p>
+                      )}
+                    </div>
                     <details className="mt-3">
                       <summary className="cursor-pointer text-xs font-semibold text-ink/55">
                         投递载荷
@@ -359,6 +389,27 @@ function JsonBlock({ value }: { value: unknown }) {
       {JSON.stringify(value, null, 2)}
     </pre>
   );
+}
+
+function describeDeliveryResponse(response: Record<string, unknown>): string {
+  const kind = typeof response.kind === "string" ? response.kind : "delivery";
+  if (kind === "postgres") {
+    const operation =
+      typeof response.operation === "string" ? response.operation : "write";
+    const rowcount =
+      typeof response.rowcount === "number" ? response.rowcount : 0;
+    return `PostgreSQL ${operation} · 影响 ${rowcount} 行`;
+  }
+  if (kind === "webhook") {
+    const status =
+      typeof response.status === "number" ? ` HTTP ${response.status}` : "";
+    const mock = response.mock ? " · mock" : "";
+    return `Webhook${status}${mock}`;
+  }
+  if (kind === "event" || kind === "notification") {
+    return `内部 ${kind} 事件，无需外部确认`;
+  }
+  return kind;
 }
 
 function OutboxStatusBadge({ status }: { status: string }) {

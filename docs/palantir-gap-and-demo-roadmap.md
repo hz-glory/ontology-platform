@@ -158,7 +158,7 @@
 | 参数/条件/规则 | Action Type | ✅ | 每个动作最多一个 objectRef | — |
 | 事务/回滚/幂等 | Action runtime | ✅ | 无 | — |
 | 审批/quorum | Approvals | ✅ 运行时 | 无审批箱 UI、无超时升级 | P1 |
-| outbox 投递 | Side effects | ✅ consumer + event/webhook/postgres 适配器 + 重试/DLQ/重放 | 补偿、外部确认 UI | **P0** |
+| outbox 投递 | Side effects | ✅ consumer + event/webhook/postgres 适配器 + 重试/DLQ/重放 + 补偿 + 外部确认 | — | **P0** |
 | 外部写回绑定 | Writeback | ✅ PostgreSQL insert/update/upsert/CALL + webhook；连接、字段、幂等键 | REST 响应映射模板、补偿 | **P0** |
 | 补偿动作 | Compensation | ◐ schema 有声明 | 无执行、无窗口校验 | P1 |
 | 函数规则 | Function rule | ◐ schema 可声明 | 无运行时；发布时应明确拒绝 | P1 |
@@ -330,6 +330,7 @@ D9 认证/多租户/产品化（原 E4）
 - [x] 适配器：`rest`（JSON/HMAC）、`postgres`（insert/update/upsert/CALL）、`mock`（演示用 MES/ERP 端点）。
 - [x] Action 写回绑定：目标系统、操作、字段映射、幂等键透传；响应映射模板待补。
 - [x] 补偿：`governance.compensation` 可执行；窗口校验；补偿也走审计/日志。
+- [x] 投递响应持久化：HTTP 状态/响应体、PostgreSQL 影响行数、耗时；执行详情可查看外部确认。
 - [x] 执行详情展示：本体写入、outbox、外部确认/失败原因。
 - [x] 验收：`ReleaseProductionOrder` 同时更新本体 + 调 MES mock + 写 ERP 表；重试不重复；断网后进入 DLQ 并可重放；补偿动作复用普通执行链路并受窗口约束。
 

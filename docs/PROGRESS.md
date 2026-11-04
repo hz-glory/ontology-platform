@@ -387,7 +387,7 @@ npm run build
 | D1 | 本体数据绑定：数据集、字段映射、同步骨架             | 完成并验收     |
 | D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 完成并验收（PostgreSQL/REST/CSV、调度/重试、质量指标、血缘） |
 | D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 完成并验收（T1 本体包、T2 四源确定性数据、T3 映射与一键导入） |
-| D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 进行中（T1 投递、T2 执行详情/重放、T3 PostgreSQL 写回绑定、T4 补偿执行；外部确认待补） |
+| D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 完成并验收（T1 投递、T2 执行详情/重放、T3 PostgreSQL 写回绑定、T4 补偿执行、T5 投递响应与外部确认） |
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 待开始        |
 | D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 待开始        |
 | D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot   | 待开始        |
@@ -1267,6 +1267,17 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：迁移 `0010_action_compensation` 已应用到测试库与演示库，`alembic check` 无差异；全量 `make check` **242 passed**；Web `lint`/`typecheck`/`next build` 通过。
 - 限制：投递响应体持久化与外部确认 UI 仍待 D4 后续。
 
+### 9.18 D4-T5 交付记录：投递响应持久化与外部确认（2026-11-04）
+
+- 数据：`outbox_events` 新增 `delivery_response`（JSONB）与 `delivery_duration_ms`，迁移 `0011_outbox_delivery_response`；重放时清空上一轮响应与耗时。
+- 投递：每次尝试记录适配器返回：webhook 的状态码/响应体、PostgreSQL 的操作/影响行数、内部事件的 kind；HTTP 非 2xx 也会持久化状态码与响应体，便于 DLQ 排查。
+- PostgreSQL：insert/upsert 使用 `RETURNING` 计算真实影响行数，避免驱动 `rowcount` 不可靠；update 仍以 0 行匹配进入 DLQ。
+- API：outbox 列表/详情/重放响应新增 `deliveryResponse`、`deliveryDurationMs`。
+- Web：执行详情的外部写回卡片显示耗时与「外部确认」摘要（HTTP 状态、PostgreSQL 操作/行数、内部事件），并可展开确认明细。
+- 测试：`test_outbox_service_pg.py` 覆盖 webhook 成功/失败响应体、PostgreSQL 行数、内部事件、重放清空响应，以及 API 详情返回；原有重试、DLQ、幂等与审计断言保持。
+- 验证：迁移 `0011_outbox_delivery_response` 已应用到测试库与演示库，`alembic check` 无差异；全量 `make check` **243 passed**；Web `lint`/`typecheck`/`next build` 通过。
+- 限制：只保留最近一次投递响应；逐次尝试历史仍由 `attempts` 与 `last_error` 表达。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1407,7 +1418,7 @@ npm run build
 - [x] D4-T2 执行详情：关联 outbox 状态、失败原因与页面内重放
 - [x] D4-T3 PostgreSQL 写回：insert/update/upsert/CALL、连接解析、动作写回绑定与演示 ERP 表
 - [x] D4-T4 补偿执行：`governance.compensation`、窗口校验、手工原因、审计与执行详情
-- [ ] D4 外部确认（投递响应体持久化与确认 UI）
+- [x] D4-T5 投递响应持久化：状态码/响应体/耗时、PostgreSQL 影响行数、外部确认 UI
 - [ ] D5 运行时 v2：查询、对象集、派生、检索
 - [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测
 - [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot

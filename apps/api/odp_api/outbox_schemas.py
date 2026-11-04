@@ -22,6 +22,8 @@ class OutboxEventResponse(ApiModel):
     processed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    delivery_response: dict[str, Any] | None = None
+    delivery_duration_ms: int | None = None
 
 
 class OutboxEventListResponse(ApiModel):

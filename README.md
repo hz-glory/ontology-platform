@@ -283,8 +283,10 @@ D4-T3 added the PostgreSQL writeback adapter and action writeback bindings, so
 the MES mock webhook without duplicate rows on retry. D4-T4 made
 `governance.compensation` executable: compensation is a normal action execution
 with parameter seeding, manual-reason enforcement, an ISO-8601 window, audit
-links, and an execution-detail panel. External acknowledgement remains before
-moving to the query/object-set runtime and AI agent layer. The goal
+links, and an execution-detail panel. D4-T5 persists each delivery response
+(HTTP status/body, PostgreSQL row count, duration) and shows external
+acknowledgements in the execution detail. D4 is complete; the next milestone is
+the query/object-set runtime followed by the AI agent layer. The goal
 is a repeatable customer demo by D8; authentication and multi-tenancy move to D9.
 
 The gap analysis, two build tracks (ontology configuration and business-system

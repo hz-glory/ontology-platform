@@ -317,6 +317,24 @@ def test_webhook_delivery_succeeds_with_hmac(
     assert event.attempts == 1
     assert event.last_error is None
     assert event.processed_at is not None
+    assert event.delivery_response == {
+        "kind": "webhook",
+        "status": 200,
+        "body": {"ok": True},
+    }
+    assert event.delivery_duration_ms is not None
+    assert event.delivery_duration_ms >= 0
+
+    detail = outbox_context.client.get(
+        f"/api/v1/projects/{outbox_context.project_id}/outbox-events/{event_id}"
+    )
+    assert detail.status_code == 200
+    assert detail.json()["deliveryResponse"] == {
+        "kind": "webhook",
+        "status": 200,
+        "body": {"ok": True},
+    }
+    assert isinstance(detail.json()["deliveryDurationMs"], int)
 
 
 def test_webhook_retries_to_dead_then_replay_succeeds(
@@ -338,6 +356,12 @@ def test_webhook_retries_to_dead_then_replay_succeeds(
     assert event.status == "pending"
     assert event.attempts == 1
     assert "HTTP 500" in (event.last_error or "")
+    assert event.delivery_response == {
+        "kind": "webhook",
+        "status": 500,
+        "body": {"ok": False},
+    }
+    assert event.delivery_duration_ms is not None
 
     with outbox_context.session_factory() as session:
         second = OutboxService(session).deliver_due()
@@ -345,6 +369,11 @@ def test_webhook_retries_to_dead_then_replay_succeeds(
     event = _read_event(outbox_context, event_id)
     assert event.status == "dead"
     assert event.attempts == 2
+    assert event.delivery_response == {
+        "kind": "webhook",
+        "status": 500,
+        "body": {"ok": False},
+    }
 
     outbox_context.state.status = 200
     response = outbox_context.client.post(
@@ -355,6 +384,8 @@ def test_webhook_retries_to_dead_then_replay_succeeds(
     assert body["status"] == "pending"
     assert body["attempts"] == 0
     assert body["lastError"] is None
+    assert body["deliveryResponse"] is None
+    assert body["deliveryDurationMs"] is None
 
     with outbox_context.session_factory() as session:
         replayed = OutboxService(session).deliver_due()
@@ -362,6 +393,11 @@ def test_webhook_retries_to_dead_then_replay_succeeds(
     event = _read_event(outbox_context, event_id)
     assert event.status == "succeeded"
     assert event.attempts == 1
+    assert event.delivery_response == {
+        "kind": "webhook",
+        "status": 200,
+        "body": {"ok": True},
+    }
 
 
 def test_non_retryable_webhook_failure_goes_straight_to_dead(
@@ -381,6 +417,11 @@ def test_non_retryable_webhook_failure_goes_straight_to_dead(
     assert event.status == "dead"
     assert event.attempts == 1
     assert "HTTP 404" in (event.last_error or "")
+    assert event.delivery_response == {
+        "kind": "webhook",
+        "status": 404,
+        "body": {"ok": False},
+    }
 
 
 def test_internal_event_is_marked_delivered(outbox_context: OutboxContext) -> None:
@@ -394,7 +435,10 @@ def test_internal_event_is_marked_delivered(outbox_context: OutboxContext) -> No
         batch = OutboxService(session).deliver_due()
 
     assert batch.to_dict() == {"scanned": 1, "delivered": 1, "retried": 0, "dead": 0}
-    assert _read_event(outbox_context, event_id).status == "succeeded"
+    event = _read_event(outbox_context, event_id)
+    assert event.status == "succeeded"
+    assert event.delivery_response == {"kind": "event"}
+    assert event.delivery_duration_ms is not None
 
 
 def test_postgres_upsert_delivers_and_is_idempotent(
@@ -431,6 +475,11 @@ def test_postgres_upsert_delivers_and_is_idempotent(
         event = _read_event(outbox_context, event_id)
         assert event.status == "succeeded"
         assert event.attempts == 1
+        assert event.delivery_response == {
+            "kind": "postgres",
+            "operation": "upsert",
+            "rowcount": 1,
+        }
         with engine.connect() as connection:
             row = connection.execute(
                 text(f'SELECT id, status, idempotency_key FROM public."{table}"')
@@ -487,6 +536,7 @@ def test_postgres_missing_connection_goes_dead(
     event = _read_event(outbox_context, event_id)
     assert event.status == "dead"
     assert "connection not found" in (event.last_error or "")
+    assert event.delivery_response is None
 
 
 def test_postgres_update_without_match_goes_dead(
@@ -529,6 +579,7 @@ def test_postgres_update_without_match_goes_dead(
         event = _read_event(outbox_context, event_id)
         assert event.status == "dead"
         assert "matched no rows" in (event.last_error or "")
+        assert event.delivery_response is None
     finally:
         with engine.begin() as connection:
             connection.execute(text(f'DROP TABLE IF EXISTS public."{table}"'))
@@ -599,3 +650,26 @@ def test_replay_resets_attempts_and_writes_audit(outbox_context: OutboxContext) 
             {"tenant_id": outbox_context.tenant_id},
         ).all()
     assert audits == [("outbox.replayed", str(event_id))]
+
+
+def test_list_events_includes_delivery_response(
+    outbox_context: OutboxContext,
+) -> None:
+    event_id = _add_event(
+        outbox_context,
+        topic="ontology.object.updated",
+        payload={"type": "event", "payload": {"objectId": "abc"}},
+    )
+
+    with outbox_context.session_factory() as session:
+        OutboxService(session).deliver_due()
+
+    listing = outbox_context.client.get(
+        f"/api/v1/projects/{outbox_context.project_id}/outbox-events"
+    )
+    assert listing.status_code == 200
+    item = listing.json()["items"][0]
+    assert item["id"] == str(event_id)
+    assert item["deliveryResponse"] == {"kind": "event"}
+    assert isinstance(item["deliveryDurationMs"], int)
+    assert item["deliveryDurationMs"] >= 0

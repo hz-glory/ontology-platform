@@ -332,6 +332,8 @@ export type OutboxEvent = {
   processedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  deliveryResponse: Record<string, unknown> | null;
+  deliveryDurationMs: number | null;
 };
 
 export type OutboxEventListResponse = {

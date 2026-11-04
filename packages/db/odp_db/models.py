@@ -513,6 +513,8 @@ class OutboxEvent(TimestampMixin, Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     last_error: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivery_response: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    delivery_duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class ActionExecution(TimestampMixin, Base):

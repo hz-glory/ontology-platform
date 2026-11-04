@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import re
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -14,7 +15,7 @@ from urllib import error as urlerror
 from urllib import parse as urlparse
 from urllib import request as urlrequest
 
-from sqlalchemy import MetaData, Table, func, select, text, update
+from sqlalchemy import MetaData, Table, func, literal, select, text, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -68,12 +69,21 @@ class OutboxDeliveryError(RuntimeError):
     """One delivery attempt failed.
 
     ``retryable=False`` sends the event straight to the dead-letter state.
+    ``response`` carries the external acknowledgement when the remote system
+    answered with a non-2xx status.
     """
 
-    def __init__(self, message: str, *, retryable: bool = True) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        retryable: bool = True,
+        response: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.message = message
         self.retryable = retryable
+        self.response = response
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +100,8 @@ class OutboxEventView:
     processed_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    delivery_response: dict[str, Any] | None = None
+    delivery_duration_ms: int | None = None
 
     @classmethod
     def from_record(cls, record: OutboxEvent) -> OutboxEventView:
@@ -106,6 +118,12 @@ class OutboxEventView:
             processed_at=_to_utc(record.processed_at),
             created_at=_require_utc(record.created_at),
             updated_at=_require_utc(record.updated_at),
+            delivery_response=(
+                dict(record.delivery_response)
+                if isinstance(record.delivery_response, dict)
+                else record.delivery_response
+            ),
+            delivery_duration_ms=record.delivery_duration_ms,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -122,6 +140,12 @@ class OutboxEventView:
             "processedAt": _isoformat(self.processed_at),
             "createdAt": _isoformat(self.created_at),
             "updatedAt": _isoformat(self.updated_at),
+            "deliveryResponse": (
+                dict(self.delivery_response)
+                if isinstance(self.delivery_response, dict)
+                else self.delivery_response
+            ),
+            "deliveryDurationMs": self.delivery_duration_ms,
         }
 
 
@@ -164,6 +188,10 @@ def _require_utc(value: datetime) -> datetime:
 def _isoformat(value: datetime | None) -> str | None:
     resolved = _to_utc(value)
     return resolved.isoformat() if resolved is not None else None
+
+
+def _elapsed_ms(started: float) -> int:
+    return max(0, int(round((time.monotonic() - started) * 1000)))
 
 
 def _project(session: Session, project_id: uuid.UUID, principal: Principal) -> Project:
@@ -258,6 +286,15 @@ def _delivery_body(event: OutboxEvent) -> dict[str, Any]:
     }
 
 
+def _decode_body(raw: bytes) -> Any:
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return raw.decode("utf-8", errors="replace")
+
+
 def _post_webhook(
     event: OutboxEvent,
     url: str,
@@ -289,19 +326,22 @@ def _post_webhook(
         raise OutboxDeliveryError(
             f"webhook returned HTTP {exc.code}",
             retryable=retryable,
+            response={
+                "kind": "webhook",
+                "status": int(exc.code),
+                "body": _decode_body(exc.read(_MAX_RESPONSE_BYTES)),
+            },
         ) from exc
     except (urlerror.URLError, TimeoutError, OSError) as exc:
         raise OutboxDeliveryError(f"webhook request failed: {exc}") from exc
+    decoded = _decode_body(raw)
     if not 200 <= status < 300:
         retryable = status >= 500 or status in {408, 429}
         raise OutboxDeliveryError(
             f"webhook returned HTTP {status}",
             retryable=retryable,
+            response={"kind": "webhook", "status": status, "body": decoded},
         )
-    try:
-        decoded: Any = json.loads(raw) if raw else None
-    except (TypeError, ValueError):
-        decoded = raw.decode("utf-8", errors="replace")
     return {"kind": "webhook", "status": status, "body": decoded}
 
 
@@ -407,7 +447,7 @@ def _deliver_postgres(
             return {
                 "kind": "postgres",
                 "operation": operation,
-                "rowcount": int(result.rowcount or 0),
+                "rowcount": max(0, int(result.rowcount or 0)),
             }
 
         table_name = _postgres_identifier(payload.get("table"), "table")
@@ -457,8 +497,13 @@ def _deliver_postgres(
             statement = update(table).where(*conditions).values(**updates)
 
         with engine.begin() as db_connection:
-            result = db_connection.execute(statement)
-        if operation == "update" and int(result.rowcount or 0) == 0:
+            if operation in {"insert", "upsert"}:
+                result = db_connection.execute(statement.returning(literal(1)))
+                rowcount = len(result.all())
+            else:
+                result = db_connection.execute(statement)
+                rowcount = max(0, int(result.rowcount or 0))
+        if operation == "update" and rowcount == 0:
             raise OutboxDeliveryError(
                 "postgres update matched no rows",
                 retryable=False,
@@ -466,7 +511,7 @@ def _deliver_postgres(
         return {
             "kind": "postgres",
             "operation": operation,
-            "rowcount": int(result.rowcount or 0),
+            "rowcount": rowcount,
         }
     except OutboxDeliveryError:
         raise
@@ -606,6 +651,8 @@ class OutboxService:
         event.available_at = datetime.now(UTC)
         event.processed_at = None
         event.last_error = None
+        event.delivery_response = None
+        event.delivery_duration_ms = None
         self.session.add(
             AuditEvent(
                 tenant_id=project.tenant_id,
@@ -652,11 +699,14 @@ class OutboxService:
                 break
             remaining -= 1
             event.attempts += 1
+            started = time.monotonic()
             try:
                 connection = _connection_for_event(self.session, event)
-                deliver_event(event, connection=connection)
+                response = deliver_event(event, connection=connection)
             except OutboxDeliveryError as exc:
                 event.last_error = exc.message[:2048]
+                event.delivery_response = exc.response
+                event.delivery_duration_ms = _elapsed_ms(started)
                 if not exc.retryable or event.attempts >= _max_attempts(event):
                     event.status = "dead"
                     event.processed_at = clock
@@ -671,6 +721,8 @@ class OutboxService:
                 continue
             except Exception as exc:  # defensive: adapter bugs are retryable
                 event.last_error = str(exc)[:2048]
+                event.delivery_response = None
+                event.delivery_duration_ms = _elapsed_ms(started)
                 if event.attempts >= _max_attempts(event):
                     event.status = "dead"
                     event.processed_at = clock
@@ -686,6 +738,8 @@ class OutboxService:
             event.status = "succeeded"
             event.last_error = None
             event.processed_at = clock
+            event.delivery_response = response
+            event.delivery_duration_ms = _elapsed_ms(started)
             self.session.commit()
             delivered += 1
         return OutboxDeliveryBatch(
