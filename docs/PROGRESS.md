@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-02
+> 最后更新：2026-11-04
 
 ## 1. 当前状态
 
@@ -10,7 +10,7 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | D3 制造业演示：制造业本体包、四源确定性数据、映射与一键导入已完成；认证延后 D9 |
+| 当前里程碑   | D5 运行时 v2：T1 Query Type、T2 聚合、T3 派生属性、T4 保存对象集已完成；全文/语义检索与 KPI 待做 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
@@ -20,6 +20,18 @@
 
 
 ### 本轮已完成
+
+- **D5-T4 完成：保存对象集（Object Set）**
+  - 数据：新增 `object_sets` 表与迁移 `0013_object_sets`；字段含 `api_name`、`display_name`、`description`、`object_type`、`definition`（JSONB：query/filters/sorts/columns）、`revision`、创建/更新人；项目内 `api_name` 唯一，项目删除级联。
+  - 服务：`ObjectSetService` 提供列表（可按对象类型过滤）、详情、创建、更新、删除与运行；查看要求成员角色，写操作要求 builder 角色；项目维度隔离，跨项目 ID 一律 `OBJECT_SET_NOT_FOUND`。
+  - 校验：保存时对发布中本体做属性/操作符/排序方向/列校验；列不能是主键或标题键；复用 `ObjectService.list_objects` 验证筛选/排序/派生属性边界；错误统一 `INVALID_OBJECT_SET`（422）并带字段路径。
+  - 运行：`run_object_set` 复用对象列表运行时，应用 `query`/`filters`/`sorts` 与分页，返回对象集定义加对象页；派生属性筛选/排序仍按 D5-T3 规则拒绝。
+  - 并发：更新/删除必须带 `If-Match` revision，过期返回 `OBJECT_SET_REVISION_CONFLICT`；API 返回 `ETag`；重复 `apiName` 返回 `OBJECT_SET_NAME_CONFLICT`。
+  - API：`/api/v1/projects/{project_id}/object-sets` 列表/创建，`/{object_set_id}` 详情/更新/删除，`/{object_set_id}/run` 执行；OpenAPI 已发布。
+  - Web：对象数据列表页新增「已保存视图」面板，可保存当前搜索/筛选/排序/列配置、一键打开、删除视图；错误通过 URL 参数回显。
+  - 测试：`tests/test_object_set_pg.py` 19 项（CRUD、运行、查询、分页、过滤、重复名、revision 冲突、非法对象/属性/操作符/列、派生属性拒绝、项目隔离）与 `tests/test_api_object_sets.py` 9 项（转发、ETag/If-Match、204、OpenAPI）。
+  - 验证：迁移已应用到测试库和演示库，`alembic check` 无差异；演示库创建 WorkOrder「暂停工单」视图并运行成功（total 488，按 completedQuantity 倒序），Web 页面显示已保存视图。
+  - 限制：对象集只支持单一对象类型；跨对象集合、视图分享/权限与检索留待后续。
 
 - **D3-T3 完成：映射 YAML、一键导入、演示项目 seed 与 `make demo-seed`**
   - 新增 `schema/examples/discrete-manufacturing.demo-mapping.yaml`：31 张源表、269 个属性映射、48 条关系；按 `syncOrder` 先同步被引用对象（技能、班次、员工、客户、供应商、物料、产品、工作中心等），再同步订单、工单、批次、质检与缺陷。
@@ -388,7 +400,7 @@ npm run build
 | D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 完成并验收（PostgreSQL/REST/CSV、调度/重试、质量指标、血缘） |
 | D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 完成并验收（T1 本体包、T2 四源确定性数据、T3 映射与一键导入） |
 | D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 完成并验收（T1 投递、T2 执行详情/重放、T3 PostgreSQL 写回绑定、T4 补偿执行、T5 投递响应与外部确认） |
-| D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 进行中（T1 Query Type SQL 运行时、T2 对象聚合、T3 派生属性完成；保存对象集、检索待做） |
+| D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 进行中（T1 Query Type、T2 聚合、T3 派生属性、T4 保存对象集完成；全文/语义检索、KPI 待做） |
 | D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 待开始        |
 | D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot   | 待开始        |
 | D8 | 演示硬化、脚本、打包、性能基线                  | 待开始        |
@@ -1310,6 +1322,19 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 测试：`tests/test_derived_properties.py`（CEL 标识符提取、发布校验各错误码、链式计算、类型转换、空值/失败处理）与 `tests/test_derived_properties_pg.py`（发布后读取合并、链式派生、缺失输入、写入拒绝、落库排除、筛选/排序/聚合拒绝）；全量 `make check` 309 passed。
 - 限制：仅实现读时 CEL；SQL 派生与物化派生尚未实现，派生属性暂不参与服务端筛选/排序/聚合。
 
+### 9.22 D5-T4 交付记录：保存对象集（2026-11-04）
+
+- 数据：新增 `object_sets` 表与迁移 `0013_object_sets`；项目内 `api_name` 唯一，`definition` 为 JSONB，保存 `query`、`filters`、`sorts`、`columns`，并维护 `revision`、创建/更新人。
+- 服务：`ObjectSetService` 提供列表、详情、创建、更新、删除与运行；读取要求成员角色，写入要求 builder 角色；项目隔离，跨项目 ID 返回 `OBJECT_SET_NOT_FOUND`。
+- 校验：保存时校验对象类型、属性、筛选操作符、排序方向与列；主键/标题键不能作为可配置列；复用对象列表运行时验证筛选/排序，派生属性筛选/排序按 D5-T3 规则拒绝；错误返回 `INVALID_OBJECT_SET` 与字段路径。
+- 运行：`run_object_set` 应用保存的查询、筛选、排序与分页，返回定义与对象页；总数、分页和对象视图与普通列表一致。
+- 并发：更新/删除要求 `If-Match`；revision 不匹配返回 `OBJECT_SET_REVISION_CONFLICT`；创建/详情/更新响应带 `ETag`；重复 `apiName` 返回 `OBJECT_SET_NAME_CONFLICT`。
+- API：`/api/v1/projects/{project_id}/object-sets` 列表/创建、`/{object_set_id}` 详情/更新/删除、`/{object_set_id}/run` 执行。
+- Web：对象数据页新增「已保存视图」：保存当前搜索/筛选/排序/列、一键应用、删除；保存/删除通过 server action 调用 API。
+- 测试：`tests/test_object_set_pg.py` 19 项与 `tests/test_api_object_sets.py` 9 项；全量 `make check`（见验收记录）通过。
+- 验证：迁移应用到测试库与演示库，`alembic check` 无漂移；演示库创建 WorkOrder「暂停工单」视图并运行成功（total 488，completedQuantity 倒序），Web 列表页显示视图。
+- 限制：对象集只支持单一对象类型；跨对象集合、共享权限与检索留待 D5 后续或产品化阶段。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1454,7 +1479,8 @@ npm run build
 - [x] D5-T1 Query Type SQL 运行时：内联 SQL、项目视图、只读/白名单/超时/行数限制、struct/object set 输出、契约/列表/运行 API
 - [x] D5-T2 对象聚合：count/sum/avg/min/max、单/多属性 group by、复用对象筛选、分组分页与 JSON 安全输出、聚合 API
 - [x] D5-T3 派生属性：读时 CEL、声明顺序链式引用、发布校验、读写/查询边界、示例包 completionRate/defectRate
-- [ ] D5 运行时 v2：保存对象集、全文/语义检索
+- [x] D5-T4 保存对象集：项目级 CRUD/运行、定义校验、ETag/revision、Web 保存视图
+- [ ] D5 运行时 v2：全文/语义检索
 - [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测
 - [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot
 - [ ] D8 演示硬化、脚本、打包

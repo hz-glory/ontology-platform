@@ -2,9 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ObjectListControls } from "@/components/ontology/data/ObjectListControls";
+import { SavedObjectViews } from "@/components/ontology/data/SavedObjectViews";
 import { Badge, EmptyState, PageHeader, Panel } from "@/components/ontology/ui";
-import { fetchObjectEntries, isApiError } from "@/lib/api";
-import type { ObjectListResponse } from "@/lib/api";
+import { fetchObjectEntries, fetchObjectSets, isApiError } from "@/lib/api";
+import type { ObjectListResponse, ObjectSet, ObjectSetDefinition } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import {
   getDevContext,
@@ -121,6 +122,34 @@ export default async function ObjectDataPage({
   }
 
   const canWrite = canWriteObjectType(objectType);
+  const savedViews = await loadSavedViews(context.project.id, objectType.apiName);
+  const currentDefinition: ObjectSetDefinition = {
+    query,
+    filters: filters.map((filter) => ({
+      property: filter.property,
+      operator: filter.operator as ObjectSetDefinition["filters"][number]["operator"],
+      value: filter.value,
+    })),
+    sorts,
+    columns,
+  };
+  const redirectParams = new URLSearchParams();
+  if (query) {
+    redirectParams.set("q", query);
+  }
+  for (const filter of effectiveFilterParams) {
+    redirectParams.append("filter", filter);
+  }
+  for (const sort of effectiveSortParams) {
+    redirectParams.append("sort", sort);
+  }
+  if (columns.length > 0) {
+    redirectParams.set("cols", columns.join(","));
+  }
+  redirectParams.set("limit", String(limit));
+  const listPath = `${basePath}/data/${encodeURIComponent(objectType.apiName)}`;
+  const redirectTo = `${listPath}?${redirectParams.toString()}`;
+  const savedViewError = firstValue(sp.savedViewError);
   const risky = ["high", "critical"].includes(riskTier(objectType));
   const titleKey = objectType.titleKey || objectType.primaryKey;
   const columnDefinitions = columns
@@ -180,6 +209,18 @@ export default async function ObjectDataPage({
         filterFields={filterFields}
         columnFields={columnFields}
         limit={limit}
+      />
+
+      <SavedObjectViews
+        tenant={context.tenant.slug}
+        project={context.project.slug}
+        basePath={basePath}
+        objectType={objectType.apiName}
+        views={savedViews}
+        current={currentDefinition}
+        redirectTo={redirectTo}
+        canManage={canWrite}
+        error={savedViewError}
       />
 
       {page.items.length === 0 ? (
@@ -311,6 +352,14 @@ function values(value: string | string[] | undefined): string[] {
     return value;
   }
   return value ? [value] : [];
+}
+
+async function loadSavedViews(projectId: string, objectType: string): Promise<ObjectSet[]> {
+  try {
+    return (await fetchObjectSets(projectId, objectType)).items;
+  } catch {
+    return [];
+  }
 }
 
 function firstValue(value: string | string[] | undefined): string | undefined {

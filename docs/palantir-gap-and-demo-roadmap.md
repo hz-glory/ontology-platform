@@ -21,7 +21,7 @@
 | 动作运行时 | 参数校验、CEL、声明式规则、事务、幂等、审计、outbox 写入、审批、执行日志 | **较强**（约 60%） |
 | 对象数据 | JSONB 对象表、revision、软删除、手工表单、CSV 导入、关系表、列表筛选 | **中**（约 40%） |
 | 数据接入 | PostgreSQL/REST/CSV 连接器、数据集剖析/质量指标、字段映射、增量同步、调度/重试、血缘已可用；缺 CDC、分页 REST、SFTP/对象存储与质量规则执行 | **中**（约 55%） |
-| 对象索引/查询 | JSONB + GIN + ILIKE；没有物化宽表、函数查询、对象集、聚合、语义/全文检索 | **弱**（约 25%） |
+| 对象索引/查询 | JSONB + GIN + ILIKE；已具备单类型保存对象集与聚合；仍缺物化宽表、跨类型对象集、语义/全文检索 | **中**（约 50%） |
 | 动作写回 | outbox 只写不投递；没有外部系统适配器、重试/DLQ、补偿 | **弱**（约 20%） |
 | AI | 无模型网关、无 agent 运行时、无工具注册、无 RAG、无评测；MCP 仍为 501 | **无**（约 5%） |
 | 治理 | 角色粗粒度、审计可写可查；classification/sensitive 未执行、无对象级权限、无分支/提案 | **弱**（约 25%） |
@@ -104,7 +104,7 @@
 | Shared Property | Shared Property Type | ✅ | 无 | — |
 | Action Type | Action Type | ✅ 参数/规则/条件/副作用/权限/治理 | 缺函数规则、外部写回、补偿、dry-run、批量 | **P0/P1** |
 | Query Type / Function | Query / Function | ✅ 可声明、参与 diff、只读 SQL 运行时（项目视图/白名单/超时/行数限制） | Python/TS 执行、函数规则 | P1 |
-| Object Set | Object Set | ◐ 列表筛选 + count/sum/avg/min/max/group by 聚合 | 无保存的对象集、跨类型集合 | P1 |
+| Object Set | Object Set | ◐ 列表筛选、聚合、单类型保存对象集/运行/CRUD | 跨类型集合、共享权限 | P1 |
 | Backing / 数据集 | Dataset / Virtual Table / Stream | ◐ schema 有 `backing` | **没有真实数据集、刷新、物化** | **P0** |
 | 类型分组/领域 | Type Group | ✗ | 20+ 对象时导航会失控 | P1 |
 | 默认系统动作生成 | Generated actions | ◐ 系统录入语义已内置 | 未作为可查看/可定制的 ActionType 暴露 | P1 |
@@ -143,7 +143,7 @@
 | 对象当前态 | Object Storage | ✅ JSONB + revision + 软删 | 无宽表/列存，复杂聚合弱 | — |
 | 唯一/软删/幂等 | — | ✅ | 无 | — |
 | 物化索引 | OSv2 index | ✗ | 列表/关系查询主要靠 JSONB GIN | P1 |
-| 对象集与聚合 | Object Set | ◐ 数值/时间/文本聚合与 group by | 保存筛选、跨类型集合、KPI 模板 | P1 |
+| 对象集与聚合 | Object Set | ◐ 数值/时间/文本聚合与 group by；单类型保存视图 | 跨类型集合、KPI 模板、共享权限 | P1 |
 | 全文/模糊检索 | Search | ◐ title/PK ILIKE + pg_trgm 可选 | 无中文分词、属性级搜索、排序相关性 | P1 |
 | 语义检索 | Vector property / RAG | ✗ | 无 pgvector/embedding | P1 |
 | 历史/时间旅行 | Dataset transactions | ◐ 对象 revision + 审计 | 无对象历史视图、无快照回放 | P2 |
@@ -339,7 +339,7 @@ D9 认证/多租户/产品化（原 E4）
 - [x] Query Type 执行：内联参数化 SQL（只读事务、查询视图白名单、禁用关键字/函数、绑定参数校验、超时/行数限制）；输出 struct/object set；契约/列表/运行 API。
 - [x] 派生属性：CEL 表达式、声明顺序链式引用、读时计算、发布校验、读写与查询边界（SQL/物化派生留待后续）。
 - [x] 对象聚合：count/sum/avg/min/max、单/多属性 group by、复用对象筛选、聚合 API、派生字段拒绝。
-- [ ] Object Set：保存筛选、跨对象集合。
+- [x] Object Set：单对象类型保存筛选/排序/列与运行、CRUD、ETag/revision、Web 已保存视图（跨对象集合留待后续）。
 - [ ] 搜索：pg_trgm + tsvector（中文可用 simple/zhparser 可选）；属性级过滤；相关度排序；分面。
 - [ ] KPI 视图：OTIF、OEE、缺陷率、库存周转、供应商准时率。
 - [ ] 性能：10 万对象列表 p95 < 300ms；聚合 < 1s（演示规模）。

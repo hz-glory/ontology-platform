@@ -446,3 +446,67 @@ class ImportJobListResponse(ApiModel):
     total: int
     limit: int
     offset: int
+
+
+class ObjectSetFilterRequest(ApiModel):
+    property: str = Field(min_length=1, max_length=100)
+    operator: Literal["eq", "neq", "in", "contains", "gt", "lt"]
+    value: str = Field(max_length=2000)
+
+
+class ObjectSetSortRequest(ApiModel):
+    property: str = Field(min_length=1, max_length=100)
+    direction: Literal["asc", "desc"]
+
+
+class ObjectSetDefinitionRequest(ApiModel):
+    query: str = Field(default="", max_length=200)
+    filters: list[ObjectSetFilterRequest] = Field(default_factory=list)
+    sorts: list[ObjectSetSortRequest] = Field(default_factory=list)
+    columns: list[str] = Field(default_factory=list)
+
+
+class ObjectSetCreateRequest(ApiModel):
+    api_name: str | None = Field(default=None, min_length=1, max_length=100)
+    display_name: str = Field(min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=2000)
+    object_type: str = Field(min_length=1, max_length=100)
+    definition: ObjectSetDefinitionRequest = Field(
+        default_factory=ObjectSetDefinitionRequest
+    )
+
+
+class ObjectSetUpdateRequest(ApiModel):
+    display_name: str = Field(min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=2000)
+    object_type: str = Field(min_length=1, max_length=100)
+    definition: ObjectSetDefinitionRequest = Field(
+        default_factory=ObjectSetDefinitionRequest
+    )
+
+
+class ObjectSetResponse(ApiModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    api_name: str
+    display_name: str
+    description: str | None = None
+    object_type: str
+    definition: dict[str, Any]
+    revision: int
+    created_by: str | None = None
+    updated_by: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ObjectSetListResponse(ApiModel):
+    items: list[ObjectSetResponse]
+
+
+class ObjectSetRunResponse(ApiModel):
+    object_set: ObjectSetResponse
+    items: list[ObjectResponse]
+    total: int
+    limit: int
+    offset: int

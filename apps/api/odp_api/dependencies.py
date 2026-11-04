@@ -13,6 +13,7 @@ from odp_db.action_service import ActionService
 from odp_db.import_service import ImportService
 from odp_db.integration_service import IntegrationService
 from odp_db.object_service import ObjectService
+from odp_db.object_set_service import ObjectSetService
 from odp_db.ontology_service import OntologyService
 from odp_db.outbox_service import OutboxService
 from odp_db.query_service import QueryService
@@ -65,6 +66,12 @@ def get_query_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> QueryService:
     return QueryService(session)
+
+
+def get_object_set_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ObjectSetService:
+    return ObjectSetService(session)
 
 
 def require_if_match(
@@ -133,6 +140,7 @@ ImportServiceDep = Annotated[ImportService, Depends(get_import_service)]
 IntegrationServiceDep = Annotated[IntegrationService, Depends(get_integration_service)]
 OutboxServiceDep = Annotated[OutboxService, Depends(get_outbox_service)]
 QueryServiceDep = Annotated[QueryService, Depends(get_query_service)]
+ObjectSetServiceDep = Annotated[ObjectSetService, Depends(get_object_set_service)]
 RequiredRevision = Annotated[int, Depends(require_if_match)]
 OptionalRevision = Annotated[int | None, Depends(optional_if_match)]
 IdempotencyKeyDep = Annotated[str, Depends(require_idempotency_key)]

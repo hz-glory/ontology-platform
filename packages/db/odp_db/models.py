@@ -266,6 +266,42 @@ class ObjectRecord(TimestampMixin, Base):
     tenant: Mapped[Tenant] = relationship()
 
 
+class ObjectSet(TimestampMixin, Base):
+    """A saved, project-scoped object query definition."""
+
+    __tablename__ = "object_sets"
+    __table_args__ = (
+        CheckConstraint("revision >= 1", name="ck_object_sets_revision_positive"),
+        UniqueConstraint("project_id", "api_name", name="uq_object_sets_project_api_name"),
+        Index("ix_object_sets_project_object_type", "project_id", "object_type"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    api_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    object_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    definition: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    project: Mapped[Project] = relationship()
+    tenant: Mapped[Tenant] = relationship()
+
+
 class ObjectLink(TimestampMixin, Base):
     """A directed relationship instance between two objects."""
 

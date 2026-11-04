@@ -424,6 +424,59 @@ export type ObjectListOptions = {
   offset?: number;
 };
 
+export type ObjectSetFilter = {
+  property: string;
+  operator: "eq" | "neq" | "in" | "contains" | "gt" | "lt";
+  value: string;
+};
+
+export type ObjectSetSort = {
+  property: string;
+  direction: "asc" | "desc";
+};
+
+export type ObjectSetDefinition = {
+  query: string;
+  filters: ObjectSetFilter[];
+  sorts: ObjectSetSort[];
+  columns: string[];
+};
+
+export type ObjectSet = {
+  id: string;
+  projectId: string;
+  apiName: string;
+  displayName: string;
+  description: string | null;
+  objectType: string;
+  definition: ObjectSetDefinition;
+  revision: number;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ObjectSetListResponse = {
+  items: ObjectSet[];
+};
+
+export type ObjectSetCreateInput = {
+  apiName?: string;
+  displayName: string;
+  description?: string | null;
+  objectType: string;
+  definition: ObjectSetDefinition;
+};
+
+export type ObjectSetRunResponse = {
+  objectSet: ObjectSet;
+  items: ObjectEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type VersionSummary = {
   id: string;
   version: number;
@@ -932,6 +985,99 @@ export async function fetchObjectEntries(
     `/api/v1/projects/${encodeURIComponent(projectId)}/objects/${encodeURIComponent(
       objectType,
     )}?${params.toString()}`,
+  );
+}
+
+export async function fetchObjectSets(
+  projectId: string,
+  objectType?: string,
+): Promise<ObjectSetListResponse> {
+  const params = new URLSearchParams();
+  if (objectType) {
+    params.set("objectType", objectType);
+  }
+  const suffix = params.toString();
+  return requestJson<ObjectSetListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/object-sets${
+      suffix ? `?${suffix}` : ""
+    }`,
+  );
+}
+
+export async function fetchObjectSet(
+  projectId: string,
+  objectSetId: string,
+): Promise<ObjectSet> {
+  return requestJson<ObjectSet>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/object-sets/${encodeURIComponent(
+      objectSetId,
+    )}`,
+  );
+}
+
+export async function createObjectSet(
+  projectId: string,
+  input: ObjectSetCreateInput,
+): Promise<ObjectSet> {
+  return requestJson<ObjectSet>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/object-sets`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function updateObjectSet(
+  projectId: string,
+  objectSetId: string,
+  input: Omit<ObjectSetCreateInput, "apiName">,
+  revision: number,
+): Promise<ObjectSet> {
+  return requestJson<ObjectSet>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/object-sets/${encodeURIComponent(
+      objectSetId,
+    )}`,
+    {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "If-Match": `"${revision}"`,
+      },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function deleteObjectSet(
+  projectId: string,
+  objectSetId: string,
+  revision: number,
+): Promise<void> {
+  await request(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/object-sets/${encodeURIComponent(
+      objectSetId,
+    )}`,
+    {
+      method: "DELETE",
+      headers: { "If-Match": `"${revision}"` },
+    },
+  );
+}
+
+export async function runObjectSet(
+  projectId: string,
+  objectSetId: string,
+  options: { limit?: number; offset?: number } = {},
+): Promise<ObjectSetRunResponse> {
+  const params = new URLSearchParams();
+  params.set("limit", String(options.limit ?? 50));
+  params.set("offset", String(options.offset ?? 0));
+  return requestJson<ObjectSetRunResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/object-sets/${encodeURIComponent(
+      objectSetId,
+    )}/run?${params.toString()}`,
   );
 }
 
