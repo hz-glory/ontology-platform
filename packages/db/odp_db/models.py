@@ -240,6 +240,12 @@ class ObjectRecord(TimestampMixin, Base):
             postgresql_using="gin",
             postgresql_ops={"title": "gin_trgm_ops"},
         ),
+        Index(
+            "ix_objects_primary_key_trgm",
+            "primary_key",
+            postgresql_using="gin",
+            postgresql_ops={"primary_key": "gin_trgm_ops"},
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)

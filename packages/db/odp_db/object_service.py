@@ -14,7 +14,7 @@ from datetime import UTC, date, datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
-from sqlalchemy import Boolean, Date, DateTime, Numeric, Time, cast, func, or_, select
+from sqlalchemy import Boolean, Date, DateTime, Numeric, Time, case, cast, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -424,8 +424,15 @@ def _request_hash(
 
 
 def _like_pattern(query: str) -> str:
-    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
+    return f"%{_escape_like(query)}%"
+
+
+def _like_prefix(query: str) -> str:
+    return f"{_escape_like(query)}%"
+
+
+def _escape_like(query: str) -> str:
+    return query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def resolve_data_type(
@@ -592,6 +599,58 @@ def _parse_boolean(value: str, field: str) -> bool:
     )
 
 
+def _searchable_text_properties(
+    properties: dict[str, dict[str, Any]],
+    shared_types: dict[str, dict[str, Any]],
+) -> list[str]:
+    """Return persisted text-like properties that participate in free-text search."""
+
+    names: list[str] = []
+    for name, config in properties.items():
+        if not isinstance(config, dict):
+            continue
+        if isinstance(config.get("derived"), dict) or config.get("sensitive") is True:
+            continue
+        data_type = resolve_data_type(config.get("dataType"), shared_types)
+        if data_type.get("type") in _TEXT_TYPE_NAMES:
+            names.append(name)
+    return names
+
+
+def _search_rank(query: str) -> Any:
+    """Rank title/primary-key matches ahead of property-only matches."""
+
+    term = query.strip()
+    if not term:
+        return None
+    lowered = term.lower()
+    pattern = _like_pattern(term)
+    prefix = _like_prefix(term)
+    title_lower = func.lower(ObjectRecord.title)
+    primary_key_lower = func.lower(ObjectRecord.primary_key)
+    return case(
+        (
+            or_(title_lower == lowered, primary_key_lower == lowered),
+            0,
+        ),
+        (
+            or_(
+                title_lower.like(prefix, escape="\\"),
+                primary_key_lower.like(prefix, escape="\\"),
+            ),
+            1,
+        ),
+        (
+            or_(
+                ObjectRecord.title.ilike(pattern, escape="\\"),
+                ObjectRecord.primary_key.ilike(pattern, escape="\\"),
+            ),
+            2,
+        ),
+        else_=3,
+    )
+
+
 def _object_query_filters(
     project_id: uuid.UUID,
     object_type: str,
@@ -606,14 +665,17 @@ def _object_query_filters(
         ObjectRecord.object_type == object_type,
         ObjectRecord.deleted_at.is_(None),
     ]
-    if query:
+    if query and query.strip():
         pattern = _like_pattern(query.strip())
-        query_filters.append(
-            or_(
-                ObjectRecord.title.ilike(pattern, escape="\\"),
-                ObjectRecord.primary_key.ilike(pattern, escape="\\"),
-            )
+        search_conditions: list[Any] = [
+            ObjectRecord.title.ilike(pattern, escape="\\"),
+            ObjectRecord.primary_key.ilike(pattern, escape="\\"),
+        ]
+        search_conditions.extend(
+            ObjectRecord.data[name].astext.ilike(pattern, escape="\\")
+            for name in _searchable_text_properties(properties, shared_types)
         )
+        query_filters.append(or_(*search_conditions))
     for item in filters:
         property_config = properties.get(item.property)
         if property_config is None:
@@ -1293,6 +1355,9 @@ class ObjectService:
             ordered = expression.asc() if sort_item.direction == "asc" else expression.desc()
             order_by.append(ordered.nulls_last())
         if not order_by:
+            rank = _search_rank(query or "")
+            if rank is not None:
+                order_by.append(rank.asc())
             order_by.append(ObjectRecord.updated_at.desc())
         order_by.extend([ObjectRecord.updated_at.desc(), ObjectRecord.primary_key.asc()])
 

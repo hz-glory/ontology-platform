@@ -156,11 +156,11 @@ export function ObjectListControls({
       <form onSubmit={apply} className="space-y-4">
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
           <label className="relative flex-1">
-            <span className="sr-only">搜索标题或主键</span>
+            <span className="sr-only">搜索标题、主键或文本属性</span>
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="搜索标题或主键…"
+              placeholder="搜索标题、主键或属性…"
               className="w-full rounded-xl border border-ink/10 bg-paper px-4 py-2.5 text-sm outline-none transition focus:border-accent/40 focus:bg-white"
             />
           </label>
