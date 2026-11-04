@@ -28,6 +28,25 @@ def _compile(expression: str) -> Any:
     return _ENV.compile(expression)
 
 
+@lru_cache(maxsize=1024)
+def cel_identifiers(expression: str) -> frozenset[str]:
+    """Return the variable identifiers referenced by a CEL expression.
+
+    Member accesses such as ``order.total`` contribute only ``order``; built-in
+    function names are separate AST nodes and are not included.
+    """
+
+    try:
+        tree = _compile(expression)
+    except Exception as exc:  # celpy/lark raise several parse exception types
+        raise CelError(expression, str(exc)) from exc
+    names: set[str] = set()
+    for subtree in tree.iter_subtrees():
+        if str(subtree.data) == "ident" and subtree.children:
+            names.add(str(subtree.children[0]))
+    return frozenset(names)
+
+
 def to_cel(value: Any) -> Any:
     """Convert plain Python values into CEL activation values."""
 

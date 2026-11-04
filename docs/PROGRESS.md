@@ -388,7 +388,7 @@ npm run build
 | D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 完成并验收（PostgreSQL/REST/CSV、调度/重试、质量指标、血缘） |
 | D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 完成并验收（T1 本体包、T2 四源确定性数据、T3 映射与一键导入） |
 | D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 完成并验收（T1 投递、T2 执行详情/重放、T3 PostgreSQL 写回绑定、T4 补偿执行、T5 投递响应与外部确认） |
-| D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 进行中（T1 Query Type SQL 运行时、T2 对象聚合完成；保存对象集、派生、检索待做） |
+| D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 进行中（T1 Query Type SQL 运行时、T2 对象聚合、T3 派生属性完成；保存对象集、检索待做） |
 | D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 待开始        |
 | D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot   | 待开始        |
 | D8 | 演示硬化、脚本、打包、性能基线                  | 待开始        |
@@ -1299,6 +1299,17 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：新增 `tests/test_object_aggregate_pg.py`（分组计数、数值聚合、分页、非空计数、未知/复杂属性、别名冲突、空指标、跨项目隔离）与 `tests/test_api_object_aggregate.py`（请求/响应与 OpenAPI）；演示库实跑 WorkOrder 2 万行按状态聚合、Supplier 风险分层、PurchaseOrder 状态过滤。
 - 限制：尚未持久化“保存的对象集”；聚合只作用于单一对象类型，跨对象集合与 KPI 模板留待 D5 后续任务。
 
+### 9.21 D5-T3 交付记录：派生属性（2026-11-04）
+
+- Schema：属性新增可选 `derived` 块（`language: cel`、`expression`，保留 `materialized` 字段）；表达式必须是非空字符串，示例包仅使用 `cel`。
+- 发布校验：派生属性不能作为 `primaryKey`/`titleKey`，不能声明 `required`/`unique`/`default`；拒绝 `struct`/`objectRef`/`objectSet`/`attachment`/`geopoint`/`shared` 等复杂输出；拒绝非 `cel` 语言与 `materialized: true`；表达式必须可解析，引用必须是基础属性或声明顺序更早的派生属性。
+- 运行时：对象读取（get/list/create/update 返回）按声明顺序计算 CEL 派生属性并写回视图数据；后声明的派生属性可引用更早的派生属性；读取时异常或缺失输入按 `null` 输出，并按声明类型转换。
+- 写入边界：派生属性不落库；创建/更新传入派生字段返回 `DERIVED_PROPERTY_READ_ONLY`；更新时从既有数据中剥离历史派生值；required/default/type 校验跳过派生属性。
+- 查询边界：派生属性不可用于筛选、排序、分组或聚合指标，分别返回 `INVALID_FILTER`/`INVALID_AGGREGATE`。
+- 示例：制造业包新增 `WorkOrder.completionRate` 与 `QualityInspection.defectRate`，均为读时 CEL 计算（显式 `double()` 转换避免整数除法截断）；Web 对象表单、筛选与排序自动隐藏派生字段，列表列仍可展示。
+- 测试：`tests/test_derived_properties.py`（CEL 标识符提取、发布校验各错误码、链式计算、类型转换、空值/失败处理）与 `tests/test_derived_properties_pg.py`（发布后读取合并、链式派生、缺失输入、写入拒绝、落库排除、筛选/排序/聚合拒绝）；全量 `make check` 309 passed。
+- 限制：仅实现读时 CEL；SQL 派生与物化派生尚未实现，派生属性暂不参与服务端筛选/排序/聚合。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1442,7 +1453,8 @@ npm run build
 - [x] D4-T5 投递响应持久化：状态码/响应体/耗时、PostgreSQL 影响行数、外部确认 UI
 - [x] D5-T1 Query Type SQL 运行时：内联 SQL、项目视图、只读/白名单/超时/行数限制、struct/object set 输出、契约/列表/运行 API
 - [x] D5-T2 对象聚合：count/sum/avg/min/max、单/多属性 group by、复用对象筛选、分组分页与 JSON 安全输出、聚合 API
-- [ ] D5 运行时 v2：保存对象集、派生属性、全文/语义检索
+- [x] D5-T3 派生属性：读时 CEL、声明顺序链式引用、发布校验、读写/查询边界、示例包 completionRate/defectRate
+- [ ] D5 运行时 v2：保存对象集、全文/语义检索
 - [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测
 - [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot
 - [ ] D8 演示硬化、脚本、打包

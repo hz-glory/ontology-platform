@@ -9,7 +9,7 @@ import re
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from odp_core.auth import Principal, require_role
+from odp_core.cel import CelError, evaluate_cel
 from odp_core.enums import (
     BUILDER_ROLES,
     MANAGER_ROLES,
@@ -620,6 +621,11 @@ def _object_query_filters(
                 f"unknown filter property: {item.property}",
                 details=[{"field": item.property}],
             )
+        if isinstance(property_config.get("derived"), dict):
+            raise InvalidObjectQuery(
+                "filtering is not supported for derived properties",
+                details=[{"field": item.property}],
+            )
         data_type = resolve_data_type(property_config.get("dataType"), shared_types)
         query_filters.append(
             _filter_expression(data_type, item.operator, item.value, item.property)
@@ -645,6 +651,11 @@ def _validate_group_by(
         if property_config is None:
             raise InvalidAggregateQuery(
                 f"unknown group-by property: {name}",
+                details=[{"field": name}],
+            )
+        if isinstance(property_config.get("derived"), dict):
+            raise InvalidAggregateQuery(
+                "group-by is not supported for derived properties",
                 details=[{"field": name}],
             )
         data_type = resolve_data_type(property_config.get("dataType"), shared_types)
@@ -689,6 +700,11 @@ def _aggregate_expressions(
             if property_config is None:
                 raise InvalidAggregateQuery(
                     f"unknown aggregate property: {metric.property}",
+                    details=[{"field": metric.property}],
+                )
+            if isinstance(property_config.get("derived"), dict):
+                raise InvalidAggregateQuery(
+                    "aggregation is not supported for derived properties",
                     details=[{"field": metric.property}],
                 )
             data_type = resolve_data_type(property_config.get("dataType"), shared_types)
@@ -776,6 +792,93 @@ def _property_map(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Backward-compatible private alias used by existing object-service code."""
 
     return property_map(config)
+
+
+def derived_property_map(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Return property name -> derived configuration for an object type."""
+
+    return {
+        name: item["derived"]
+        for name, item in property_map(config).items()
+        if isinstance(item.get("derived"), dict)
+    }
+
+
+def apply_derived_properties(
+    config: dict[str, Any],
+    data: dict[str, Any],
+) -> dict[str, Any]:
+    """Compute read-time CEL derived properties over stored object data."""
+
+    derived = derived_property_map(config)
+    if not derived:
+        return data
+    properties = property_map(config)
+    resolved = copy.deepcopy(data)
+    context = copy.deepcopy(data)
+    for name, derived_config in derived.items():
+        value: Any = None
+        expression = derived_config.get("expression")
+        if isinstance(expression, str) and expression.strip():
+            try:
+                value = evaluate_cel(expression, context)
+            except CelError:
+                value = None
+        property_config = properties.get(name, {})
+        value = _coerce_derived_value(value, property_config.get("dataType"))
+        resolved[name] = value
+        context[name] = value
+    return resolved
+
+
+def apply_view_derived(view: ObjectView, config: dict[str, Any]) -> ObjectView:
+    """Return a view with read-time derived properties merged into its data."""
+
+    data = apply_derived_properties(config, view.data)
+    if data is view.data:
+        return view
+    return replace(view, data=data)
+
+
+def _coerce_derived_value(value: Any, data_type: Any) -> Any:
+    if value is None:
+        return None
+    if not isinstance(data_type, dict):
+        return _derived_json_value(value)
+    type_name = data_type.get("type")
+    try:
+        if type_name in {"integer", "long"}:
+            return int(value)
+        if type_name in {"double", "decimal"}:
+            return float(value)
+        if type_name == "boolean":
+            return bool(value)
+        if type_name in {"string", "enum", "duration"}:
+            return value if isinstance(value, str) else str(value)
+        if type_name in _TEMPORAL_TYPE_NAMES:
+            return value.isoformat() if hasattr(value, "isoformat") else str(value)
+        if type_name == "array" and isinstance(value, (list, tuple)):
+            item_type = data_type.get("itemType")
+            return [_coerce_derived_value(item, item_type) for item in value]
+    except (TypeError, ValueError):
+        return None
+    return _derived_json_value(value)
+
+
+def _derived_json_value(value: Any) -> Any:
+    if value is None or isinstance(value, _JSON_SCALARS):
+        return value
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, dict):
+        return {str(key): _derived_json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_derived_json_value(item) for item in value]
+    return value
 
 
 def _form_visible(property_config: dict[str, Any]) -> bool:
@@ -1000,6 +1103,7 @@ def build_object_data(
     """
 
     properties = _property_map(config)
+    derived_names = set(derived_property_map(config))
     primary_key = config.get("primaryKey")
     issues: list[ObjectValidationIssue] = []
 
@@ -1010,6 +1114,15 @@ def build_object_data(
             if property_config is None:
                 issues.append(
                     _issue(f"data.{name}", "UNKNOWN_PROPERTY", f"unknown property: {name}")
+                )
+                continue
+            if name in derived_names:
+                issues.append(
+                    _issue(
+                        f"data.{name}",
+                        "DERIVED_PROPERTY_READ_ONLY",
+                        f"derived property is read-only: {name}",
+                    )
                 )
                 continue
             if not allow_form_hidden and not _form_visible(property_config):
@@ -1024,15 +1137,30 @@ def build_object_data(
             data[name] = copy.deepcopy(value)
 
         for name, property_config in properties.items():
+            if name in derived_names:
+                continue
             if name not in data and "default" in property_config:
                 data[name] = copy.deepcopy(property_config["default"])
     else:
-        data = copy.deepcopy(existing)
+        data = {
+            key: copy.deepcopy(value)
+            for key, value in existing.items()
+            if key not in derived_names
+        }
         for name, value in supplied.items():
             property_config = properties.get(name)
             if property_config is None:
                 issues.append(
                     _issue(f"data.{name}", "UNKNOWN_PROPERTY", f"unknown property: {name}")
+                )
+                continue
+            if name in derived_names:
+                issues.append(
+                    _issue(
+                        f"data.{name}",
+                        "DERIVED_PROPERTY_READ_ONLY",
+                        f"derived property is read-only: {name}",
+                    )
                 )
                 continue
             if not allow_form_hidden and not _form_visible(property_config):
@@ -1056,7 +1184,7 @@ def build_object_data(
             data[name] = copy.deepcopy(value)
 
     for name, property_config in properties.items():
-        if not property_config.get("required"):
+        if name in derived_names or not property_config.get("required"):
             continue
         if name not in data or data[name] is None:
             issues.append(_issue(f"data.{name}", "REQUIRED", f"property is required: {name}"))
@@ -1080,6 +1208,8 @@ def build_object_data(
             )
 
     for name, value in data.items():
+        if name in derived_names:
+            continue
         property_config = properties.get(name)
         if property_config is None:
             continue
@@ -1153,6 +1283,11 @@ class ObjectService:
                     f"unknown sort property: {sort_item.property}",
                     details=[{"field": sort_item.property}],
                 )
+            if isinstance(property_config.get("derived"), dict):
+                raise InvalidObjectQuery(
+                    "sorting is not supported for derived properties",
+                    details=[{"field": sort_item.property}],
+                )
             data_type = resolve_data_type(property_config.get("dataType"), shared_types)
             expression = _sort_expression(data_type, sort_item.property)
             ordered = expression.asc() if sort_item.direction == "asc" else expression.desc()
@@ -1172,7 +1307,10 @@ class ObjectService:
             .offset(offset)
         )
         return ObjectPage(
-            items=tuple(ObjectView.from_record(row) for row in rows),
+            items=tuple(
+                apply_view_derived(ObjectView.from_record(row), type_index.config_json)
+                for row in rows
+            ),
             total=int(total or 0),
             limit=limit,
             offset=offset,
@@ -1288,9 +1426,12 @@ class ObjectService:
         require_role(principal, MEMBER_ROLES)
         project = self._project(project_id, principal)
         version = self._require_published(project)
-        self._object_type_index(version, object_type)
+        type_index = self._object_type_index(version, object_type)
         record = self._active_record(project.id, object_type, primary_key)
-        return ObjectView.from_record(record)
+        return apply_view_derived(
+            ObjectView.from_record(record),
+            type_index.config_json,
+        )
 
     def list_links(
         self,
@@ -1448,7 +1589,10 @@ class ObjectService:
             except IntegrityError as exc:
                 raise ObjectAlreadyExists(object_type, primary_key) from exc
 
-            view = ObjectView.from_record(record)
+            view = apply_view_derived(
+                ObjectView.from_record(record),
+                type_index.config_json,
+            )
             self._audit(
                 project,
                 principal,
@@ -1500,7 +1644,10 @@ class ObjectService:
             if expected_revision != record.revision:
                 raise ObjectRevisionConflict(expected_revision, record.revision)
 
-            before = ObjectView.from_record(record)
+            before = apply_view_derived(
+                ObjectView.from_record(record),
+                type_index.config_json,
+            )
             validated, issues = build_object_data(
                 type_index.config_json,
                 shared_types,
@@ -1525,7 +1672,10 @@ class ObjectService:
             record.updated_at = now
             self.session.flush()
 
-            view = ObjectView.from_record(record)
+            view = apply_view_derived(
+                ObjectView.from_record(record),
+                type_index.config_json,
+            )
             self._audit(
                 project,
                 principal,

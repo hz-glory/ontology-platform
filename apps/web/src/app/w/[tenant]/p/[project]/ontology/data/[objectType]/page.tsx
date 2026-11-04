@@ -16,7 +16,9 @@ import {
   canWriteObjectType,
   defaultListColumns,
   filterableFields,
+  formatFilter,
   formatObjectValue,
+  formatSort,
   listColumnFields,
   objectFields,
   objectTypeLabel,
@@ -63,8 +65,17 @@ export default async function ObjectDataPage({
   const query = firstValue(sp.q)?.trim() ?? "";
   const filterParams = values(sp.filter);
   const sortParams = values(sp.sort);
-  const filters = parseFilters(filterParams);
-  const sorts = parseSorts(sortParams);
+  const derivedProperties = new Set(
+    allFields.filter((field) => field.derived).map((field) => field.apiName),
+  );
+  const filters = parseFilters(filterParams).filter(
+    (filter) => !derivedProperties.has(filter.property),
+  );
+  const sorts = parseSorts(sortParams).filter(
+    (sort) => !derivedProperties.has(sort.property),
+  );
+  const effectiveFilterParams = filters.map(formatFilter);
+  const effectiveSortParams = sorts.map(formatSort);
   const limit = clampInt(firstValue(sp.limit), 50, 1, 200);
   const offset = Math.max(0, clampInt(firstValue(sp.offset), 0, 0, Number.MAX_SAFE_INTEGER));
 
@@ -72,8 +83,8 @@ export default async function ObjectDataPage({
   try {
     page = await fetchObjectEntries(context.project.id, objectType.apiName, {
       query: query || undefined,
-      filters: filterParams,
-      sorts: sortParams,
+      filters: effectiveFilterParams,
+      sorts: effectiveSortParams,
       limit,
       offset,
     });

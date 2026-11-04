@@ -98,6 +98,11 @@ export type ObjectProperty = {
   sensitive?: boolean;
   classification?: string;
   default?: unknown;
+  derived?: {
+    language?: string;
+    expression?: string;
+    materialized?: boolean;
+  };
   projections?: {
     form?: boolean;
     [key: string]: unknown;

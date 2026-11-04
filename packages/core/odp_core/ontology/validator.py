@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from odp_core.cel import CelError, cel_identifiers
+
 from .query_sql import QuerySqlError, validate_query_sql
 from .results import Severity, ValidationIssue, ValidationResult, ValidationStage
 
@@ -194,6 +196,130 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                     suggestion="Declare a property with the same apiName as titleKey.",
                 )
             )
+
+        derived_names = {
+            item["apiName"]
+            for item in properties
+            if isinstance(item.get("apiName"), str)
+            and isinstance(item.get("derived"), dict)
+        }
+        available = set(props) - derived_names
+        for property_def in properties:
+            property_name = property_def.get("apiName")
+            derived_config = property_def.get("derived")
+            if not isinstance(property_name, str) or not isinstance(derived_config, dict):
+                continue
+            derived_path = (
+                f"ObjectType.{object_name}.properties.{property_name}.derived"
+            )
+            where = f"{object_name}.{property_name}"
+            if property_name in {primary_key, title_key}:
+                issues.append(
+                    _issue(
+                        stage,
+                        "DERIVED_KEY_PROPERTY",
+                        f"{where}: primaryKey/titleKey cannot be derived",
+                        path=derived_path,
+                    )
+                )
+            if (
+                property_def.get("required") is True
+                or "default" in property_def
+                or property_def.get("unique") is True
+            ):
+                issues.append(
+                    _issue(
+                        stage,
+                        "DERIVED_PROPERTY_WRITABLE",
+                        f"{where}: derived properties must not declare "
+                        "required, unique, or default",
+                        path=derived_path,
+                    )
+                )
+            data_type = property_def.get("dataType")
+            type_name = data_type.get("type") if isinstance(data_type, dict) else None
+            if type_name in {
+                "struct",
+                "objectRef",
+                "objectSet",
+                "attachment",
+                "geopoint",
+                "shared",
+            }:
+                issues.append(
+                    _issue(
+                        stage,
+                        "DERIVED_TYPE_UNSUPPORTED",
+                        f"{where}: derived properties do not support "
+                        f"{type_name} output",
+                        path=derived_path,
+                    )
+                )
+            if derived_config.get("language") != "cel":
+                issues.append(
+                    _issue(
+                        stage,
+                        "DERIVED_LANGUAGE_UNSUPPORTED",
+                        f"{where}: only cel derived properties are executable",
+                        path=derived_path,
+                    )
+                )
+            if derived_config.get("materialized") is True:
+                issues.append(
+                    _issue(
+                        stage,
+                        "DERIVED_MATERIALIZATION_UNSUPPORTED",
+                        f"{where}: materialized derived properties are not implemented",
+                        path=derived_path,
+                    )
+                )
+            expression = derived_config.get("expression")
+            if not isinstance(expression, str) or not expression.strip():
+                issues.append(
+                    _issue(
+                        stage,
+                        "DERIVED_EXPRESSION_INVALID",
+                        f"{where}: derived expression must not be empty",
+                        path=derived_path,
+                    )
+                )
+            else:
+                try:
+                    identifiers = set(cel_identifiers(expression))
+                except CelError as exc:
+                    issues.append(
+                        _issue(
+                            stage,
+                            "DERIVED_EXPRESSION_INVALID",
+                            f"{where}: {exc.message}",
+                            path=derived_path,
+                        )
+                    )
+                else:
+                    missing = sorted(identifiers - available - derived_names)
+                    ordered = sorted((identifiers & derived_names) - available)
+                    if missing:
+                        issues.append(
+                            _issue(
+                                stage,
+                                "DERIVED_UNKNOWN_PROPERTY",
+                                f"{where}: expression references unknown properties: "
+                                + ", ".join(missing),
+                                path=derived_path,
+                            )
+                        )
+                    if ordered:
+                        issues.append(
+                            _issue(
+                                stage,
+                                "DERIVED_REFERENCE_ORDER",
+                                f"{where}: derived properties may only reference "
+                                "base properties or earlier derived properties: "
+                                + ", ".join(ordered),
+                                path=derived_path,
+                            )
+                        )
+            available.add(property_name)
 
         for iface in obj.get("interfaces") or []:
             if iface not in interface_names:

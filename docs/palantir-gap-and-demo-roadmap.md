@@ -337,8 +337,8 @@ D9 认证/多租户/产品化（原 E4）
 #### D5：运行时 v2（查询、对象集、检索）
 
 - [x] Query Type 执行：内联参数化 SQL（只读事务、查询视图白名单、禁用关键字/函数、绑定参数校验、超时/行数限制）；输出 struct/object set；契约/列表/运行 API。
-- [ ] 派生属性：SQL/CEL 表达式；可物化或读时计算；发布校验。
-- [x] 对象聚合：count/sum/avg/min/max、单/多属性 group by、复用对象筛选、聚合 API。
+- [x] 派生属性：CEL 表达式、声明顺序链式引用、读时计算、发布校验、读写与查询边界（SQL/物化派生留待后续）。
+- [x] 对象聚合：count/sum/avg/min/max、单/多属性 group by、复用对象筛选、聚合 API、派生字段拒绝。
 - [ ] Object Set：保存筛选、跨对象集合。
 - [ ] 搜索：pg_trgm + tsvector（中文可用 simple/zhparser 可选）；属性级过滤；相关度排序；分面。
 - [ ] KPI 视图：OTIF、OEE、缺陷率、库存周转、供应商准时率。

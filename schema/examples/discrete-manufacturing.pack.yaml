@@ -988,6 +988,13 @@ spec:
           displayName: Updated at
           dataType: { type: timestamp }
           required: true
+        - apiName: completionRate
+          displayName: Completion rate
+          description: Read-time completed quantity divided by planned quantity.
+          dataType: { type: double }
+          derived:
+            language: cel
+            expression: "plannedQuantity > 0 ? double(completedQuantity) / double(plannedQuantity) : 0.0"
       interfaces: [LifecycleTracked, Timestamped]
       backing:
         kind: dataset
@@ -1350,6 +1357,13 @@ spec:
           displayName: Inspector ID
           dataType: { type: string }
           required: true
+        - apiName: defectRate
+          displayName: Defect rate
+          description: Read-time defect count divided by sample size.
+          dataType: { type: double }
+          derived:
+            language: cel
+            expression: "sampleSize > 0 ? double(defectCount) / double(sampleSize) : 0.0"
       interfaces: [QualityChecked]
       backing:
         kind: dataset

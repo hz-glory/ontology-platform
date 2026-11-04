@@ -192,7 +192,17 @@
         "classification": { "$ref": "#/$defs/classification" },
         "default": {},
         "validation": { "$ref": "#/$defs/validation" },
-        "projections": { "$ref": "#/$defs/propertyProjections" }
+        "projections": { "$ref": "#/$defs/propertyProjections" },
+        "derived": {
+          "type": "object",
+          "required": ["language", "expression"],
+          "properties": {
+            "language": { "type": "string", "enum": ["cel"] },
+            "expression": { "type": "string", "minLength": 1 },
+            "materialized": { "type": "boolean", "default": false }
+          },
+          "additionalProperties": false
+        }
       },
       "additionalProperties": false
     },

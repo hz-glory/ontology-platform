@@ -292,8 +292,12 @@ server-side file/OS functions), read-only transactions with statement timeouts
 and row limits, struct/object-set output projection, and list/contract/run API
 endpoints. D5-T2 adds object aggregation: count/sum/avg/min/max metrics,
 single- or multi-property grouping, the existing object filter language, grouped
-pagination, and a JSON-safe aggregate API. The rest of D5 (saved object sets,
-derived properties, and search) is next, followed by the AI agent layer. The goal
+pagination, and a JSON-safe aggregate API. D5-T3 adds read-time CEL derived
+properties: declaration-order chaining, publish-time expression/reference and
+write-boundary validation, read-time evaluation merged into object responses,
+and clear rejection of derived properties in filters, sorts, groups, metrics,
+and writes. The rest of D5 (saved object sets and search) is next, followed by
+the AI agent layer. The goal
 is a repeatable customer demo by D8; authentication and multi-tenancy move to D9.
 
 The gap analysis, two build tracks (ontology configuration and business-system

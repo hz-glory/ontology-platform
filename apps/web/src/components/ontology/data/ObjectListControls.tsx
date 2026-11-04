@@ -45,6 +45,7 @@ export function ObjectListControls({
   const filterSignature = filters.map(formatFilter).join("|");
   const sortSignature = sorts.map(formatSort).join("|");
   const columnSignature = columns.join(",");
+  const sortableFields = columnFields.filter((field) => !field.derived);
 
   useEffect(() => setSearch(query), [query]);
   useEffect(() => setFilterRows(filters), [filterSignature, filters]);
@@ -124,12 +125,12 @@ export function ObjectListControls({
   }
 
   function addSort() {
-    if (sortRows.length >= 2 || columnFields.length === 0) {
+    if (sortRows.length >= 2 || sortableFields.length === 0) {
       return;
     }
     setSortRows((current) => [
       ...current,
-      { property: columnFields[0].apiName, direction: "asc" },
+      { property: sortableFields[0].apiName, direction: "asc" },
     ]);
   }
 
@@ -289,7 +290,7 @@ export function ObjectListControls({
               <button
                 type="button"
                 onClick={addSort}
-                disabled={sortRows.length >= 2 || columnFields.length === 0}
+                disabled={sortRows.length >= 2 || sortableFields.length === 0}
                 className="text-xs font-semibold text-accent disabled:text-ink/25"
               >
                 + 添加排序
@@ -320,7 +321,7 @@ export function ObjectListControls({
                       }
                       className="rounded-lg border border-ink/10 bg-white px-2 py-1.5 text-xs"
                     >
-                      {columnFields.map((candidate) => (
+                      {sortableFields.map((candidate) => (
                         <option key={candidate.apiName} value={candidate.apiName}>
                           {candidate.label}
                         </option>

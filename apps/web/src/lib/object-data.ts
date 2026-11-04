@@ -31,6 +31,7 @@ export type ObjectField = {
   inputKind: FieldInputKind;
   values: string[];
   formVisible: boolean;
+  derived?: boolean;
   defaultValue?: unknown;
   group: "identity" | "business" | "restricted";
 };
@@ -136,7 +137,8 @@ export function objectFields(
       resolvedType,
       inputKind: inputKindFor(resolvedType),
       values: resolvedType?.values ?? [],
-      formVisible: property.projections?.form !== false,
+      formVisible: property.projections?.form !== false && !property.derived,
+      derived: Boolean(property.derived),
       defaultValue: property.default,
       group,
     };
@@ -183,7 +185,8 @@ export function listColumnFields(
         resolvedType,
         inputKind: inputKindFor(resolvedType),
         values: resolvedType?.values ?? [],
-        formVisible: property.projections?.form !== false,
+        formVisible: property.projections?.form !== false && !property.derived,
+        derived: Boolean(property.derived),
         defaultValue: property.default,
         group: "business" as const,
       };
@@ -197,7 +200,7 @@ export function defaultListColumns(fields: ObjectField[]): string[] {
 }
 
 export function filterableFields(fields: ObjectField[]): ObjectField[] {
-  return fields.filter((field) => field.inputKind !== "json");
+  return fields.filter((field) => field.inputKind !== "json" && !field.derived);
 }
 
 export function operatorsForField(field: ObjectField): Array<{
