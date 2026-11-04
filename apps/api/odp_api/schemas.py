@@ -353,6 +353,30 @@ class ObjectAggregateResponse(ApiModel):
     offset: int
 
 
+class ObjectFacetRequest(ApiModel):
+    query: str | None = Field(default=None, max_length=200)
+    filters: list[ObjectAggregateFilterRequest] = Field(default_factory=list)
+    facets: list[str] = Field(default_factory=list)
+    limit: int = Field(default=10, ge=1, le=100)
+
+
+class ObjectFacetValueResponse(ApiModel):
+    value: str
+    count: int
+
+
+class ObjectFacetResponse(ApiModel):
+    property: str
+    values: list[ObjectFacetValueResponse]
+
+
+class ObjectFacetResultResponse(ApiModel):
+    object_type: str
+    total: int
+    facets: list[ObjectFacetResponse]
+    limit: int
+
+
 class ObjectLinkResponse(ApiModel):
     link_id: uuid.UUID
     link_type: str

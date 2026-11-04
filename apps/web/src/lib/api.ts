@@ -477,6 +477,30 @@ export type ObjectSetRunResponse = {
   offset: number;
 };
 
+export type ObjectFacetValue = {
+  value: string;
+  count: number;
+};
+
+export type ObjectFacet = {
+  property: string;
+  values: ObjectFacetValue[];
+};
+
+export type ObjectFacetResponse = {
+  objectType: string;
+  total: number;
+  facets: ObjectFacet[];
+  limit: number;
+};
+
+export type ObjectFacetOptions = {
+  query?: string;
+  filters?: string[];
+  facets: string[];
+  limit?: number;
+};
+
 export type VersionSummary = {
   id: string;
   version: number;
@@ -1079,6 +1103,46 @@ export async function runObjectSet(
       objectSetId,
     )}/run?${params.toString()}`,
   );
+}
+
+type ParsedFilter = { property: string; operator: string; value: string };
+
+export async function fetchObjectFacets(
+  projectId: string,
+  objectType: string,
+  options: ObjectFacetOptions,
+): Promise<ObjectFacetResponse> {
+  const filters = (options.filters ?? [])
+    .map(parseFilterString)
+    .filter((value): value is ParsedFilter => value !== null);
+  return requestJson<ObjectFacetResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/objects/${encodeURIComponent(
+      objectType,
+    )}/facets`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        query: options.query || null,
+        filters,
+        facets: options.facets,
+        limit: options.limit ?? 5,
+      }),
+    },
+  );
+}
+
+function parseFilterString(raw: string): ParsedFilter | null {
+  const first = raw.indexOf(":");
+  const second = first < 0 ? -1 : raw.indexOf(":", first + 1);
+  if (first <= 0 || second <= first + 1) {
+    return null;
+  }
+  return {
+    property: raw.slice(0, first),
+    operator: raw.slice(first + 1, second),
+    value: raw.slice(second + 1),
+  };
 }
 
 export async function fetchObjectEntry(

@@ -20,6 +20,8 @@ from odp_api.schemas import (
     ObjectAuditEventResponse,
     ObjectAuditListResponse,
     ObjectCreateRequest,
+    ObjectFacetRequest,
+    ObjectFacetResultResponse,
     ObjectLinkListResponse,
     ObjectLinkResponse,
     ObjectListResponse,
@@ -106,6 +108,32 @@ def aggregate_objects_endpoint(
         offset=body.offset,
     )
     return ObjectAggregateResponse(**result.to_dict())
+
+
+@router.post(
+    "/projects/{project_id}/objects/{object_type}/facets",
+    response_model=ObjectFacetResultResponse,
+)
+def facet_objects_endpoint(
+    project_id: UUID,
+    object_type: str,
+    body: ObjectFacetRequest,
+    principal: PrincipalDep,
+    service: ObjectServiceDep,
+) -> ObjectFacetResultResponse:
+    result = service.facet_objects(
+        project_id,
+        object_type,
+        principal,
+        query=body.query,
+        filters=tuple(
+            ObjectFilter(item.property, item.operator, item.value)
+            for item in body.filters
+        ),
+        facets=tuple(body.facets),
+        limit=body.limit,
+    )
+    return ObjectFacetResultResponse(**result.to_dict())
 
 
 @router.post(

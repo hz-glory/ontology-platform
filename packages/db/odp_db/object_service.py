@@ -156,6 +156,11 @@ class InvalidAggregateQuery(InvalidObjectQuery):
     status_code = 400
 
 
+class InvalidFacetQuery(InvalidObjectQuery):
+    code = "INVALID_FACET"
+    status_code = 400
+
+
 _FILTER_OPERATORS = frozenset({"eq", "neq", "in", "contains", "gt", "lt"})
 _SORT_DIRECTIONS = frozenset({"asc", "desc"})
 _MAX_FILTERS = 5
@@ -163,6 +168,8 @@ _MAX_SORTS = 2
 _AGGREGATE_FUNCTIONS = frozenset({"count", "sum", "avg", "min", "max"})
 _MAX_AGGREGATE_METRICS = 10
 _MAX_GROUP_BY = 3
+_MAX_FACETS = 3
+_MAX_FACET_LIMIT = 100
 _AGGREGATE_ALIAS_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -253,6 +260,43 @@ class ObjectAggregateResult:
             "rows": [row.to_dict() for row in self.rows],
             "limit": self.limit,
             "offset": self.offset,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectFacetValue:
+    value: str
+    count: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"value": self.value, "count": self.count}
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectFacet:
+    property: str
+    values: tuple[ObjectFacetValue, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "property": self.property,
+            "values": [value.to_dict() for value in self.values],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectFacetResult:
+    object_type: str
+    total: int
+    facets: tuple[ObjectFacet, ...]
+    limit: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "objectType": self.object_type,
+            "total": self.total,
+            "facets": [facet.to_dict() for facet in self.facets],
+            "limit": self.limit,
         }
 
 
@@ -693,6 +737,56 @@ def _object_query_filters(
             _filter_expression(data_type, item.operator, item.value, item.property)
         )
     return query_filters
+
+
+def _validate_facets(
+    facets: Sequence[str],
+    properties: dict[str, dict[str, Any]],
+    shared_types: dict[str, dict[str, Any]],
+) -> list[str]:
+    if len(facets) > _MAX_FACETS:
+        raise InvalidFacetQuery(
+            f"at most {_MAX_FACETS} facets are allowed",
+            details=[{"count": len(facets)}],
+        )
+    normalized: list[str] = []
+    for name in facets:
+        if not isinstance(name, str) or not name:
+            raise InvalidFacetQuery("facet property must be a non-empty string")
+        if name in normalized:
+            raise InvalidFacetQuery(
+                "facet properties must be unique",
+                details=[{"field": name}],
+            )
+        property_config = properties.get(name)
+        if property_config is None:
+            raise InvalidFacetQuery(
+                f"unknown facet property: {name}",
+                details=[{"field": name}],
+            )
+        if isinstance(property_config.get("derived"), dict):
+            raise InvalidFacetQuery(
+                "facets are not supported for derived properties",
+                details=[{"field": name}],
+            )
+        if property_config.get("sensitive") is True:
+            raise InvalidFacetQuery(
+                "facets are not supported for sensitive properties",
+                details=[{"field": name}],
+            )
+        data_type = resolve_data_type(property_config.get("dataType"), shared_types)
+        type_name = data_type.get("type")
+        if (
+            not isinstance(type_name, str)
+            or type_name in _COMPLEX_TYPE_NAMES
+            or type_name == "shared"
+        ):
+            raise InvalidFacetQuery(
+                "facets are not supported for this property type",
+                details=[{"field": name, "dataType": type_name}],
+            )
+        normalized.append(name)
+    return normalized
 
 
 def _validate_group_by(
@@ -1479,6 +1573,80 @@ class ObjectService:
             rows=result_rows,
             limit=limit,
             offset=offset,
+        )
+
+    def facet_objects(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        principal: Principal,
+        *,
+        query: str | None = None,
+        filters: Sequence[ObjectFilter] = (),
+        facets: Sequence[str] = (),
+        limit: int = 10,
+    ) -> ObjectFacetResult:
+        """Return value counts for up to three scalar properties."""
+
+        if limit < 1 or limit > _MAX_FACET_LIMIT:
+            raise InvalidFacetQuery(
+                f"facet limit must be between 1 and {_MAX_FACET_LIMIT}"
+            )
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+        version = self._require_published(project)
+        type_index = self._object_type_index(version, object_type)
+        shared_types = self._shared_types(version)
+        properties = _property_map(type_index.config_json)
+
+        if len(filters) > _MAX_FILTERS:
+            raise InvalidFacetQuery(
+                f"at most {_MAX_FILTERS} filters are allowed",
+                details=[{"count": len(filters)}],
+            )
+        normalized_facets = _validate_facets(facets, properties, shared_types)
+        query_filters = _object_query_filters(
+            project.id,
+            object_type,
+            properties,
+            shared_types,
+            filters,
+            query=query,
+        )
+        total = self.session.scalar(
+            select(func.count()).select_from(ObjectRecord).where(*query_filters)
+        )
+
+        result_facets: list[ObjectFacet] = []
+        for name in normalized_facets:
+            value = ObjectRecord.data[name].astext
+            count = func.count().label("facet_count")
+            statement = (
+                select(value.label("facet_value"), count)
+                .where(*query_filters, value.is_not(None))
+                .group_by(value)
+                .order_by(count.desc(), value.asc())
+                .limit(limit)
+            )
+            rows = self.session.execute(statement).all()
+            result_facets.append(
+                ObjectFacet(
+                    property=name,
+                    values=tuple(
+                        ObjectFacetValue(
+                            value=str(row._mapping["facet_value"]),
+                            count=int(row._mapping["facet_count"]),
+                        )
+                        for row in rows
+                    ),
+                )
+            )
+
+        return ObjectFacetResult(
+            object_type=object_type,
+            total=int(total or 0),
+            facets=tuple(result_facets),
+            limit=limit,
         )
 
     def get_object(

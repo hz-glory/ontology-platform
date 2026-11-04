@@ -10,7 +10,7 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | D5 运行时 v2：T1 Query Type、T2 聚合、T3 派生属性、T4 保存对象集、T5 对象搜索已完成；分面/KPI 待做 |
+| 当前里程碑   | D5 运行时 v2：T1 Query Type、T2 聚合、T3 派生属性、T4 保存对象集、T5 对象搜索、T6 对象分面已完成；KPI/性能基线待做 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
@@ -20,6 +20,15 @@
 
 
 ### 本轮已完成
+
+- **D5-T6 完成：对象分面（facets）**
+  - 范围：对最多 3 个标量属性返回分面值计数；派生、敏感、共享引用与复杂类型属性明确拒绝。
+  - 一致性：复用对象列表的 `query` 与 `filters`，分面结果与列表/搜索使用同一 project/type/软删除边界；空值桶省略。
+  - 排序与上限：按计数倒序、值升序稳定排序；单属性最多返回 `limit` 个值（默认 10，最大 100）。
+  - API：`POST /api/v1/projects/{project_id}/objects/{object_type}/facets`；分面参数错误返回 `INVALID_FACET`，筛选错误仍返回 `INVALID_FILTER`。
+  - Web：对象数据列表页对枚举/布尔字段（最多 3 个、每项 Top 5）显示分面面板，点击分面值自动追加 `property:eq:value` 筛选，可一键清除该属性筛选。
+  - 测试：`tests/test_object_facets_pg.py` 14 项（计数、空值省略、筛选/搜索复用、稳定排序、上限、归档排除、项目隔离、非法属性/类型/limit）与 `tests/test_api_object_facets.py` 3 项（参数转发、400 校验、OpenAPI）。
+  - 限制：分面只覆盖标量属性；未实现多值属性、区间分面、跨对象类型分面与分面权限裁剪。
 
 - **D5-T5 完成：对象搜索 v2（属性级全文匹配 + 相关度排序）**
   - 搜索范围：标题、主键，以及所有持久化的文本类属性（string/enum/objectRef/duration），包含共享属性解析后的文本类型；派生属性、敏感属性、数值/日期/布尔/复杂类型不参与搜索。
@@ -1356,6 +1365,17 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 测试：`tests/test_object_search_pg.py` 9 项；相关对象/API 回归 60 passed。
 - 限制：属性值搜索仍为 JSONB 文本扫描，未建立逐属性 tsvector；分面聚合与中文分词留待后续。
 
+### 9.24 D5-T6 交付记录：对象分面（2026-11-04）
+
+- 服务：`ObjectService.facet_objects` 对最多 3 个标量属性执行分组计数；复用对象列表的 `query` 与筛选逻辑，结果与列表/搜索共享项目、对象类型与软删除边界。
+- 行为：空值桶省略；分面值按计数倒序、值升序稳定排序；支持 `limit`（1–100，默认 10），返回匹配总数与分面值列表。
+- 校验：未知属性、重复属性、派生属性、敏感属性、共享引用与复杂类型返回 `INVALID_FACET`；筛选参数错误仍返回 `INVALID_FILTER`；超过 3 个分面或非法 limit 拒绝。
+- API：`POST /api/v1/projects/{project_id}/objects/{object_type}/facets`，请求含 `query`、`filters`、`facets`、`limit`，响应含 `objectType`、`total`、`facets`、`limit`。
+- Web：对象数据列表页挑选最多 3 个枚举/布尔字段（Top 5 值）展示分面；点击值追加 `property:eq:value` 并保留搜索/排序/列；已筛选属性显示「清除本属性」。
+- 测试：`tests/test_object_facets_pg.py` 14 项与 `tests/test_api_object_facets.py` 3 项；Web `typecheck`/`lint`/`build` 通过。
+- 验证：演示库 WorkOrder `status` 分面返回 20,000 条匹配（completed 9,600、released 5,085 等）；`query=paused` 与 `filter=status:eq:paused` 均返回 488，Web 分面面板可渲染并生成筛选链接。
+- 限制：仅标量属性；多值/区间/跨类型分面与权限裁剪留待后续。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1502,7 +1522,9 @@ npm run build
 - [x] D5-T3 派生属性：读时 CEL、声明顺序链式引用、发布校验、读写/查询边界、示例包 completionRate/defectRate
 - [x] D5-T4 保存对象集：项目级 CRUD/运行、定义校验、ETag/revision、Web 保存视图
 - [x] D5-T5 对象搜索：标题/主键/文本属性匹配、相关度排序、pg_trgm 索引、通配符转义
-- [ ] D5 搜索增强：tsvector/中文分词、分面聚合、搜索范围配置
+- [x] D5-T6 对象分面：最多 3 个标量属性计数、复用筛选/搜索、稳定排序、分面 API 与 Web 分面面板
+- [ ] D5 搜索增强：tsvector/中文分词、搜索范围配置
+- [ ] D5 扩展分面：多值/区间/跨类型分面、权限裁剪
 - [ ] D5 KPI 视图与性能基线
 - [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测
 - [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot

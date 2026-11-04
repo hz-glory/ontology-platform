@@ -2,10 +2,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ObjectListControls } from "@/components/ontology/data/ObjectListControls";
+import { ObjectFacets } from "@/components/ontology/data/ObjectFacets";
 import { SavedObjectViews } from "@/components/ontology/data/SavedObjectViews";
 import { Badge, EmptyState, PageHeader, Panel } from "@/components/ontology/ui";
-import { fetchObjectEntries, fetchObjectSets, isApiError } from "@/lib/api";
-import type { ObjectListResponse, ObjectSet, ObjectSetDefinition } from "@/lib/api";
+import { fetchObjectEntries, fetchObjectFacets, fetchObjectSets, isApiError } from "@/lib/api";
+import type {
+  ObjectFacetResponse,
+  ObjectListResponse,
+  ObjectSet,
+  ObjectSetDefinition,
+} from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import {
   getDevContext,
@@ -123,6 +129,20 @@ export default async function ObjectDataPage({
 
   const canWrite = canWriteObjectType(objectType);
   const savedViews = await loadSavedViews(context.project.id, objectType.apiName);
+  const facetFields = filterFields
+    .filter(
+      (field) =>
+        !field.sensitive &&
+        (field.values.length > 0 || field.inputKind === "boolean"),
+    )
+    .slice(0, 3);
+  const facetResponse = await loadFacets(
+    context.project.id,
+    objectType.apiName,
+    query,
+    effectiveFilterParams,
+    facetFields.map((field) => field.apiName),
+  );
   const currentDefinition: ObjectSetDefinition = {
     query,
     filters: filters.map((filter) => ({
@@ -222,6 +242,23 @@ export default async function ObjectDataPage({
         canManage={canWrite}
         error={savedViewError}
       />
+
+      {facetResponse && facetFields.length > 0 ? (
+        <ObjectFacets
+          basePath={basePath}
+          objectType={objectType.apiName}
+          response={facetResponse}
+          fields={facetFields.map((field) => ({
+            apiName: field.apiName,
+            label: field.label,
+          }))}
+          query={query}
+          filters={effectiveFilterParams}
+          sorts={effectiveSortParams}
+          columns={columns}
+          limit={limit}
+        />
+      ) : null}
 
       {page.items.length === 0 ? (
         <EmptyState
@@ -359,6 +396,28 @@ async function loadSavedViews(projectId: string, objectType: string): Promise<Ob
     return (await fetchObjectSets(projectId, objectType)).items;
   } catch {
     return [];
+  }
+}
+
+async function loadFacets(
+  projectId: string,
+  objectType: string,
+  query: string,
+  filters: string[],
+  facets: string[],
+): Promise<ObjectFacetResponse | null> {
+  if (facets.length === 0) {
+    return null;
+  }
+  try {
+    return await fetchObjectFacets(projectId, objectType, {
+      query: query || undefined,
+      filters,
+      facets,
+      limit: 5,
+    });
+  } catch {
+    return null;
   }
 }
 
