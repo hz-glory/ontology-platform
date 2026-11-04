@@ -312,6 +312,47 @@ class ObjectListResponse(ApiModel):
     offset: int
 
 
+class ObjectAggregateFilterRequest(ApiModel):
+    property: str
+    operator: Literal["eq", "neq", "in", "contains", "gt", "lt"]
+    value: str
+
+
+class ObjectAggregateMetricRequest(ApiModel):
+    function: Literal["count", "sum", "avg", "min", "max"]
+    property: str | None = None
+    alias: str | None = None
+
+
+class ObjectAggregateRequest(ApiModel):
+    filters: list[ObjectAggregateFilterRequest] = Field(default_factory=list)
+    group_by: list[str] = Field(default_factory=list)
+    metrics: list[ObjectAggregateMetricRequest] = Field(default_factory=list)
+    limit: int = Field(default=100, ge=1, le=1000)
+    offset: int = Field(default=0, ge=0)
+
+
+class ObjectAggregateMetricResponse(ApiModel):
+    function: str
+    property: str | None = None
+    alias: str
+
+
+class ObjectAggregateRowResponse(ApiModel):
+    group: dict[str, Any]
+    metrics: dict[str, Any]
+
+
+class ObjectAggregateResponse(ApiModel):
+    object_type: str
+    total: int
+    group_by: list[str]
+    metrics: list[ObjectAggregateMetricResponse]
+    rows: list[ObjectAggregateRowResponse]
+    limit: int
+    offset: int
+
+
 class ObjectLinkResponse(ApiModel):
     link_id: uuid.UUID
     link_type: str

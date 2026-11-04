@@ -150,10 +150,19 @@ class InvalidObjectQuery(ObjectServiceError):
     status_code = 400
 
 
+class InvalidAggregateQuery(InvalidObjectQuery):
+    code = "INVALID_AGGREGATE"
+    status_code = 400
+
+
 _FILTER_OPERATORS = frozenset({"eq", "neq", "in", "contains", "gt", "lt"})
 _SORT_DIRECTIONS = frozenset({"asc", "desc"})
 _MAX_FILTERS = 5
 _MAX_SORTS = 2
+_AGGREGATE_FUNCTIONS = frozenset({"count", "sum", "avg", "min", "max"})
+_MAX_AGGREGATE_METRICS = 10
+_MAX_GROUP_BY = 3
+_AGGREGATE_ALIAS_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,6 +201,58 @@ class ObjectSort:
                 details=[{"sort": raw}],
             )
         return cls(property=parts[0], direction=parts[1])
+
+
+@dataclass(frozen=True, slots=True)
+class AggregateMetric:
+    """One aggregate metric requested over an object type."""
+
+    function: str
+    property: str | None = None
+    alias: str | None = None
+
+    def resolved_alias(self) -> str:
+        if self.alias:
+            return self.alias
+        return self.function if self.property is None else f"{self.function}_{self.property}"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "function": self.function,
+            "property": self.property,
+            "alias": self.resolved_alias(),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectAggregateRow:
+    group: dict[str, Any]
+    metrics: dict[str, Any]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"group": copy.deepcopy(self.group), "metrics": copy.deepcopy(self.metrics)}
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectAggregateResult:
+    object_type: str
+    total: int
+    group_by: tuple[str, ...]
+    metrics: tuple[AggregateMetric, ...]
+    rows: tuple[ObjectAggregateRow, ...]
+    limit: int
+    offset: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "objectType": self.object_type,
+            "total": self.total,
+            "groupBy": list(self.group_by),
+            "metrics": [metric.to_dict() for metric in self.metrics],
+            "rows": [row.to_dict() for row in self.rows],
+            "limit": self.limit,
+            "offset": self.offset,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -528,6 +589,176 @@ def _parse_boolean(value: str, field: str) -> bool:
         "filter value is not a valid boolean",
         details=[{"field": field, "value": value}],
     )
+
+
+def _object_query_filters(
+    project_id: uuid.UUID,
+    object_type: str,
+    properties: dict[str, dict[str, Any]],
+    shared_types: dict[str, dict[str, Any]],
+    filters: Sequence[ObjectFilter],
+    *,
+    query: str | None = None,
+) -> list[Any]:
+    query_filters: list[Any] = [
+        ObjectRecord.project_id == project_id,
+        ObjectRecord.object_type == object_type,
+        ObjectRecord.deleted_at.is_(None),
+    ]
+    if query:
+        pattern = _like_pattern(query.strip())
+        query_filters.append(
+            or_(
+                ObjectRecord.title.ilike(pattern, escape="\\"),
+                ObjectRecord.primary_key.ilike(pattern, escape="\\"),
+            )
+        )
+    for item in filters:
+        property_config = properties.get(item.property)
+        if property_config is None:
+            raise InvalidObjectQuery(
+                f"unknown filter property: {item.property}",
+                details=[{"field": item.property}],
+            )
+        data_type = resolve_data_type(property_config.get("dataType"), shared_types)
+        query_filters.append(
+            _filter_expression(data_type, item.operator, item.value, item.property)
+        )
+    return query_filters
+
+
+def _validate_group_by(
+    group_by: Sequence[str],
+    properties: dict[str, dict[str, Any]],
+    shared_types: dict[str, dict[str, Any]],
+) -> list[str]:
+    normalized: list[str] = []
+    for name in group_by:
+        if not isinstance(name, str) or not name:
+            raise InvalidAggregateQuery("group-by property must be a non-empty string")
+        if name in normalized:
+            raise InvalidAggregateQuery(
+                "group-by properties must be unique",
+                details=[{"field": name}],
+            )
+        property_config = properties.get(name)
+        if property_config is None:
+            raise InvalidAggregateQuery(
+                f"unknown group-by property: {name}",
+                details=[{"field": name}],
+            )
+        data_type = resolve_data_type(property_config.get("dataType"), shared_types)
+        type_name = data_type.get("type")
+        if not isinstance(type_name, str) or type_name in _COMPLEX_TYPE_NAMES or type_name == "shared":
+            raise InvalidAggregateQuery(
+                "group-by is not supported for this property type",
+                details=[{"field": name, "dataType": type_name}],
+            )
+        normalized.append(name)
+    return normalized
+
+
+def _aggregate_expressions(
+    metrics: Sequence[AggregateMetric],
+    properties: dict[str, dict[str, Any]],
+    shared_types: dict[str, dict[str, Any]],
+) -> tuple[list[Any], list[str], list[str | None]]:
+    expressions: list[Any] = []
+    aliases: list[str] = []
+    type_names: list[str | None] = []
+    for metric in metrics:
+        if metric.function not in _AGGREGATE_FUNCTIONS:
+            raise InvalidAggregateQuery(
+                "unsupported aggregate function",
+                details=[{"function": metric.function}],
+            )
+        alias = metric.resolved_alias()
+        if not _AGGREGATE_ALIAS_PATTERN.match(alias):
+            raise InvalidAggregateQuery(
+                "aggregate alias must be an identifier",
+                details=[{"alias": alias}],
+            )
+        if alias in aliases:
+            raise InvalidAggregateQuery(
+                "aggregate metric aliases must be unique",
+                details=[{"alias": alias}],
+            )
+        data_type: dict[str, Any] = {}
+        if metric.property is not None:
+            property_config = properties.get(metric.property)
+            if property_config is None:
+                raise InvalidAggregateQuery(
+                    f"unknown aggregate property: {metric.property}",
+                    details=[{"field": metric.property}],
+                )
+            data_type = resolve_data_type(property_config.get("dataType"), shared_types)
+        elif metric.function != "count":
+            raise InvalidAggregateQuery(
+                f"{metric.function} requires a property",
+                details=[{"function": metric.function}],
+            )
+        expressions.append(_aggregate_expression(metric, data_type).label(alias))
+        aliases.append(alias)
+        type_name = data_type.get("type")
+        type_names.append(type_name if isinstance(type_name, str) else None)
+    return expressions, aliases, type_names
+
+
+def _aggregate_expression(metric: AggregateMetric, data_type: dict[str, Any]) -> Any:
+    type_name = data_type.get("type")
+    function = metric.function
+    if function == "count":
+        if metric.property is None:
+            return func.count()
+        return func.count(ObjectRecord.data[metric.property].astext)
+
+    assert metric.property is not None
+    text_value = ObjectRecord.data[metric.property].astext
+    if function in {"sum", "avg"}:
+        if type_name not in _NUMERIC_TYPE_NAMES:
+            raise InvalidAggregateQuery(
+                f"{function} requires a numeric property",
+                details=[{"field": metric.property, "dataType": type_name}],
+            )
+        numeric = cast(text_value, Numeric)
+        return func.sum(numeric) if function == "sum" else func.avg(numeric)
+
+    if type_name in _NUMERIC_TYPE_NAMES:
+        value: Any = cast(text_value, Numeric)
+    elif type_name in _TEMPORAL_TYPE_NAMES:
+        value = cast(text_value, _temporal_sql_type(str(type_name)))
+    elif type_name == "boolean":
+        value = cast(text_value, Boolean)
+    elif type_name in _TEXT_TYPE_NAMES:
+        value = text_value
+    else:
+        raise InvalidAggregateQuery(
+            f"{function} is not supported for this property type",
+            details=[{"field": metric.property, "dataType": type_name}],
+        )
+    return func.min(value) if function == "min" else func.max(value)
+
+
+def _aggregate_output_value(
+    metric: AggregateMetric,
+    type_name: str | None,
+    value: Any,
+) -> Any:
+    if value is None:
+        return None
+    if metric.function == "count":
+        return int(value)
+    if metric.function == "avg":
+        return float(value)
+    if type_name in {"integer", "long"}:
+        return int(value)
+    if type_name in {"double", "decimal"}:
+        return float(value)
+    if type_name == "boolean":
+        return bool(value)
+    if type_name in _TEMPORAL_TYPE_NAMES:
+        return value.isoformat() if hasattr(value, "isoformat") else str(value)
+    return value if isinstance(value, _JSON_SCALARS) else str(value)
 
 
 def property_map(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -905,31 +1136,14 @@ class ObjectService:
                 details=[{"count": len(sorts)}],
             )
 
-        query_filters: list[Any] = [
-            ObjectRecord.project_id == project.id,
-            ObjectRecord.object_type == object_type,
-            ObjectRecord.deleted_at.is_(None),
-        ]
-        if query:
-            pattern = _like_pattern(query.strip())
-            query_filters.append(
-                or_(
-                    ObjectRecord.title.ilike(pattern, escape="\\"),
-                    ObjectRecord.primary_key.ilike(pattern, escape="\\"),
-                )
-            )
-
-        for item in filters:
-            property_config = properties.get(item.property)
-            if property_config is None:
-                raise InvalidObjectQuery(
-                    f"unknown filter property: {item.property}",
-                    details=[{"field": item.property}],
-                )
-            data_type = resolve_data_type(property_config.get("dataType"), shared_types)
-            query_filters.append(
-                _filter_expression(data_type, item.operator, item.value, item.property)
-            )
+        query_filters = _object_query_filters(
+            project.id,
+            object_type,
+            properties,
+            shared_types,
+            filters,
+            query=query,
+        )
 
         order_by: list[Any] = []
         for sort_item in sorts:
@@ -960,6 +1174,106 @@ class ObjectService:
         return ObjectPage(
             items=tuple(ObjectView.from_record(row) for row in rows),
             total=int(total or 0),
+            limit=limit,
+            offset=offset,
+        )
+
+    def aggregate_objects(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        principal: Principal,
+        *,
+        filters: Sequence[ObjectFilter] = (),
+        group_by: Sequence[str] = (),
+        metrics: Sequence[AggregateMetric] = (),
+        limit: int = 100,
+        offset: int = 0,
+    ) -> ObjectAggregateResult:
+        """Aggregate objects with the same filter language as list_objects."""
+
+        self._validate_aggregate_page(limit, offset)
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+        version = self._require_published(project)
+        type_index = self._object_type_index(version, object_type)
+        shared_types = self._shared_types(version)
+        properties = _property_map(type_index.config_json)
+
+        if len(filters) > _MAX_FILTERS:
+            raise InvalidAggregateQuery(
+                f"at most {_MAX_FILTERS} filters are allowed",
+                details=[{"count": len(filters)}],
+            )
+        if len(group_by) > _MAX_GROUP_BY:
+            raise InvalidAggregateQuery(
+                f"at most {_MAX_GROUP_BY} group-by properties are allowed",
+                details=[{"count": len(group_by)}],
+            )
+        if len(metrics) > _MAX_AGGREGATE_METRICS:
+            raise InvalidAggregateQuery(
+                f"at most {_MAX_AGGREGATE_METRICS} metrics are allowed",
+                details=[{"count": len(metrics)}],
+            )
+        if not metrics:
+            raise InvalidAggregateQuery("at least one aggregate metric is required")
+
+        normalized_group_by = _validate_group_by(group_by, properties, shared_types)
+        expressions, aliases, type_names = _aggregate_expressions(
+            metrics,
+            properties,
+            shared_types,
+        )
+
+        query_filters = _object_query_filters(
+            project.id,
+            object_type,
+            properties,
+            shared_types,
+            filters,
+        )
+        total = self.session.scalar(
+            select(func.count()).select_from(ObjectRecord).where(*query_filters)
+        )
+
+        group_expressions = [
+            ObjectRecord.data[name].astext.label(f"group_{index}")
+            for index, name in enumerate(normalized_group_by)
+        ]
+        statement = select(*group_expressions, *expressions).where(*query_filters)
+        if group_expressions:
+            statement = (
+                statement.group_by(*group_expressions)
+                .order_by(*[expression.asc().nulls_last() for expression in group_expressions])
+                .limit(limit)
+                .offset(offset)
+            )
+        rows = self.session.execute(statement).all()
+
+        result_rows = tuple(
+            ObjectAggregateRow(
+                group={
+                    name: row._mapping[f"group_{index}"]
+                    for index, name in enumerate(normalized_group_by)
+                },
+                metrics={
+                    alias: _aggregate_output_value(metric, type_name, row._mapping[alias])
+                    for metric, alias, type_name in zip(
+                        metrics,
+                        aliases,
+                        type_names,
+                        strict=True,
+                    )
+                },
+            )
+            for row in rows
+        )
+        return ObjectAggregateResult(
+            object_type=object_type,
+            total=int(total or 0),
+            group_by=tuple(normalized_group_by),
+            metrics=tuple(metrics),
+            rows=result_rows,
             limit=limit,
             offset=offset,
         )
@@ -1295,6 +1609,13 @@ class ObjectService:
             raise InvalidObjectQuery("limit must be between 1 and 200")
         if offset < 0:
             raise InvalidObjectQuery("offset must be zero or greater")
+
+    @staticmethod
+    def _validate_aggregate_page(limit: int, offset: int) -> None:
+        if limit < 1 or limit > 1000:
+            raise InvalidAggregateQuery("aggregate limit must be between 1 and 1000")
+        if offset < 0:
+            raise InvalidAggregateQuery("aggregate offset must be zero or greater")
 
     def _project(
         self,

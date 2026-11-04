@@ -388,7 +388,7 @@ npm run build
 | D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 完成并验收（PostgreSQL/REST/CSV、调度/重试、质量指标、血缘） |
 | D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 完成并验收（T1 本体包、T2 四源确定性数据、T3 映射与一键导入） |
 | D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 完成并验收（T1 投递、T2 执行详情/重放、T3 PostgreSQL 写回绑定、T4 补偿执行、T5 投递响应与外部确认） |
-| D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 进行中（T1 Query Type SQL 运行时完成；派生、对象集、检索待做） |
+| D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 进行中（T1 Query Type SQL 运行时、T2 对象聚合完成；保存对象集、派生、检索待做） |
 | D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 待开始        |
 | D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot   | 待开始        |
 | D8 | 演示硬化、脚本、打包、性能基线                  | 待开始        |
@@ -1289,6 +1289,16 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 测试：`tests/test_query_sql.py` 覆盖只读/多语句/表白名单/未知参数/禁用函数/注释与字符串误报；`tests/test_query_service_pg.py` 覆盖 struct 投影、缺失输入、未知查询、行数截断、项目隔离、ref-only 不可执行、超时与发布期写入拒绝；`tests/test_api_queries.py` 覆盖列表/契约/运行与 OpenAPI。
 - 限制：运行时只执行内联 SQL；`python`/`typescript` 与仅 `ref` 的实现会返回明确错误。Query Web 控制台、派生属性、对象集/聚合与检索留待 D5 后续任务。
 
+### 9.20 D5-T2 交付记录：对象聚合（2026-11-04）
+
+- 服务：`ObjectService.aggregate_objects` 支持 `count`（可带属性统计非空值）、`sum`、`avg`、`min`、`max`；复用对象列表的 `ObjectFilter`（eq/neq/in/contains/gt/lt），同一项目/发布版本/软删除边界。
+- 分组：最多 3 个标量属性 `group by`，按分组键升序（空值最后）并支持 `limit`/`offset`；复杂类型（struct/array/json/objectSet/attachment/geopoint/shared）不能作为分组键。
+- 类型校验：`sum`/`avg` 仅限数值属性；`min`/`max` 支持数值、日期/时间、布尔与文本；别名默认 `<function>_<property>`，必须是唯一标识符。
+- 输出：`total` 为筛选后的对象总数；分组行返回 `group` 与 `metrics`；count 为整数，avg 为浮点，sum/min/max 按属性类型转换，日期/时间转 ISO 字符串；聚合校验错误使用 `INVALID_AGGREGATE`，筛选错误仍为 `INVALID_FILTER`。
+- API：`POST /api/v1/projects/{project_id}/objects/{object_type}/aggregate`，请求体支持 `filters`、`groupBy`、`metrics`、`limit`、`offset`。
+- 验证：新增 `tests/test_object_aggregate_pg.py`（分组计数、数值聚合、分页、非空计数、未知/复杂属性、别名冲突、空指标、跨项目隔离）与 `tests/test_api_object_aggregate.py`（请求/响应与 OpenAPI）；演示库实跑 WorkOrder 2 万行按状态聚合、Supplier 风险分层、PurchaseOrder 状态过滤。
+- 限制：尚未持久化“保存的对象集”；聚合只作用于单一对象类型，跨对象集合与 KPI 模板留待 D5 后续任务。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1431,7 +1441,8 @@ npm run build
 - [x] D4-T4 补偿执行：`governance.compensation`、窗口校验、手工原因、审计与执行详情
 - [x] D4-T5 投递响应持久化：状态码/响应体/耗时、PostgreSQL 影响行数、外部确认 UI
 - [x] D5-T1 Query Type SQL 运行时：内联 SQL、项目视图、只读/白名单/超时/行数限制、struct/object set 输出、契约/列表/运行 API
-- [ ] D5 运行时 v2：派生属性、对象集/聚合、全文/语义检索
+- [x] D5-T2 对象聚合：count/sum/avg/min/max、单/多属性 group by、复用对象筛选、分组分页与 JSON 安全输出、聚合 API
+- [ ] D5 运行时 v2：保存对象集、派生属性、全文/语义检索
 - [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测
 - [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot
 - [ ] D8 演示硬化、脚本、打包

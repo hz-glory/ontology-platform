@@ -15,6 +15,8 @@ from odp_api.dependencies import (
 )
 from odp_api.errors import ERROR_RESPONSES
 from odp_api.schemas import (
+    ObjectAggregateRequest,
+    ObjectAggregateResponse,
     ObjectAuditEventResponse,
     ObjectAuditListResponse,
     ObjectCreateRequest,
@@ -26,6 +28,7 @@ from odp_api.schemas import (
     ObjectUpdateRequest,
 )
 from odp_db.object_service import (
+    AggregateMetric,
     ObjectAuditView,
     ObjectFilter,
     ObjectLinkView,
@@ -73,6 +76,36 @@ def list_objects_endpoint(
         limit=page.limit,
         offset=page.offset,
     )
+
+
+@router.post(
+    "/projects/{project_id}/objects/{object_type}/aggregate",
+    response_model=ObjectAggregateResponse,
+)
+def aggregate_objects_endpoint(
+    project_id: UUID,
+    object_type: str,
+    body: ObjectAggregateRequest,
+    principal: PrincipalDep,
+    service: ObjectServiceDep,
+) -> ObjectAggregateResponse:
+    result = service.aggregate_objects(
+        project_id,
+        object_type,
+        principal,
+        filters=tuple(
+            ObjectFilter(item.property, item.operator, item.value)
+            for item in body.filters
+        ),
+        group_by=tuple(body.group_by),
+        metrics=tuple(
+            AggregateMetric(item.function, item.property, item.alias)
+            for item in body.metrics
+        ),
+        limit=body.limit,
+        offset=body.offset,
+    )
+    return ObjectAggregateResponse(**result.to_dict())
 
 
 @router.post(
