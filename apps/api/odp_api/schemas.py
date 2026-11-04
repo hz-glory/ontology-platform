@@ -377,6 +377,29 @@ class ObjectFacetResultResponse(ApiModel):
     limit: int
 
 
+class KpiValueResponse(ApiModel):
+    api_name: str
+    display_name: str
+    description: str
+    value: float | None
+    unit: str
+    target: float | None
+    direction: str
+    formula: str
+    object_types: list[str]
+    numerator: float | None
+    denominator: float | None
+    sample_size: int
+    available: bool
+    reason: str | None
+    status: str
+    breakdown: dict[str, float] = Field(default_factory=dict)
+
+
+class KpiListResponse(ApiModel):
+    kpis: list[KpiValueResponse]
+
+
 class ObjectLinkResponse(ApiModel):
     link_id: uuid.UUID
     link_type: str

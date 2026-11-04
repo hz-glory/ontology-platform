@@ -14,7 +14,7 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 repository, local runtime, migrations, health checks, and CI are in place. The
 ontology core includes validation, diff, versioned drafts, publish/rollback,
 template install, seed data, the REST API, Web pages for objects, links, actions,
-and versions with rollback, a read-only visual ontology map for business readers,
+KPIs, and versions with rollback, a read-only visual ontology map for business readers,
 a YAML draft editor with validate, diff, publish, discard, and revision-conflict
 handling, plus a form-based designer for object types, link types, action types,
 shared properties, and interfaces. E2-T1 adds persisted object and relationship
@@ -120,13 +120,13 @@ Current implementation status and the next-session handoff are tracked in
 | Area | Current state |
 |---|---|
 | Python runtime | FastAPI API, worker loop, MCP service shell |
-| Web | Next.js 15 App Router shell, service status page, ontology browser, object data browser with facet chips and generated manual forms, saved object views (save/apply/delete current filters, sorts, and columns), action catalog and generated action forms with preview/execute, execution log/detail pages with outbox delivery status and replay, visual ontology map, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer, data-integration workbench (PostgreSQL/REST/CSV connections, datasets with null-rate and cardinality metrics, mappings, preview/sync, schedule config, run history), lineage view (connection → dataset → object type → action) |
+| Web | Next.js 15 App Router shell, service status page, ontology browser, object data browser with facet chips and generated manual forms, saved object views (save/apply/delete current filters, sorts, and columns), KPI dashboard (targets, progress, OEE breakdown, source links), action catalog and generated action forms with preview/execute, execution log/detail pages with outbox delivery status and replay, visual ontology map, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer, data-integration workbench (PostgreSQL/REST/CSV connections, datasets with null-rate and cardinality metrics, mappings, preview/sync, schedule config, run history), lineage view (connection → dataset → object type → action) |
 | Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` + `0003_object_instances` + `0004_csv_imports` + `0005_action_executions` + `0006_datasets_and_mappings` + `0007_sync_scheduling` + `0008_dataset_quality` + `0009_outbox_delivery` + `0010_action_compensation` + `0011_outbox_delivery_response` + `0012_query_views` + `0013_object_sets` + `0014_object_search_indexes` |
 | Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, retail and discrete-manufacturing reference packs, ontology browser, visual ontology map, YAML draft editing loop, Web version rollback, full T9 form designer, instance-aware destructive publish guards |
 | Objects | Persisted object/link instances, manual create/update/archive, CSV preview/async import, insert/upsert, row-level error reports, cancellation, retention purge, foreign-key relationship materialization, field validation, title recomputation, soft archive, revisions, idempotency, audit, outbox; filters/sorts, ranked property-wide free-text search, scalar-property facets for the current query/filter, object audit timeline, Web data browser and generated forms; saved single-object-type views with filters/sorts/columns, revisioned CRUD, and run endpoint; archived instances still protect published schema; dataset-driven full/incremental sync with watermark, tombstone, idempotent upsert, and row-level errors |
 | Integration | PostgreSQL, REST/JSON, and CSV/file connections with redacted credentials and test endpoints, dataset profiling (REST recordsPath, inferred types/PK/samples, null counts, distinct/cardinality counts, CSV delimiter/encoding and base-path safety), object/property/link mapping validation and preview, full/incremental sync with watermark parameters, sync runs and row-level error queries, scheduled/retried sync on the job queue, and live lineage with unmapped-object detection; outbox delivery with event/webhook/postgres adapters, HMAC signing, PostgreSQL insert/update/upsert/CALL writeback with idempotency keys, exponential retry, dead-letter and manual replay |
 | Demo data | Deterministic ERP/MES/CRM/HRM CSV trees (32 tables) with fixed seed/anchor, exact counts (2,000 sales orders, 5,000 production orders, 20,000 work orders), manifest primary keys, byte-stable output, cross-source foreign-key checks, and a walkable sales-order-to-certification trace; declarative 31-table/269-property/48-link demo mapping and idempotent `make demo-seed` import (210k objects, 364k links, 5 connections including `erp-writeback`) into the `manufacturing-demo` project |
-| API | `/api/v1` ontology draft/version/template/index endpoints, object list/detail/create/update/archive/link/audit endpoints with filters and sorts, object aggregation (count/sum/avg/min/max/group by) and facet endpoints, saved object-set list/create/get/update/delete/run endpoints with ETag revisions, CSV preview/list/detail/cancel/error-download endpoints, action contract/test/execute endpoints, action execution log/detail, execution outbox events and approval inbox/decision endpoints, query type list/contract/read-only run endpoints, connection/dataset/mapping/preview/sync/sync-run/lineage endpoints, outbox event list/detail/replay endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
+| API | `/api/v1` ontology draft/version/template/index endpoints, object list/detail/create/update/archive/link/audit endpoints with filters and sorts, object aggregation (count/sum/avg/min/max/group by) and facet endpoints, project KPI list/detail endpoints, saved object-set list/create/get/update/delete/run endpoints with ETag revisions, CSV preview/list/detail/cancel/error-download endpoints, action contract/test/execute endpoints, action execution log/detail, execution outbox events and approval inbox/decision endpoints, query type list/contract/read-only run endpoints, connection/dataset/mapping/preview/sync/sync-run/lineage endpoints, outbox event list/detail/replay endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
 | Local stack | Docker Compose + `make dev` |
 | Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
 | CI | Ruff, mypy, pytest, migrations, schema validation, web build, Docker build |
@@ -249,6 +249,9 @@ Implemented:
 - Saved object views: project-scoped, single-object-type definitions (query, filters, sorts, columns) with optimistic revisions, CRUD/run API, and Web save/apply/delete controls.
 - Object search acceptance suite (`tests/test_object_search_pg.py`): property-only matches, case-insensitive/enum matches, relevance ordering, explicit-sort override, numeric exclusion, wildcard escaping, archive exclusion, and project isolation.
 - Object facet acceptance suites (`tests/test_object_facets_pg.py`, `tests/test_api_object_facets.py`): filtered/searched counts, null omission, deterministic ordering/limits, archive/project isolation, and rejection of derived, sensitive, complex, unknown, and duplicate facets.
+- Project KPI catalog: five manufacturing metrics (OTIF proxy, OEE proxy, defect rate, inventory availability, supplier fill rate) with targets, direction, formula, source object types, numerator/denominator, sample size, availability/no-data reasons, and OEE component breakdown; read-only project-scoped SQL over non-archived objects.
+- KPI Web page: metric cards with target progress, on/off-target status, OEE breakdown chips, formula/source table, and links into source object data.
+- KPI acceptance suites (`tests/test_kpi_service_pg.py`, `tests/test_api_kpis.py`): catalog values, breakdown, unknown KPI, unpublished ontology, archive/project isolation, no-data handling, API forwarding, and OpenAPI.
 - Object detail Web page: grouped properties, outgoing/incoming links grouped by link type with counts, available action contracts, object audit timeline, edit and archive entry points.
 - Generated object create/edit forms from the published schema: `projections.form=false` fields hidden, complex types edited as JSON, high/critical object types hide Web write entry points, and writes use system data-entry actions with `Idempotency-Key`/`If-Match`.
 - E2 acceptance suite (`tests/test_e2_acceptance_pg.py`): concurrent edit winner/loser, idempotent retry and payload conflict, tenant isolation, archive hiding, CSV partial success with error report, relationship direction/counts, and filter/sort.
@@ -310,9 +313,13 @@ trigram index for primary keys. D5-T6 adds scalar-property facets: value counts
 for up to three properties, computed against the same query/filters as the
 object list, with null buckets omitted and deterministic count/value ordering;
 the Web list page renders enum/boolean facets as one-click `property:eq:value`
-filter links. The rest of D5 (KPI views and performance baselines) is next,
-followed by the AI agent layer. The goal is a repeatable customer demo by D8;
-authentication and multi-tenancy move to D9.
+filter links. D5-T7 adds a read-only KPI catalog: five manufacturing metrics
+(order on-time delivery, OEE, defect rate, inventory availability, and supplier
+fill rate) computed with project-scoped SQL over object data, plus
+availability/no-data handling and a Web KPI page with targets, progress, OEE
+breakdown, and source-object links. The rest of D5 (performance baselines) is
+next, followed by the AI agent layer. The goal is a repeatable customer demo by
+D8; authentication and multi-tenancy move to D9.
 
 The gap analysis, two build tracks (ontology configuration and business-system
 integration), manufacturing case, and 20-minute demo script are in

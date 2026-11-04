@@ -405,6 +405,29 @@ export type ObjectListResponse = {
   offset: number;
 };
 
+export type KpiValue = {
+  apiName: string;
+  displayName: string;
+  description: string;
+  value: number | null;
+  unit: string;
+  target: number | null;
+  direction: "higher" | "lower";
+  formula: string;
+  objectTypes: string[];
+  numerator: number | null;
+  denominator: number | null;
+  sampleSize: number;
+  available: boolean;
+  reason: string | null;
+  status: string;
+  breakdown: Record<string, number>;
+};
+
+export type KpiListResponse = {
+  kpis: KpiValue[];
+};
+
 export type ObjectLinkListResponse = {
   links: ObjectLink[];
   total: number;
@@ -868,6 +891,12 @@ export async function fetchLinkTypes(projectId: string): Promise<LinkTypeListRes
 export async function fetchActionTypes(projectId: string): Promise<ActionTypeListResponse> {
   return requestJson<ActionTypeListResponse>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/action-types`,
+  );
+}
+
+export async function fetchKpis(projectId: string): Promise<KpiListResponse> {
+  return requestJson<KpiListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/kpis`,
   );
 }
 
