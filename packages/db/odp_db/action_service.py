@@ -555,10 +555,12 @@ class ActionExecutionPage:
 def build_parameter_schema(
     action_config: Mapping[str, Any],
     shared_types: Mapping[str, Mapping[str, Any]],
+    *,
+    parameters_key: str = "parameters",
 ) -> dict[str, Any]:
-    """Build a JSON Schema object for an action's declared parameters."""
+    """Build a JSON Schema object for declared parameters or query inputs."""
 
-    raw_parameters = action_config.get("parameters")
+    raw_parameters = action_config.get(parameters_key)
     parameters = raw_parameters if isinstance(raw_parameters, list) else []
     properties: dict[str, Any] = {}
     required: list[str] = []
@@ -593,10 +595,12 @@ def build_parameter_schema(
 def parameter_views(
     action_config: Mapping[str, Any],
     schema: Mapping[str, Any],
+    *,
+    parameters_key: str = "parameters",
 ) -> tuple[ActionParameterView, ...]:
     properties = schema.get("properties")
     properties = properties if isinstance(properties, dict) else {}
-    raw_parameters = action_config.get("parameters")
+    raw_parameters = action_config.get(parameters_key)
     parameters = raw_parameters if isinstance(raw_parameters, list) else []
     views: list[ActionParameterView] = []
     for parameter in parameters:

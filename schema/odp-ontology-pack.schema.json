@@ -845,11 +845,16 @@
         "output": { "$ref": "#/$defs/dataType" },
         "implementation": {
           "type": "object",
-          "required": ["language", "ref"],
+          "required": ["language"],
           "properties": {
             "language": { "type": "string", "enum": ["sql", "python", "typescript"] },
-            "ref": { "type": "string", "minLength": 1 }
+            "ref": { "type": "string", "minLength": 1 },
+            "sql": { "type": "string", "minLength": 1 }
           },
+          "anyOf": [
+            { "required": ["ref"] },
+            { "required": ["sql"] }
+          ],
           "additionalProperties": false
         },
         "projections": { "$ref": "#/$defs/actionProjections" }

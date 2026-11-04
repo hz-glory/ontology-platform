@@ -103,7 +103,7 @@
 | Interface | Interface | ◐ 属性契约、对象实现校验 | 接口动作、接口对象集、接口级权限缺失 | P2 |
 | Shared Property | Shared Property Type | ✅ | 无 | — |
 | Action Type | Action Type | ✅ 参数/规则/条件/副作用/权限/治理 | 缺函数规则、外部写回、补偿、dry-run、批量 | **P0/P1** |
-| Query Type / Function | Query / Function | ◐ 可声明、参与 diff | **无执行运行时** | P1 |
+| Query Type / Function | Query / Function | ✅ 可声明、参与 diff、只读 SQL 运行时（项目视图/白名单/超时/行数限制） | Python/TS 执行、函数规则 | P1 |
 | Object Set | Object Set | ✗ 只有列表筛选 | 无保存的对象集、聚合、跨类型集合 | P1 |
 | Backing / 数据集 | Dataset / Virtual Table / Stream | ◐ schema 有 `backing` | **没有真实数据集、刷新、物化** | **P0** |
 | 类型分组/领域 | Type Group | ✗ | 20+ 对象时导航会失控 | P1 |
@@ -162,7 +162,7 @@
 | 外部写回绑定 | Writeback | ✅ PostgreSQL insert/update/upsert/CALL + webhook；连接、字段、幂等键 | REST 响应映射模板、补偿 | **P0** |
 | 补偿动作 | Compensation | ◐ schema 有声明 | 无执行、无窗口校验 | P1 |
 | 函数规则 | Function rule | ◐ schema 可声明 | 无运行时；发布时应明确拒绝 | P1 |
-| Query/Function | Query Type | ✗ | 无 SQL/Python 查询执行 | P1 |
+| Query/Function | Query Type | ◐ 只读 SQL 运行时（struct/object set） | Python/TS 未执行；无函数规则 | P1 |
 | dry-run/影响预览 | Action preview | ◐ test 只校验参数/条件 | 不展示将改哪些对象、写回什么 | P1 |
 | 批量动作 | Bulk actions | ✗ | 演示可选 | P2 |
 | 定时/触发动作 | Automations | ✗ | 质量告警、补货建议需要 | P2 |
@@ -336,7 +336,7 @@ D9 认证/多租户/产品化（原 E4）
 
 #### D5：运行时 v2（查询、对象集、检索）
 
-- [ ] Query Type 执行：参数化 SQL（只读、白名单、超时/行数限制）；输出 struct/object set。
+- [x] Query Type 执行：内联参数化 SQL（只读事务、查询视图白名单、禁用关键字/函数、绑定参数校验、超时/行数限制）；输出 struct/object set；契约/列表/运行 API。
 - [ ] 派生属性：SQL/CEL 表达式；可物化或读时计算；发布校验。
 - [ ] Object Set：保存筛选、聚合（count/sum/avg/min/max/group by）、跨对象集合。
 - [ ] 搜索：pg_trgm + tsvector（中文可用 simple/zhparser 可选）；属性级过滤；相关度排序；分面。

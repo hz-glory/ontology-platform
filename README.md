@@ -121,12 +121,12 @@ Current implementation status and the next-session handoff are tracked in
 |---|---|
 | Python runtime | FastAPI API, worker loop, MCP service shell |
 | Web | Next.js 15 App Router shell, service status page, ontology browser, object data browser and generated manual forms, action catalog and generated action forms with preview/execute, execution log/detail pages with outbox delivery status and replay, visual ontology map, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer, data-integration workbench (PostgreSQL/REST/CSV connections, datasets with null-rate and cardinality metrics, mappings, preview/sync, schedule config, run history), lineage view (connection → dataset → object type → action) |
-| Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` + `0003_object_instances` + `0004_csv_imports` + `0005_action_executions` + `0006_datasets_and_mappings` + `0007_sync_scheduling` + `0008_dataset_quality` + `0009_outbox_delivery` |
+| Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` + `0003_object_instances` + `0004_csv_imports` + `0005_action_executions` + `0006_datasets_and_mappings` + `0007_sync_scheduling` + `0008_dataset_quality` + `0009_outbox_delivery` + `0010_action_compensation` + `0011_outbox_delivery_response` + `0012_query_views` |
 | Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, retail and discrete-manufacturing reference packs, ontology browser, visual ontology map, YAML draft editing loop, Web version rollback, full T9 form designer, instance-aware destructive publish guards |
 | Objects | Persisted object/link instances, manual create/update/archive, CSV preview/async import, insert/upsert, row-level error reports, cancellation, retention purge, foreign-key relationship materialization, field validation, title recomputation, soft archive, revisions, idempotency, audit, outbox; filters/sorts, object audit timeline, Web data browser and generated forms; archived instances still protect published schema; dataset-driven full/incremental sync with watermark, tombstone, idempotent upsert, and row-level errors |
 | Integration | PostgreSQL, REST/JSON, and CSV/file connections with redacted credentials and test endpoints, dataset profiling (REST recordsPath, inferred types/PK/samples, null counts, distinct/cardinality counts, CSV delimiter/encoding and base-path safety), object/property/link mapping validation and preview, full/incremental sync with watermark parameters, sync runs and row-level error queries, scheduled/retried sync on the job queue, and live lineage with unmapped-object detection; outbox delivery with event/webhook/postgres adapters, HMAC signing, PostgreSQL insert/update/upsert/CALL writeback with idempotency keys, exponential retry, dead-letter and manual replay |
 | Demo data | Deterministic ERP/MES/CRM/HRM CSV trees (32 tables) with fixed seed/anchor, exact counts (2,000 sales orders, 5,000 production orders, 20,000 work orders), manifest primary keys, byte-stable output, cross-source foreign-key checks, and a walkable sales-order-to-certification trace; declarative 31-table/269-property/48-link demo mapping and idempotent `make demo-seed` import (210k objects, 364k links, 5 connections including `erp-writeback`) into the `manufacturing-demo` project |
-| API | `/api/v1` ontology draft/version/template/index endpoints, object list/detail/create/update/archive/link/audit endpoints with filters and sorts, CSV preview/list/detail/cancel/error-download endpoints, action contract/test/execute endpoints, action execution log/detail, execution outbox events and approval inbox/decision endpoints, connection/dataset/mapping/preview/sync/sync-run/lineage endpoints, outbox event list/detail/replay endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
+| API | `/api/v1` ontology draft/version/template/index endpoints, object list/detail/create/update/archive/link/audit endpoints with filters and sorts, CSV preview/list/detail/cancel/error-download endpoints, action contract/test/execute endpoints, action execution log/detail, execution outbox events and approval inbox/decision endpoints, query type list/contract/read-only run endpoints, connection/dataset/mapping/preview/sync/sync-run/lineage endpoints, outbox event list/detail/replay endpoints, dev context lookup, ETag revisions, uniform errors, OpenAPI |
 | Local stack | Docker Compose + `make dev` |
 | Health | `/healthz`, `/readyz`, `/version` on API/MCP; `/healthz` on web |
 | CI | Ruff, mypy, pytest, migrations, schema validation, web build, Docker build |
@@ -285,8 +285,13 @@ the MES mock webhook without duplicate rows on retry. D4-T4 made
 with parameter seeding, manual-reason enforcement, an ISO-8601 window, audit
 links, and an execution-detail panel. D4-T5 persists each delivery response
 (HTTP status/body, PostgreSQL row count, duration) and shows external
-acknowledgements in the execution detail. D4 is complete; the next milestone is
-the query/object-set runtime followed by the AI agent layer. The goal
+acknowledgements in the execution detail. D5-T1 adds the read-only Query Type
+runtime: inline SQL in the pack contract, project-scoped query views, a shared
+SQL allowlist (single SELECT/WITH, no writes, declared bind parameters, no
+server-side file/OS functions), read-only transactions with statement timeouts
+and row limits, struct/object-set output projection, and list/contract/run API
+endpoints. D4 is complete; the rest of D5 (derived properties, saved object
+sets/aggregations, and search) is next, followed by the AI agent layer. The goal
 is a repeatable customer demo by D8; authentication and multi-tenancy move to D9.
 
 The gap analysis, two build tracks (ontology configuration and business-system

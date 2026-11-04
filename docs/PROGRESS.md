@@ -388,7 +388,7 @@ npm run build
 | D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 完成并验收（PostgreSQL/REST/CSV、调度/重试、质量指标、血缘） |
 | D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 完成并验收（T1 本体包、T2 四源确定性数据、T3 映射与一键导入） |
 | D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 完成并验收（T1 投递、T2 执行详情/重放、T3 PostgreSQL 写回绑定、T4 补偿执行、T5 投递响应与外部确认） |
-| D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 待开始        |
+| D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 进行中（T1 Query Type SQL 运行时完成；派生、对象集、检索待做） |
 | D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 待开始        |
 | D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot   | 待开始        |
 | D8 | 演示硬化、脚本、打包、性能基线                  | 待开始        |
@@ -1278,6 +1278,17 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：迁移 `0011_outbox_delivery_response` 已应用到测试库与演示库，`alembic check` 无差异；全量 `make check` **243 passed**；Web `lint`/`typecheck`/`next build` 通过。
 - 限制：只保留最近一次投递响应；逐次尝试历史仍由 `attempts` 与 `last_error` 表达。
 
+### 9.19 D5-T1 交付记录：Query Type SQL 运行时（2026-11-04）
+
+- Schema：`QueryType.implementation` 支持内联 `sql`，保留 `ref`；两者至少一个，`language` 仍为必填。示例包中的 5 个 Query Type 全部改为内联 SQL，`schema/validate.py` 通过。
+- 数据边界：迁移 `0012_query_views` 新增 `query_objects` / `query_object_links` 视图；视图按事务级 `odp.project_id` 过滤，运行时用 `set_config(..., true)` 注入项目 ID，查询即使漏写项目条件也不会跨项目读取。
+- SQL 护栏：只允许单条 `SELECT`/`WITH`；仅允许读取查询视图；禁止写/DDL/事务控制关键字与文件/系统函数；绑定参数必须与声明的 `inputs` 一致；发布语义校验与运行时共用 `odp_core.ontology.query_sql`。
+- 执行：只读事务（`SET TRANSACTION READ ONLY`）+ `statement_timeout` + 默认 200/最大 1000 行限制；多取 1 行判断 `truncated`；输出按声明投影为 struct/object set，并做 date/timestamp/decimal/JSON 安全转换。
+- 服务/API：新增 `QueryService`（列表、契约、运行）与 `/api/v1/projects/{project_id}/queries`、`.../queries/{queryType}/contract`、`.../queries/{queryType}/run?limit=`；契约返回输入 JSON Schema、输出、REST/MCP projections 与 `sqlAvailable`。
+- 示例查询：销售订单履约链路、工单追溯、设备 OEE、供应商质量评分卡、退款摘要均使用演示库真实数据验证。
+- 测试：`tests/test_query_sql.py` 覆盖只读/多语句/表白名单/未知参数/禁用函数/注释与字符串误报；`tests/test_query_service_pg.py` 覆盖 struct 投影、缺失输入、未知查询、行数截断、项目隔离、ref-only 不可执行、超时与发布期写入拒绝；`tests/test_api_queries.py` 覆盖列表/契约/运行与 OpenAPI。
+- 限制：运行时只执行内联 SQL；`python`/`typescript` 与仅 `ref` 的实现会返回明确错误。Query Web 控制台、派生属性、对象集/聚合与检索留待 D5 后续任务。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1419,7 +1430,8 @@ npm run build
 - [x] D4-T3 PostgreSQL 写回：insert/update/upsert/CALL、连接解析、动作写回绑定与演示 ERP 表
 - [x] D4-T4 补偿执行：`governance.compensation`、窗口校验、手工原因、审计与执行详情
 - [x] D4-T5 投递响应持久化：状态码/响应体/耗时、PostgreSQL 影响行数、外部确认 UI
-- [ ] D5 运行时 v2：查询、对象集、派生、检索
+- [x] D5-T1 Query Type SQL 运行时：内联 SQL、项目视图、只读/白名单/超时/行数限制、struct/object set 输出、契约/列表/运行 API
+- [ ] D5 运行时 v2：派生属性、对象集/聚合、全文/语义检索
 - [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测
 - [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot
 - [ ] D8 演示硬化、脚本、打包

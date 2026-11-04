@@ -3417,7 +3417,41 @@ spec:
           requestedDate: { type: date }
       implementation:
         language: sql
-        ref: queries/get_sales_order_fulfillment.sql
+        sql: |
+          WITH so AS (
+              SELECT primary_key, data FROM query_objects
+              WHERE object_type = 'SalesOrder' AND primary_key = :salesOrderId
+          ),
+          po AS (SELECT primary_key, data FROM query_objects WHERE object_type = 'ProductionOrder'),
+          wo AS (SELECT primary_key, data FROM query_objects WHERE object_type = 'WorkOrder'),
+          batch AS (SELECT primary_key, data FROM query_objects WHERE object_type = 'Batch'),
+          qi AS (SELECT primary_key, data FROM query_objects WHERE object_type = 'QualityInspection'),
+          defect AS (SELECT primary_key, data FROM query_objects WHERE object_type = 'Defect'),
+          customer AS (SELECT primary_key, data FROM query_objects WHERE object_type = 'Customer')
+          SELECT
+              so.primary_key AS "salesOrderId",
+              so.data->>'orderNumber' AS "orderNumber",
+              so.data->>'status' AS "status",
+              customer.data->>'name' AS "customerName",
+              (SELECT count(*) FROM po WHERE po.data->>'salesOrderId' = so.primary_key) AS "productionOrderCount",
+              (SELECT count(*) FROM wo WHERE wo.data->>'productionOrderId' IN (
+                  SELECT po.primary_key FROM po WHERE po.data->>'salesOrderId' = so.primary_key
+              )) AS "workOrderCount",
+              (SELECT count(*) FROM batch WHERE batch.data->>'workOrderId' IN (
+                  SELECT wo.primary_key FROM wo WHERE wo.data->>'productionOrderId' IN (
+                      SELECT po.primary_key FROM po WHERE po.data->>'salesOrderId' = so.primary_key
+                  )
+              )) AS "batchCount",
+              (SELECT count(*) FROM defect WHERE defect.data->>'qualityInspectionId' IN (
+                  SELECT qi.primary_key FROM qi WHERE qi.data->>'workOrderId' IN (
+                      SELECT wo.primary_key FROM wo WHERE wo.data->>'productionOrderId' IN (
+                          SELECT po.primary_key FROM po WHERE po.data->>'salesOrderId' = so.primary_key
+                      )
+                  )
+              )) AS "defectCount",
+              so.data->>'requestedDate' AS "requestedDate"
+          FROM so
+          LEFT JOIN customer ON customer.primary_key = so.data->>'customerId'
       projections:
         mcp:
           enabled: true
@@ -3452,7 +3486,42 @@ spec:
           operatorName: { type: string }
       implementation:
         language: sql
-        ref: queries/get_work_order_traceability.sql
+        sql: |
+          WITH wo AS (
+              SELECT primary_key, data FROM query_objects
+              WHERE object_type = 'WorkOrder' AND primary_key = :workOrderId
+          ),
+          po AS (SELECT primary_key, data FROM query_objects WHERE object_type = 'ProductionOrder'),
+          wc AS (SELECT primary_key, data FROM query_objects WHERE object_type = 'WorkCenter'),
+          batch AS (SELECT primary_key, data FROM query_objects WHERE object_type = 'Batch'),
+          qi AS (SELECT primary_key, data FROM query_objects WHERE object_type = 'QualityInspection'),
+          defect AS (SELECT primary_key, data FROM query_objects WHERE object_type = 'Defect'),
+          report AS (
+              SELECT r.data FROM query_objects r
+              JOIN wo ON r.data->>'workOrderId' = wo.primary_key
+              WHERE r.object_type = 'ProductionReport'
+              ORDER BY r.data->>'reportedAt' DESC
+              LIMIT 1
+          )
+          SELECT
+              wo.primary_key AS "workOrderId",
+              wo.data->>'workOrderNumber' AS "workOrderNumber",
+              wo.data->>'status' AS "status",
+              po.data->>'orderNumber' AS "productionOrderNumber",
+              wc.data->>'name' AS "workCenterName",
+              (SELECT m.data->>'name' FROM query_objects m
+               WHERE m.object_type = 'Machine' AND m.primary_key = (SELECT data->>'machineId' FROM report)) AS "machineName",
+              (SELECT b.data->>'batchNumber' FROM batch b
+               WHERE b.data->>'workOrderId' = wo.primary_key
+               ORDER BY b.data->>'producedAt' DESC LIMIT 1) AS "batchNumber",
+              (SELECT count(*) FROM defect WHERE defect.data->>'qualityInspectionId' IN (
+                  SELECT qi.primary_key FROM qi WHERE qi.data->>'workOrderId' = wo.primary_key
+              )) AS "defectCount",
+              (SELECT e.data->>'name' FROM query_objects e
+               WHERE e.object_type = 'Employee' AND e.primary_key = (SELECT data->>'operatorId' FROM report)) AS "operatorName"
+          FROM wo
+          LEFT JOIN po ON po.primary_key = wo.data->>'productionOrderId'
+          LEFT JOIN wc ON wc.primary_key = wo.data->>'workCenterId'
       projections:
         mcp:
           enabled: true
@@ -3495,7 +3564,60 @@ spec:
           scrapQuantity: { type: integer }
       implementation:
         language: sql
-        ref: queries/get_machine_oee.sql
+        sql: |
+          WITH machine AS (
+              SELECT primary_key, data FROM query_objects
+              WHERE object_type = 'Machine' AND primary_key = :machineId
+          ),
+          reports AS (
+              SELECT data FROM query_objects
+              WHERE object_type = 'ProductionReport'
+                AND data->>'machineId' = :machineId
+                AND (data->>'reportedAt')::timestamptz >= (:fromDate)::date
+                AND (data->>'reportedAt')::timestamptz < ((:toDate)::date + INTERVAL '1 day')
+          ),
+          downtime AS (
+              SELECT COALESCE(SUM((data->>'durationMinutes')::numeric), 0) AS minutes
+              FROM query_objects
+              WHERE object_type = 'DowntimeEvent'
+                AND data->>'machineId' = :machineId
+                AND (data->>'startedAt')::timestamptz >= (:fromDate)::date
+                AND (data->>'startedAt')::timestamptz < ((:toDate)::date + INTERVAL '1 day')
+          ),
+          work_orders AS (
+              SELECT DISTINCT wo.primary_key, wo.data
+              FROM query_objects wo
+              JOIN reports r ON wo.primary_key = r.data->>'workOrderId'
+              WHERE wo.object_type = 'WorkOrder'
+          ),
+          metrics AS (
+              SELECT
+                  COALESCE(SUM((r.data->>'goodQuantity')::numeric), 0) AS good,
+                  COALESCE(SUM((r.data->>'scrapQuantity')::numeric), 0) AS scrap,
+                  COALESCE(SUM((wo.data->>'plannedQuantity')::numeric), 0) AS planned,
+                  COALESCE(SUM((wo.data->>'completedQuantity')::numeric), 0) AS completed,
+                  COALESCE(SUM(EXTRACT(EPOCH FROM ((wo.data->>'plannedEnd')::timestamptz - (wo.data->>'plannedStart')::timestamptz)) / 60), 0) AS planned_minutes
+              FROM reports r
+              LEFT JOIN work_orders wo ON wo.primary_key = r.data->>'workOrderId'
+          )
+          SELECT
+              machine.primary_key AS "machineId",
+              machine.data->>'assetTag' AS "assetTag",
+              ROUND(GREATEST(0, LEAST(1, COALESCE(1 - downtime.minutes / NULLIF(metrics.planned_minutes, 0), 0))), 4) AS "availability",
+              ROUND(GREATEST(0, LEAST(1, COALESCE(metrics.completed / NULLIF(metrics.planned, 0), 0))), 4) AS "performance",
+              ROUND(GREATEST(0, LEAST(1, COALESCE(metrics.good / NULLIF(metrics.good + metrics.scrap, 0), 0))), 4) AS "quality",
+              ROUND(
+                  GREATEST(0, LEAST(1, COALESCE(1 - downtime.minutes / NULLIF(metrics.planned_minutes, 0), 0)))
+                  * GREATEST(0, LEAST(1, COALESCE(metrics.completed / NULLIF(metrics.planned, 0), 0)))
+                  * GREATEST(0, LEAST(1, COALESCE(metrics.good / NULLIF(metrics.good + metrics.scrap, 0), 0))),
+                  4
+              ) AS "oee",
+              ROUND(downtime.minutes)::integer AS "downtimeMinutes",
+              metrics.good::integer AS "goodQuantity",
+              metrics.scrap::integer AS "scrapQuantity"
+          FROM machine
+          CROSS JOIN downtime
+          CROSS JOIN metrics
       projections:
         mcp:
           enabled: true
@@ -3529,7 +3651,51 @@ spec:
           leadTimeDays: { type: integer }
       implementation:
         language: sql
-        ref: queries/get_supplier_quality_scorecard.sql
+        sql: |
+          WITH supplier AS (
+              SELECT primary_key, data FROM query_objects
+              WHERE object_type = 'Supplier' AND primary_key = :supplierId
+          ),
+          pos AS (
+              SELECT primary_key, data FROM query_objects
+              WHERE object_type = 'PurchaseOrder' AND data->>'supplierId' = :supplierId
+          ),
+          lines AS (
+              SELECT l.data FROM query_objects l
+              JOIN pos p ON l.data->>'purchaseOrderId' = p.primary_key
+              WHERE l.object_type = 'PurchaseOrderLine'
+          ),
+          materials AS (
+              SELECT DISTINCT l.data->>'materialId' AS material_id
+              FROM lines l
+              WHERE l.data->>'materialId' IS NOT NULL
+          ),
+          batches AS (
+              SELECT b.primary_key, b.data FROM query_objects b
+              WHERE b.object_type = 'Batch' AND b.data->>'materialId' IN (SELECT material_id FROM materials)
+          ),
+          inspections AS (
+              SELECT qi.primary_key, qi.data FROM query_objects qi
+              WHERE qi.object_type = 'QualityInspection' AND qi.data->>'batchId' IN (SELECT primary_key FROM batches)
+          ),
+          defects AS (
+              SELECT d.data FROM query_objects d
+              WHERE d.object_type = 'Defect' AND d.data->>'qualityInspectionId' IN (SELECT primary_key FROM inspections)
+          )
+          SELECT
+              supplier.primary_key AS "supplierId",
+              supplier.data->>'name' AS "supplierName",
+              supplier.data->>'riskTier' AS "riskTier",
+              (SELECT count(*) FROM pos) AS "purchaseOrderCount",
+              (SELECT count(*) FROM pos WHERE pos.data->>'status' IN ('draft', 'pending_approval', 'approved')) AS "openPurchaseOrderCount",
+              ROUND(GREATEST(0, LEAST(1, COALESCE(
+                  (SELECT SUM((l.data->>'receivedQuantity')::numeric) FROM lines l)
+                  / NULLIF((SELECT SUM((l.data->>'quantity')::numeric) FROM lines l), 0), 0))), 4) AS "onTimeReceiptRate",
+              ROUND(GREATEST(0, LEAST(1, COALESCE(
+                  (SELECT SUM((d.data->>'quantity')::numeric) FROM defects d)
+                  / NULLIF((SELECT SUM((qi.data->>'sampleSize')::numeric) FROM inspections qi), 0), 0))), 4) AS "defectRate",
+              (supplier.data->>'leadTimeDays')::integer AS "leadTimeDays"
+          FROM supplier
       projections:
         mcp:
           enabled: true

@@ -92,6 +92,11 @@ class Settings(BaseSettings):
     outbox_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
     outbox_signing_secret: str = ""
 
+    # Query Type runtime. The statement timeout is enforced by PostgreSQL.
+    query_default_limit: int = Field(default=200, ge=1, le=1000)
+    query_max_limit: int = Field(default=1000, ge=1, le=10_000)
+    query_timeout_ms: int = Field(default=5000, ge=1, le=60_000)
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_origins(cls, value: object) -> object:

@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from .query_sql import QuerySqlError, validate_query_sql
 from .results import Severity, ValidationIssue, ValidationResult, ValidationStage
 
 
@@ -404,6 +405,31 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         rest = projections.get("rest")
         if isinstance(rest, dict) and isinstance(rest.get("path"), str):
             rest_paths.append(rest["path"])
+
+    for query in queries:
+        implementation = query.get("implementation")
+        if not isinstance(implementation, dict):
+            continue
+        sql = implementation.get("sql")
+        if not isinstance(sql, str) or implementation.get("language") != "sql":
+            continue
+        input_names = {
+            item["name"]
+            for item in _dict_items(query.get("inputs"))
+            if isinstance(item.get("name"), str)
+        }
+        try:
+            validate_query_sql(sql, allowed_parameters=input_names)
+        except QuerySqlError as exc:
+            query_name = query.get("apiName")
+            issues.append(
+                _issue(
+                    stage,
+                    exc.code,
+                    f"{query_name}: {exc.message}",
+                    path=f"QueryType.{query_name}.implementation.sql",
+                )
+            )
 
     for tool in _duplicates(mcp_tools):
         issues.append(

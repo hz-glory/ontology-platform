@@ -845,7 +845,25 @@ spec:
           decidedAt: { type: timestamp }
       implementation:
         language: sql
-        ref: queries/get_refund_summary.sql
+        sql: |
+          WITH refund AS (
+              SELECT primary_key, data FROM query_objects
+              WHERE object_type = 'Refund' AND primary_key = :refundId
+          ),
+          decision AS (
+              SELECT data FROM query_objects
+              WHERE object_type = 'RefundDecision' AND data->>'refundId' = :refundId
+              ORDER BY data->>'decidedAt' DESC
+              LIMIT 1
+          )
+          SELECT
+              refund.primary_key AS "refundId",
+              refund.data->>'status' AS "status",
+              refund.data->'amount' AS "amount",
+              decision.data->>'decision' AS "decision",
+              decision.data->>'decidedAt' AS "decidedAt"
+          FROM refund
+          LEFT JOIN decision ON TRUE
       projections:
         mcp:
           enabled: true
