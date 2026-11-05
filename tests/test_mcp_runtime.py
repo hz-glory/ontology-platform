@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -187,6 +188,9 @@ class FakeObjects:
 
 
 class FakeActions:
+    def __init__(self) -> None:
+        self.executions: list[dict[str, Any]] = []
+
     def get_contract(self, project_id: uuid.UUID, action_type: str, principal: Principal) -> Any:
         assert action_type == "ReleaseWorkOrder"
         return FakeContract()
@@ -196,8 +200,47 @@ class FakeActions:
     ) -> Any:
         return FakeExecution(execution_id)
 
+    def execute(
+        self,
+        project_id: uuid.UUID,
+        action_type: str,
+        parameters: dict[str, Any],
+        principal: Principal,
+        *,
+        idempotency_key: str,
+    ) -> Any:
+        self.executions.append(
+            {
+                "project_id": project_id,
+                "action_type": action_type,
+                "parameters": parameters,
+                "principal": principal,
+                "idempotency_key": idempotency_key,
+            }
+        )
+        return FakeExecution(uuid.uuid4(), status="pending_approval")
+
 
 class FakeContract:
+    action_type = "ReleaseWorkOrder"
+    display_name = "Release work order"
+    description = "Release a work order to the shop floor."
+    requires_approval = True
+    risk_tier = "medium"
+    parameter_schema = {
+        "type": "object",
+        "properties": {
+            "workOrder": {
+                "type": "object",
+                "properties": {"primaryKey": {"type": "string"}},
+                "required": ["primaryKey"],
+                "additionalProperties": False,
+            },
+            "reason": {"type": "string"},
+        },
+        "required": ["workOrder"],
+        "additionalProperties": False,
+    }
     action_config = {
         "projections": {
             "mcp": {
@@ -217,11 +260,32 @@ class FakeContract:
 
 
 class FakeExecution:
-    def __init__(self, execution_id: uuid.UUID) -> None:
+    def __init__(self, execution_id: uuid.UUID, *, status: str = "succeeded") -> None:
         self.id = execution_id
+        self.status = status
 
     def to_dict(self) -> dict[str, Any]:
-        return {"id": str(self.id), "status": "succeeded"}
+        return {"id": str(self.id), "status": self.status}
+
+
+class FakeSession:
+    def __init__(self) -> None:
+        self.added: list[Any] = []
+        self.commits = 0
+
+    def get(self, model: Any, identifier: uuid.UUID) -> Any:
+        if model.__name__ == "Project":
+            return SimpleNamespace(id=identifier, tenant_id=uuid.uuid4())
+        return None
+
+    def add(self, item: Any) -> None:
+        self.added.append(item)
+
+    def commit(self) -> None:
+        self.commits += 1
+
+    def rollback(self) -> None:
+        pass
 
 
 def _view() -> ObjectView:
@@ -241,7 +305,7 @@ def _view() -> ObjectView:
 
 @pytest.fixture()
 def runtime() -> McpRuntime:
-    instance = McpRuntime(session=object())
+    instance = McpRuntime(session=FakeSession())
     instance._ontology = FakeOntology()  # type: ignore[assignment]
     instance._objects = FakeObjects()  # type: ignore[assignment]
     instance._actions = FakeActions()  # type: ignore[assignment]
@@ -261,11 +325,69 @@ def test_catalog_is_derived_from_published_schema(runtime: McpRuntime) -> None:
         "describe_action",
         "get_action_execution",
         "list_audit_events",
+        "release_work_order",
     ]
     query = next(tool for tool in tools if tool.name == "query_objects")
     assert "WorkOrder" in query.description
     assert query.input_schema["required"] == ["objectType"]
     assert query.to_dict()["annotations"]["readOnlyHint"] is True
+
+
+def test_catalog_adds_action_tools_with_idempotency_key(runtime: McpRuntime) -> None:
+    tool = next(
+        tool
+        for tool in runtime.list_tools(PROJECT_ID, PRINCIPAL)
+        if tool.name == "release_work_order"
+    )
+
+    assert tool.action_type == "ReleaseWorkOrder"
+    assert tool.read_only is False
+    assert tool.destructive is False
+    assert "human approval" in tool.description
+    assert tool.input_schema["required"] == ["workOrder", "idempotencyKey"]
+    assert tool.input_schema["additionalProperties"] is False
+    annotations = tool.to_dict()["annotations"]
+    assert annotations["readOnlyHint"] is False
+    assert annotations["destructiveHint"] is False
+    assert annotations["idempotentHint"] is True
+
+
+def test_action_tool_requires_idempotency_key(runtime: McpRuntime) -> None:
+    with pytest.raises(McpToolFailure) as exc:
+        runtime.call_tool(
+            PROJECT_ID,
+            "release_work_order",
+            {"workOrder": {"primaryKey": "WO-1"}},
+            PRINCIPAL,
+        )
+
+    assert exc.value.code == "IDEMPOTENCY_KEY_REQUIRED"
+    assert exc.value.details == [{"field": "idempotencyKey"}]
+
+
+def test_action_tool_dispatches_and_writes_audit(runtime: McpRuntime) -> None:
+    payload = runtime.call_tool(
+        PROJECT_ID,
+        "release_work_order",
+        {"workOrder": {"primaryKey": "WO-1"}, "reason": "demo", "idempotencyKey": "mcp-1"},
+        PRINCIPAL,
+    )
+
+    call = runtime._actions.executions[0]  # type: ignore[attr-defined]
+    assert call["action_type"] == "ReleaseWorkOrder"
+    assert call["parameters"] == {"workOrder": {"primaryKey": "WO-1"}, "reason": "demo"}
+    assert call["idempotency_key"] == "mcp-1"
+    assert payload["proposal"] is True
+    assert payload["execution"]["status"] == "pending_approval"
+
+    session = runtime._session  # type: ignore[attr-defined]
+    assert session.commits == 1
+    audit = session.added[0]
+    assert audit.event_type == "mcp.tool_called"
+    assert audit.resource_type == "action_execution"
+    assert audit.event_metadata["tool"] == "release_work_order"
+    assert audit.event_metadata["actionType"] == "ReleaseWorkOrder"
+    assert audit.event_metadata["proposal"] is True
 
 
 def test_list_object_types_returns_projection_names(runtime: McpRuntime) -> None:

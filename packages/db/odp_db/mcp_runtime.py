@@ -1,21 +1,24 @@
-"""Read-only MCP tool registry and runtime.
+"""MCP tool registry and runtime.
 
 The registry is derived from the project's published ontology so agents see the
 same object types, links, and action contracts as the REST API. Every tool call
-goes through the existing ``odp_db`` services; this module never talks to the
-database directly.
+goes through the existing ``odp_db`` services; this module only adds the MCP
+call-audit row after an action tool completes.
 """
 
 from __future__ import annotations
 
 import copy
+import logging
 import uuid
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from odp_core.auth import AuthenticationError, AuthorizationError, Principal
-from odp_db.action_service import ActionService
+from odp_db.action_service import ActionExecutionView, ActionService
+from odp_db.models import AuditEvent, Project
 from odp_db.object_service import (
     ObjectFilter,
     ObjectService,
@@ -30,9 +33,13 @@ from odp_db.ontology_service import (
     OntologyServiceError,
 )
 
+logger = logging.getLogger(__name__)
+
 _FILTER_OPERATORS = ("eq", "neq", "in", "contains", "gt", "lt")
 _SORT_DIRECTIONS = ("asc", "desc")
 _MAX_LIMIT = 200
+_MAX_IDEMPOTENCY_KEY_LENGTH = 255
+_DESTRUCTIVE_RISK_TIERS = frozenset({"high", "critical"})
 
 
 class McpToolFailure(Exception):
@@ -73,6 +80,9 @@ class McpTool:
         }
     )
     read_only: bool = True
+    action_type: str | None = None
+    destructive: bool = False
+    idempotent: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -83,17 +93,18 @@ class McpTool:
             "annotations": {
                 "title": self.title,
                 "readOnlyHint": self.read_only,
-                "destructiveHint": False,
-                "idempotentHint": True,
+                "destructiveHint": self.destructive,
+                "idempotentHint": self.idempotent,
                 "openWorldHint": False,
             },
         }
 
 
 class McpRuntime:
-    """Project-scoped read-only tool execution over published ontology data."""
+    """Project-scoped tool execution over published ontology data."""
 
     def __init__(self, session: Any) -> None:
+        self._session = session
         self._ontology = OntologyService(session)
         self._objects = ObjectService(session)
         self._actions = ActionService(session)
@@ -103,7 +114,7 @@ class McpRuntime:
     # ------------------------------------------------------------------
 
     def list_tools(self, project_id: uuid.UUID, principal: Principal) -> list[McpTool]:
-        """Return the static read tools with descriptions derived from the ontology."""
+        """Return read tools plus enabled action tools from the published ontology."""
 
         object_types: list[ObjectTypeIndex] = []
         actions: list[ActionTypeIndex] = []
@@ -118,7 +129,7 @@ class McpRuntime:
         object_hint = f" Published object types: {object_names}." if object_names else ""
         action_hint = f" Published action types: {action_names}." if action_names else ""
 
-        return [
+        tools = [
             McpTool(
                 name="list_object_types",
                 title="List object types",
@@ -313,6 +324,65 @@ class McpRuntime:
             ),
         ]
 
+        names = {tool.name for tool in tools}
+        for action in actions:
+            tool = self._action_tool(project_id, action, principal)
+            if tool is None:
+                continue
+            if tool.name in names:
+                logger.warning(
+                    "mcp.action_tool_name_collision",
+                    extra={"tool": tool.name, "actionType": action.api_name},
+                )
+                continue
+            tools.append(tool)
+            names.add(tool.name)
+        return tools
+
+    def _action_tool(
+        self,
+        project_id: uuid.UUID,
+        action: ActionTypeIndex,
+        principal: Principal,
+    ) -> McpTool | None:
+        """Build the MCP tool for one action projection, or ``None`` if disabled."""
+
+        projection = _action_mcp_projection(action.config_json)
+        name = projection["toolName"]
+        if not projection["enabled"] or not name:
+            return None
+        try:
+            contract = self._actions.get_contract(project_id, action.api_name, principal)
+        except OntologyServiceError:
+            logger.warning(
+                "mcp.action_tool_contract_unavailable",
+                extra={"actionType": action.api_name},
+                exc_info=True,
+            )
+            return None
+
+        description = (
+            projection["description"]
+            or contract.description
+            or f"Execute the {contract.display_name} action."
+        )
+        if contract.requires_approval:
+            description = (
+                f"{description.rstrip()} This action requires human approval: the call "
+                "creates a proposal and returns ``proposal: true`` until an approver "
+                "completes it."
+            )
+        return McpTool(
+            name=name,
+            title=contract.display_name,
+            description=description,
+            input_schema=_action_input_schema(contract.parameter_schema),
+            read_only=False,
+            action_type=contract.action_type,
+            destructive=contract.risk_tier in _DESTRUCTIVE_RISK_TIERS,
+            idempotent=True,
+        )
+
     # ------------------------------------------------------------------
     # Dispatch
     # ------------------------------------------------------------------
@@ -324,17 +394,13 @@ class McpRuntime:
         arguments: dict[str, Any],
         principal: Principal,
     ) -> dict[str, Any]:
-        """Execute one read-only tool and return a JSON-serializable payload."""
+        """Execute one tool and return a JSON-serializable payload."""
 
         try:
             handler = _HANDLERS.get(name)
-            if handler is None:
-                raise McpToolFailure(
-                    "TOOL_NOT_FOUND",
-                    f"unknown MCP tool: {name}",
-                    details=[{"name": name}],
-                )
-            return handler(self, project_id, arguments, principal)
+            if handler is not None:
+                return handler(self, project_id, arguments, principal)
+            return self._call_action_tool(project_id, name, arguments, principal)
         except McpToolFailure:
             raise
         except (AuthenticationError, AuthorizationError) as exc:
@@ -344,6 +410,96 @@ class McpRuntime:
             ) from exc
         except OntologyServiceError as exc:
             raise McpToolFailure(exc.code, exc.message, details=exc.details) from exc
+
+    def _call_action_tool(
+        self,
+        project_id: uuid.UUID,
+        name: str,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        """Execute an action tool through the existing action runtime."""
+
+        tool: McpTool | None = None
+        for candidate in self.list_tools(project_id, principal):
+            if candidate.name == name and candidate.action_type is not None:
+                tool = candidate
+                break
+        if tool is None or tool.action_type is None:
+            raise McpToolFailure(
+                "TOOL_NOT_FOUND",
+                f"unknown MCP tool: {name}",
+                details=[{"name": name}],
+            )
+
+        idempotency_key = _require_idempotency_key(arguments)
+        parameters = {key: value for key, value in arguments.items() if key != "idempotencyKey"}
+        execution = self._actions.execute(
+            project_id,
+            tool.action_type,
+            parameters,
+            principal,
+            idempotency_key=idempotency_key,
+        )
+        payload = {
+            "tool": name,
+            "actionType": tool.action_type,
+            "proposal": execution.status == "pending_approval",
+            "execution": execution.to_dict(),
+        }
+        self._record_tool_call(
+            project_id,
+            principal,
+            tool_name=name,
+            action_type=tool.action_type,
+            execution=execution,
+            idempotency_key=idempotency_key,
+        )
+        return payload
+
+    def _record_tool_call(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        tool_name: str,
+        action_type: str,
+        execution: ActionExecutionView,
+        idempotency_key: str,
+    ) -> None:
+        """Write the MCP audit row; failures never change the action outcome."""
+
+        try:
+            project = self._session.get(Project, project_id)
+            if project is None:
+                return
+            self._session.add(
+                AuditEvent(
+                    tenant_id=project.tenant_id,
+                    project_id=project.id,
+                    actor_type=principal.actor_type.value,
+                    actor_id=principal.actor_id,
+                    event_type="mcp.tool_called",
+                    resource_type="action_execution",
+                    resource_id=str(execution.id),
+                    event_metadata={
+                        "tool": tool_name,
+                        "actionType": action_type,
+                        "executionId": str(execution.id),
+                        "status": execution.status,
+                        "proposal": execution.status == "pending_approval",
+                        "idempotencyKey": idempotency_key,
+                    },
+                )
+            )
+            self._session.commit()
+        except Exception:
+            logger.exception(
+                "mcp.tool_called_audit_failed",
+                extra={"tool": tool_name, "actionType": action_type},
+            )
+            with suppress(Exception):
+                self._session.rollback()
 
     # ------------------------------------------------------------------
     # Tool implementations
@@ -655,6 +811,36 @@ def _schema(
     return schema
 
 
+def _action_input_schema(parameter_schema: dict[str, Any]) -> dict[str, Any]:
+    """Add the MCP-required idempotency key to an action parameter schema."""
+
+    schema = copy.deepcopy(parameter_schema)
+    if schema.get("type") != "object":
+        schema = {"type": "object", "properties": {}, "additionalProperties": False}
+    properties = schema.get("properties")
+    if not isinstance(properties, dict):
+        properties = {}
+        schema["properties"] = properties
+    properties["idempotencyKey"] = {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": _MAX_IDEMPOTENCY_KEY_LENGTH,
+        "description": (
+            "Client-generated key that makes the call replay-safe. Reuse the same "
+            "key to retrieve the original execution instead of creating another."
+        ),
+    }
+    schema["additionalProperties"] = False
+    required = schema.get("required")
+    required = (
+        [item for item in required if isinstance(item, str)] if isinstance(required, list) else []
+    )
+    if "idempotencyKey" not in required:
+        required.append("idempotencyKey")
+    schema["required"] = required
+    return schema
+
+
 def _properties(config: dict[str, Any]) -> list[dict[str, Any]]:
     raw = config.get("properties")
     if not isinstance(raw, list):
@@ -776,6 +962,24 @@ def _require_string(arguments: dict[str, Any], field: str) -> str:
             details=[{"field": field}],
         )
     return value.strip()
+
+
+def _require_idempotency_key(arguments: dict[str, Any]) -> str:
+    value = arguments.get("idempotencyKey")
+    if not isinstance(value, str) or not value.strip():
+        raise McpToolFailure(
+            "IDEMPOTENCY_KEY_REQUIRED",
+            "idempotencyKey is required and must be a non-empty string",
+            details=[{"field": "idempotencyKey"}],
+        )
+    key = value.strip()
+    if len(key) > _MAX_IDEMPOTENCY_KEY_LENGTH:
+        raise McpToolFailure(
+            "INVALID_ARGUMENTS",
+            f"idempotencyKey must be at most {_MAX_IDEMPOTENCY_KEY_LENGTH} characters",
+            details=[{"field": "idempotencyKey", "maximum": _MAX_IDEMPOTENCY_KEY_LENGTH}],
+        )
+    return key
 
 
 def _optional_string(arguments: dict[str, Any], field: str) -> str | None:

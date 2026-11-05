@@ -119,7 +119,7 @@ Current implementation status and the next-session handoff are tracked in
 
 | Area | Current state |
 |---|---|
-| Python runtime | FastAPI API, worker loop, MCP read-only tool registry and JSON-RPC runtime |
+| Python runtime | FastAPI API, worker loop, MCP tool registry (read tools + action tools) and JSON-RPC runtime |
 | Web | Next.js 15 App Router shell, service status page, ontology browser, object data browser with facet chips and generated manual forms, saved object views (save/apply/delete current filters, sorts, and columns), KPI dashboard (targets, progress, OEE breakdown, source links), action catalog and generated action forms with preview/execute, execution log/detail pages with outbox delivery status and replay, visual ontology map, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer, data-integration workbench (PostgreSQL/REST/CSV connections, datasets with null-rate and cardinality metrics, mappings, preview/sync, schedule config, run history), lineage view (connection → dataset → object type → action) |
 | Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` + `0003_object_instances` + `0004_csv_imports` + `0005_action_executions` + `0006_datasets_and_mappings` + `0007_sync_scheduling` + `0008_dataset_quality` + `0009_outbox_delivery` + `0010_action_compensation` + `0011_outbox_delivery_response` + `0012_query_views` + `0013_object_sets` + `0014_object_search_indexes` |
 | Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, retail and discrete-manufacturing reference packs, ontology browser, visual ontology map, YAML draft editing loop, Web version rollback, full T9 form designer, instance-aware destructive publish guards |
@@ -191,6 +191,26 @@ curl -s http://localhost:8001/mcp \
 `GET /llms.txt` lists the transport and tools; the API also serves
 `GET /api/v1/projects/{project_id}/mcp/tools` for discovery.
 
+Published actions with `projections.mcp.enabled: true` become write tools under
+their `toolName`. Every action call requires `idempotencyKey`; reusing the key
+returns the original execution. Actions that require human approval return
+`proposal: true` with `pending_approval`, and an approver completes them through
+the existing approval API:
+
+```bash
+curl -s http://localhost:8001/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'X-Project-Id: <project-id>' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call",
+       "params":{"name":"approve_refund",
+                 "arguments":{"refund":{"primaryKey":"RF-1"},
+                              "approvedAmount":{"amount":"50.00","currency":"CNY"},
+                              "reason":"approved by finance",
+                              "idempotencyKey":"demo-refund-1"}}}'
+```
+
+Action tool calls write an `mcp.tool_called` audit event.
+
 ### Run everything in Docker
 
 ```bash
@@ -232,7 +252,7 @@ make web-check
 apps/
   api/             FastAPI application
   worker/          PostgreSQL-backed job loop
-  mcp/             MCP service shell (runtime arrives in M6)
+  mcp/             MCP service (JSON-RPC runtime, discovery, stdio-free HTTP)
   web/             Next.js application
 packages/
   core/            IDs, settings, logging, ontology validation/diff kernel
@@ -273,7 +293,7 @@ Implemented:
 - KPI Web page: metric cards with target progress, on/off-target status, OEE breakdown chips, formula/source table, and links into source object data.
 - KPI acceptance suites (`tests/test_kpi_service_pg.py`, `tests/test_api_kpis.py`): catalog values, breakdown, unknown KPI, unpublished ontology, archive/project isolation, no-data handling, API forwarding, and OpenAPI.
 - D5 performance baseline (`make bench`, `scripts/benchmark_d5.py`): deterministic 100,000-object project, 30-run p50/p95/max timings, list p95 < 300 ms and aggregate p95 < 1 s gates, plus filtered/deep-page list, search, and facet timings; disposable tenant is removed automatically. `tests/test_benchmark_helpers.py` covers percentile math, deterministic records, batch bounds, and threshold evaluation.
-- D6 MCP read-only runtime (`packages/db/odp_db/mcp_runtime.py`, `apps/mcp/odp_mcp/protocol.py`): nine ontology-derived tools for object types, queries, object detail, links, action contracts, action executions, and audit; stateless JSON-RPC `POST /mcp` with `initialize`/`ping`/`tools/list`/`tools/call`, batch/notification support, structured tool errors, `X-Project-Id` development scope, `GET /llms.txt`, and `GET /api/v1/projects/{id}/mcp/tools` discovery.
+- D6 MCP runtime (`packages/db/odp_db/mcp_runtime.py`, `apps/mcp/odp_mcp/protocol.py`): nine ontology-derived read tools for object types, queries, object detail, links, action contracts, action executions, and audit; one write tool per enabled action projection with required `idempotencyKey`, replay-safe execution, approval proposals, and `mcp.tool_called` audit; stateless JSON-RPC `POST /mcp` with `initialize`/`ping`/`tools/list`/`tools/call`, batch/notification support, structured tool errors, `X-Project-Id` development scope, `GET /llms.txt`, and `GET /api/v1/projects/{id}/mcp/tools` discovery.
 - Object detail Web page: grouped properties, outgoing/incoming links grouped by link type with counts, available action contracts, object audit timeline, edit and archive entry points.
 - Generated object create/edit forms from the published schema: `projections.form=false` fields hidden, complex types edited as JSON, high/critical object types hide Web write entry points, and writes use system data-entry actions with `Idempotency-Key`/`If-Match`.
 - E2 acceptance suite (`tests/test_e2_acceptance_pg.py`): concurrent edit winner/loser, idempotent retry and payload conflict, tenant isolation, archive hiding, CSV partial success with error report, relationship direction/counts, and filter/sort.
@@ -286,7 +306,7 @@ Deliberately not implemented yet:
 - Registration, login, sessions, invitations.
 - Outbox worker delivery/query APIs (P1; writes are already transactional).
 - S3/MinIO-backed import storage adapter; the service uses a local filesystem adapter behind the same interface.
-- MCP write tools, builder profile, API keys/scopes, model gateway, Agent, RAG, and evaluation (next D6 tasks).
+- MCP builder profile, API keys/scopes, model gateway, Agent, RAG, and evaluation (next D6 tasks).
 
 ## Security notes
 
@@ -347,6 +367,10 @@ published ontology (object types, object queries, links, action contracts,
 executions, and audit), a stateless JSON-RPC `POST /mcp` endpoint
 (`initialize`/`ping`/`tools/list`/`tools/call`), `X-Project-Id` development
 project scope, `llms.txt`, and an API discovery endpoint for the same tools.
+D6-T2 adds action MCP tools: enabled `projections.mcp` actions become write
+tools with a required idempotency key, reuse the existing action runtime for
+validation/approval/rules/writeback/outbox, return `proposal: true` for actions
+awaiting human approval, and write `mcp.tool_called` audit events.
 D5 is complete; the rest of the AI agent layer is next. The goal is a
 repeatable customer demo by D8; authentication and multi-tenancy move to D9.
 

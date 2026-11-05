@@ -1,4 +1,4 @@
-"""Minimal stateless MCP JSON-RPC protocol for the ODP read-only runtime.
+"""Minimal stateless MCP JSON-RPC protocol for the ODP tool runtime.
 
 The endpoint accepts JSON-RPC 2.0 messages and supports the subset of the MCP
 server protocol needed by agents: ``initialize``, ``ping``, ``tools/list``, and
@@ -43,9 +43,11 @@ class ProtocolOptions:
     server_name: str = "odp-mcp"
     server_version: str = "0.1.0"
     instructions: str = (
-        "ODP exposes a published ontology as read-only MCP tools. Start with "
+        "ODP exposes a published ontology as MCP tools. Start with "
         "list_object_types and describe_object_type, then use query_objects or "
-        "get_object. Actor and project scope come from the MCP connection; tools "
+        "get_object. Published action projections become write tools; every action "
+        "call requires idempotencyKey and may return proposal=true until an approver "
+        "completes it. Actor and project scope come from the MCP connection; tools "
         "never accept raw SQL or arbitrary HTTP."
     )
 

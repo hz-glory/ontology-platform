@@ -10,7 +10,7 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | D6 AI 运行时进行中：T1 MCP 只读工具注册表、JSON-RPC `/mcp`、工具发现与 `llms.txt` 已完成；模型网关/Agent/RAG/评测待后续 |
+| 当前里程碑   | D6 AI 运行时进行中：T1 MCP 只读工具注册表、JSON-RPC `/mcp`、工具发现与 `llms.txt` 已完成；T2 动作 MCP 工具、幂等键、审批提案与 `mcp.tool_called` 审计已完成；模型网关/Agent/RAG/评测待后续 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
@@ -21,13 +21,23 @@
 
 ### 本轮已完成
 
+- **D6-T2 完成：动作 MCP 工具与审批提案**
+  - `McpRuntime.list_tools` 在 9 个只读工具之后追加动作工具：仅发布包中 `projections.mcp.enabled: true` 且 `toolName` 非空的动作；与内置工具重名时跳过并记录告警。
+  - 动作工具 schema 复用 `ActionContract.parameter_schema`，追加必填 `idempotencyKey`（1–255 字符），参数名保持动作声明的 camelCase；annotations 标记 `readOnlyHint=false`、高风险动作 `destructiveHint=true`、`idempotentHint=true`。
+  - 调用统一走现有 `ActionService.execute`，复用参数校验、权限、审批、规则、写回、outbox 与动作审计；缺少/空白幂等键返回 `IDEMPOTENCY_KEY_REQUIRED`，重放同一键返回原执行记录。
+  - 返回结构 `{tool, actionType, proposal, execution}`；需要人工审批的动作返回 `proposal: true` 与 `pending_approval`，审批人通过既有审批 API 完成后执行并写回对象。
+  - 每个动作工具调用写入 `mcp.tool_called` 审计（tenant/project、tool、actionType、executionId、status、proposal、idempotencyKey）；审计写入失败只记录日志，不改变动作结果。
+  - `llms.txt` 与 MCP `initialize.instructions` 更新为读工具 + 动作工具、幂等键与提案语义。
+  - 测试：`tests/test_mcp_runtime.py` 16 项（目录、动作 schema、幂等键、动作分发与审计、参数映射、错误映射）、`tests/test_mcp_runtime_pg.py` 8 项（真实发布本体上的目录/查询/对象/动作、`approve_refund` 提案 → 审批 → 写回 → outbox、`mcp.tool_called`、租户隔离）。
+  - 限制：API Key/scope/速率限制仍随 D9；审批箱 UI 与高风险自批限制留待后续；动作工具不绕过 `ActionService`。
+
 - **D6-T1 完成：MCP 只读运行时**
   - 工具注册表 `packages/db/odp_db/mcp_runtime.py`：从已发布本体动态生成 9 个只读工具——`list_object_types`、`describe_object_type`、`query_objects`、`get_object`、`list_links`、`list_actions`、`describe_action`、`get_action_execution`、`list_audit_events`；工具 schema 使用 camelCase，动作/对象投影中的 `toolName` 一并返回。
   - 复用现有 `OntologyService`/`ObjectService`/`ActionService`，不新增业务逻辑；领域错误统一映射为 `code/message/details` 结构化工具失败，非法参数（未知字段、类型、limit）返回 `INVALID_ARGUMENTS`。
   - MCP 服务 `POST /mcp`：无状态 JSON-RPC 2.0，支持 `initialize`、`ping`、`tools/list`、`tools/call`、通知与批量请求；初始化协商协议版本，工具错误使用 MCP `isError` 结果，协议错误使用标准 JSON-RPC 错误码。
   - 项目上下文：`X-Project-Id` 请求头（或开发用 `MCP_DEFAULT_PROJECT_ID`）；生产环境继续由 `AUTH_MODE` 守卫，API Key/租户绑定留到 D9。缺少项目时 `tools/list`/`tools/call` 返回 `PROJECT_REQUIRED`。
   - 发现：`GET /api/v1/projects/{id}/mcp/tools`（API 服务）与 `GET /llms.txt`（MCP 服务）；工具描述包含当前项目的对象/动作类型。
-  - 测试：`tests/test_mcp.py` 21 项（协议协商、批量/通知、错误码、项目头、发现、`llms.txt`）、`tests/test_mcp_runtime.py` 13 项（目录、参数映射、错误映射、投影）、`tests/test_mcp_runtime_pg.py` 6 项（真实发布本体上的查询/对象/动作/审计、租户隔离与作用域错误映射）。
+  - 测试：`tests/test_mcp.py` 21 项（协议协商、批量/通知、错误码、项目头、发现、`llms.txt`）、`tests/test_mcp_runtime.py` 13 项（T2 扩展至 16）、`tests/test_mcp_runtime_pg.py` 6 项（T2 扩展至 8）。
   - 限制：本任务只读，暂不写 `mcp.tool_called` 审计；动作执行工具、API Key/scope/速率限制、审计采样、模型网关、Agent、RAG 与评测在后续 D6 任务实现。
 
 - **D5-T8 完成：性能基线**
@@ -1574,7 +1584,7 @@ npm run build
 - [x] D5-T8 性能基线：10 万对象列表 p95 41.8–42.8ms、聚合 p95 254–418ms、搜索/分面延迟记录、`make bench`
 - [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测
   - [x] T1 MCP 只读工具注册表/JSON-RPC `/mcp`/发现/`llms.txt`
-  - [ ] T2 动作 MCP 工具与提案（幂等键、审批、审计）
+  - [x] T2 动作 MCP 工具与提案（幂等键、审批、审计）
   - [ ] T3 模型网关与 Agent 运行时
   - [ ] T4 RAG、护栏与评测
 - [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot

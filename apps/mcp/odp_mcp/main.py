@@ -168,7 +168,8 @@ def _llms_document(endpoint: str) -> str:
     lines = [
         "# ODP MCP",
         "",
-        "ODP publishes a project ontology as read-only MCP tools.",
+        "ODP publishes a project ontology as MCP tools: read tools for objects, "
+        "links, actions, and audit, plus one write tool per enabled action projection.",
         "",
         f"Endpoint: {endpoint}",
         "Transport: Streamable HTTP, JSON-RPC 2.0 POST, JSON responses.",
@@ -182,12 +183,21 @@ def _llms_document(endpoint: str) -> str:
         "- tools/list",
         "- tools/call",
         "",
-        "## Tools",
+        "## Read tools",
         "",
     ]
     lines.extend(f"- {name}: {description}" for name, description in tools)
     lines.extend(
         [
+            "",
+            "## Action tools",
+            "",
+            "Actions with `projections.mcp.enabled: true` are exposed under their "
+            "`toolName`. Every action call requires `idempotencyKey`; replaying the "
+            "same key returns the original execution. When an action requires human "
+            "approval the call returns `proposal: true` and `pending_approval`; an "
+            "approver then completes it through the API. Action calls write an "
+            "`mcp.tool_called` audit event.",
             "",
             "## Example",
             "",

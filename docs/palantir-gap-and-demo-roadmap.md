@@ -173,11 +173,11 @@
 | 能力 | Palantir 对应 | 现状 | 差距 | 优先级 |
 |---|---|---|---|---|
 | 模型网关 | AIP model catalog | ✗ | 多供应商、密钥、配额、成本、重试 | **P0** |
-| 工具注册 | Ontology tools | ✗ | 从 Action/Query 自动生成 JSON Schema 工具 | **P0** |
+| 工具注册 | Ontology tools | ✓ MCP 读/写工具 | 动作投影 + 幂等键 + 提案；builder profile/scope 待补 | **P0** |
 | Agent 运行时 | Agent Studio | ✗ | 规划、工具调用、引用、对话持久化、流式 | **P0** |
 | RAG/检索 | AIP retrieval | ✗ | 对象/文档 embedding、权限过滤、引用 | P1 |
-| 写操作审批 | Human-in-the-loop | ◐ Action 审批已有 | Agent 提案→审批→执行链路未接 | **P0** |
-| MCP runtime | Ontology MCP | ✗ 501 | Streamable HTTP、工具发现、鉴权 | **P0** |
+| 写操作审批 | Human-in-the-loop | ✓ MCP 提案→审批→执行 | 审批箱 UI 与高风险自批限制待补 | **P0** |
+| MCP runtime | Ontology MCP | ✓ `/mcp` + 发现 + `llms.txt` | API Key/scope/限流随 D9 | **P0** |
 | 评测 | AIP Evals | ✗ | 场景集、工具调用准确率、回归 | P1 |
 | 可观测 | Langfuse/OTel | ✗ | trace、token、延迟、失败原因 | P1 |
 | 护栏 | Guardrails | ✗ | 禁 raw SQL、prompt injection、PII、预算 | **P0** |
@@ -352,11 +352,13 @@ D9 认证/多租户/产品化（原 E4）
 #### D6：AI 运行时
 
 - [ ] 模型网关：OpenAI-compatible + 本地模型；项目级配置；密钥加密；token/成本/延迟记录；超时与重试。
-- [x] 工具注册 v1：对象/关系/动作契约 → JSON Schema 只读工具；按项目已发布 schema 动态生成；写工具提案留到后续任务。
+- [x] 工具注册 v1：对象/关系/动作契约 → JSON Schema 只读工具；按项目已发布 schema 动态生成。
+- [x] 动作工具 v1：`projections.mcp` 动作 → 写工具；必填幂等键、复用 ActionService 审批/规则/写回/审计；`proposal` 返回待审批提案；`mcp.tool_called` 审计。
 - [ ] Agent 运行时：规划 → 工具调用 → 引用 → 提案 → 等待审批 → 执行；对话持久化；流式输出。
 - [ ] RAG：对象标题/描述/备注/文档 embedding（pgvector）；权限过滤；引用必须带对象 ID。
 - [x] MCP runtime v1：Streamable HTTP `/mcp`（无状态 JSON-RPC：initialize/ping/tools/list/tools/call）、runtime 只读 profile、复用同一 service、`llms.txt` 与 `/api/v1/projects/{id}/mcp/tools`。
-- [ ] MCP builder profile、动作执行工具与 API Key/scope/速率限制（API Key 随 D9）。
+- [x] MCP 动作工具：动作投影 `toolName`、必填幂等键、提案 → 审批 → 执行复用 ActionService、`mcp.tool_called` 审计。
+- [ ] MCP builder profile 与 API Key/scope/速率限制（API Key 随 D9）。
 - [ ] 护栏：禁 raw SQL/任意 HTTP；prompt injection 检测；PII 脱敏；预算/步数/超时；高危动作强制审批。
 - [ ] 评测：10 个制造业场景（问题、期望工具、期望对象、期望动作），CI 回归。
 - [ ] 验收：5 个 golden 问题回答正确且引用可点；agent 提案 → 审批 → 写回成功；注入攻击被拒。

@@ -10,15 +10,24 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
 from odp_core.ontology import load_document
+from odp_db.action_service import ActionService
 from odp_db.mcp_runtime import McpRuntime, McpToolFailure, ScopedMcpRuntime
-from odp_db.models import Project, Tenant
+from odp_db.models import (
+    ActionApproval,
+    ActionExecution,
+    AuditEvent,
+    ObjectRecord,
+    OutboxEvent,
+    Project,
+    Tenant,
+)
 from odp_db.object_service import ObjectService
 from odp_db.ontology_service import OntologyService, ProjectNotFound
 
@@ -82,6 +91,95 @@ def _order_data(primary_key: str, number: str) -> dict[str, Any]:
     }
 
 
+def _refund_data() -> dict[str, Any]:
+    return {
+        "refundId": "RF-1",
+        "refundNumber": "REF-1001",
+        "amount": {"amount": "50.00", "currency": "CNY"},
+        "status": "pending",
+        "reason": "damaged item",
+        "requestedAt": "2026-10-28T10:00:00Z",
+        "orderId": "O-1",
+    }
+
+
+def _action_pack() -> dict[str, Any]:
+    """Load the retail pack without the D9-only approver-group criterion.
+
+    Group membership is not modelled on ``Principal`` yet, so the MCP approval
+    test runs the real ``approve_refund`` tool with the finance-group gate
+    removed. Role-based execute and approval permissions stay in place.
+    """
+
+    pack = load_document(PACK_PATH)
+    spec = pack.get("spec") if isinstance(pack, dict) else None
+    actions = spec.get("actionTypes") if isinstance(spec, dict) else None
+    for action in actions if isinstance(actions, list) else []:
+        if not isinstance(action, dict) or action.get("apiName") != "ApproveRefund":
+            continue
+        criteria = action.get("submissionCriteria")
+        if isinstance(criteria, list):
+            action["submissionCriteria"] = [
+                item
+                for item in criteria
+                if not (
+                    isinstance(item, dict)
+                    and "user.groups.exists" in str(item.get("expression", ""))
+                )
+            ]
+    return pack
+
+
+@pytest.fixture()
+def approval_context() -> Iterator[Context]:
+    _require_tables()
+    tenant_id = uuid.uuid4()
+    project_id = uuid.uuid4()
+    with _session() as session:
+        session.add(
+            Tenant(
+                id=tenant_id,
+                slug=f"mcp-{tenant_id.hex[:12]}",
+                name="MCP Approval Tenant",
+            )
+        )
+        session.flush()
+        session.add(
+            Project(
+                id=project_id,
+                tenant_id=tenant_id,
+                slug=f"mcp-{project_id.hex[:12]}",
+                name="MCP Approval Project",
+            )
+        )
+        session.commit()
+
+    principal = Principal(
+        subject="mcp-integration-owner",
+        actor_type=ActorType.DEVELOPMENT,
+        roles=frozenset({Role.OWNER}),
+        tenant_id=tenant_id,
+        is_development=True,
+    )
+    with _session() as session:
+        service = OntologyService(session)
+        install = service.import_pack(project_id, _action_pack(), None, principal)
+        service.publish(project_id, install.revision, principal)
+    with _session() as session:
+        ObjectService(session).create_object(
+            project_id,
+            "Refund",
+            _refund_data(),
+            principal,
+            idempotency_key="mcp-refund-1",
+        )
+
+    try:
+        yield Context(tenant_id=tenant_id, project_id=project_id, principal=principal)
+    finally:
+        _cleanup(tenant_id)
+
+
 @pytest.fixture()
 def context() -> Iterator[Context]:
     _require_tables()
@@ -140,10 +238,27 @@ def test_catalog_uses_published_retail_ontology(context: Context) -> None:
         "describe_action",
         "get_action_execution",
         "list_audit_events",
+        "approve_refund",
     ]
     query = next(tool for tool in tools if tool.name == "query_objects")
     assert "Order" in query.description
     assert "Supplier" in query.description
+
+
+def test_catalog_action_tool_requires_idempotency_key(context: Context) -> None:
+    with _session() as session:
+        tool = next(
+            tool
+            for tool in McpRuntime(session).list_tools(context.project_id, context.principal)
+            if tool.name == "approve_refund"
+        )
+
+    assert tool.action_type == "ApproveRefund"
+    assert tool.read_only is False
+    assert tool.destructive is True
+    assert tool.input_schema["required"] == ["refund", "approvedAmount", "reason", "idempotencyKey"]
+    assert tool.input_schema["properties"]["idempotencyKey"]["maxLength"] == 255
+    assert tool.to_dict()["annotations"]["readOnlyHint"] is False
 
 
 def test_read_tools_execute_against_real_objects(context: Context) -> None:
@@ -218,6 +333,109 @@ def test_action_contract_tool_returns_schema(context: Context) -> None:
     assert action["requiresApproval"] is True
     assert "reason" in action["parameterSchema"]["properties"]
     assert action["mcp"]["toolName"] == "approve_refund"
+
+
+def test_action_tool_creates_proposal_then_approver_executes(
+    approval_context: Context,
+) -> None:
+    arguments = {
+        "refund": {"primaryKey": "RF-1"},
+        "approvedAmount": {"amount": "50.00", "currency": "CNY"},
+        "reason": "approved by finance",
+        "idempotencyKey": "mcp-approve-1",
+    }
+    with _session() as session:
+        payload = McpRuntime(session).call_tool(
+            approval_context.project_id,
+            "approve_refund",
+            arguments,
+            approval_context.principal,
+        )
+    execution_id = uuid.UUID(payload["execution"]["id"])
+    assert payload["tool"] == "approve_refund"
+    assert payload["actionType"] == "ApproveRefund"
+    assert payload["proposal"] is True
+    assert payload["execution"]["status"] == "pending_approval"
+
+    with _session() as session:
+        replay = McpRuntime(session).call_tool(
+            approval_context.project_id,
+            "approve_refund",
+            arguments,
+            approval_context.principal,
+        )
+    assert replay["execution"]["id"] == str(execution_id)
+    assert replay["proposal"] is True
+
+    with _session() as session:
+        approval = session.scalar(
+            select(ActionApproval).where(ActionApproval.execution_id == execution_id)
+        )
+        assert approval is not None
+        assert approval.status == "pending"
+        assert approval.required_roles == ["finance-approver"]
+        assert approval.requested_by_subject == approval_context.principal.subject
+
+        execution = session.get(ActionExecution, execution_id)
+        assert execution is not None
+        assert execution.status == "pending_approval"
+
+        audits: list[AuditEvent] = list(
+            session.scalars(
+                select(AuditEvent).where(
+                    AuditEvent.event_type == "mcp.tool_called",
+                    AuditEvent.resource_id == str(execution_id),
+                )
+            )
+        )
+        assert len(audits) == 2
+        assert audits[0].event_metadata is not None
+        assert audits[0].event_metadata["tool"] == "approve_refund"
+        assert audits[0].event_metadata["actionType"] == "ApproveRefund"
+        assert audits[0].event_metadata["proposal"] is True
+        assert audits[0].event_metadata["idempotencyKey"] == "mcp-approve-1"
+
+    approver = Principal(
+        subject="mcp-finance-approver",
+        actor_type=ActorType.DEVELOPMENT,
+        roles=frozenset({Role.OWNER}),
+        tenant_id=approval_context.tenant_id,
+        is_development=True,
+    )
+    with _session() as session:
+        done = ActionService(session).approve_execution(
+            approval_context.project_id,
+            execution_id,
+            approver,
+            comment="approved by finance",
+        )
+    assert done.status == "succeeded"
+    assert done.approval is not None
+    assert done.approval.status == "approved"
+
+    with _session() as session:
+        refund = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == approval_context.project_id,
+                ObjectRecord.object_type == "Refund",
+                ObjectRecord.primary_key == "RF-1",
+            )
+        )
+        assert refund is not None
+        assert refund.data["status"] == "approved"
+        assert refund.data["decisionNotes"] == "approved by finance"
+        assert refund.data["approvedAmount"] == {"amount": 50.0, "currency": "CNY"}
+        assert refund.revision == 2
+
+        outbox: list[OutboxEvent] = list(
+            session.scalars(
+                select(OutboxEvent).where(
+                    OutboxEvent.project_id == approval_context.project_id,
+                    OutboxEvent.topic == "retail.refund.approved",
+                )
+            )
+        )
+        assert len(outbox) == 1
 
 
 def test_other_tenant_cannot_discover_project(context: Context) -> None:
