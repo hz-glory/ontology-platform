@@ -10,7 +10,7 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**E1–E3 complete and accepted; demo roadmap, D1, D2 integration center, D3 manufacturing pack, deterministic simulated sources, and one-click demo import complete** —
+**E1–E3 complete and accepted; D1 integration data binding, D2 integration center, D3 manufacturing pack and demo import, D4 writeback/outbox, and D5 runtime v2 complete** —
 repository, local runtime, migrations, health checks, and CI are in place. The
 ontology core includes validation, diff, versioned drafts, publish/rollback,
 template install, seed data, the REST API, Web pages for objects, links, actions,
@@ -197,6 +197,7 @@ make revision m="add auth tables"
 make seed          # demo tenant/project + published ontology v1
 make demo-data     # deterministic ERP/MES/CRM/HRM demo CSV sources
 make demo-seed     # generate sources and import the manufacturing demo project
+make bench         # 100k-object list/aggregate/search/facet baseline
 ```
 
 Web checks:
@@ -252,6 +253,7 @@ Implemented:
 - Project KPI catalog: five manufacturing metrics (OTIF proxy, OEE proxy, defect rate, inventory availability, supplier fill rate) with targets, direction, formula, source object types, numerator/denominator, sample size, availability/no-data reasons, and OEE component breakdown; read-only project-scoped SQL over non-archived objects.
 - KPI Web page: metric cards with target progress, on/off-target status, OEE breakdown chips, formula/source table, and links into source object data.
 - KPI acceptance suites (`tests/test_kpi_service_pg.py`, `tests/test_api_kpis.py`): catalog values, breakdown, unknown KPI, unpublished ontology, archive/project isolation, no-data handling, API forwarding, and OpenAPI.
+- D5 performance baseline (`make bench`, `scripts/benchmark_d5.py`): deterministic 100,000-object project, 30-run p50/p95/max timings, list p95 < 300 ms and aggregate p95 < 1 s gates, plus filtered/deep-page list, search, and facet timings; disposable tenant is removed automatically. `tests/test_benchmark_helpers.py` covers percentile math, deterministic records, batch bounds, and threshold evaluation.
 - Object detail Web page: grouped properties, outgoing/incoming links grouped by link type with counts, available action contracts, object audit timeline, edit and archive entry points.
 - Generated object create/edit forms from the published schema: `projections.form=false` fields hidden, complex types edited as JSON, high/critical object types hide Web write entry points, and writes use system data-entry actions with `Idempotency-Key`/`If-Match`.
 - E2 acceptance suite (`tests/test_e2_acceptance_pg.py`): concurrent edit winner/loser, idempotent retry and payload conflict, tenant isolation, archive hiding, CSV partial success with error report, relationship direction/counts, and filter/sort.
@@ -317,9 +319,11 @@ filter links. D5-T7 adds a read-only KPI catalog: five manufacturing metrics
 (order on-time delivery, OEE, defect rate, inventory availability, and supplier
 fill rate) computed with project-scoped SQL over object data, plus
 availability/no-data handling and a Web KPI page with targets, progress, OEE
-breakdown, and source-object links. The rest of D5 (performance baselines) is
-next, followed by the AI agent layer. The goal is a repeatable customer demo by
-D8; authentication and multi-tenancy move to D9.
+breakdown, and source-object links. D5-T8 adds `make bench`, a deterministic
+100,000-object baseline that gates the object list (p95 < 300 ms) and grouped
+aggregation (p95 < 1 s) while reporting filtered/deep-page list, search, and
+facet timings. D5 is complete; the AI agent layer is next. The goal is a
+repeatable customer demo by D8; authentication and multi-tenancy move to D9.
 
 The gap analysis, two build tracks (ontology configuration and business-system
 integration), manufacturing case, and 20-minute demo script are in
