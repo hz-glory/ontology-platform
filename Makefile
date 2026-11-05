@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 PYTHON_SOURCES := packages apps/api apps/worker apps/mcp tests scripts
 
-.PHONY: help install web-install web-check infra dev api worker mcp web migrate migrate-down migration-check revision seed demo-data demo-seed bench test lint fmt check schema smoke docker-up docker-down clean
+.PHONY: help install web-install web-check infra dev api worker mcp web migrate migrate-down migration-check revision seed demo-data demo-seed bench agent-eval test lint fmt check schema smoke docker-up docker-down clean
 
 help:
 	@awk 'BEGIN {FS = ":.*##"; printf "ODP Core\n\n"} /^[a-zA-Z_-]+:.*?##/ {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -62,6 +62,9 @@ demo-seed: demo-data ## Generate sources and import the manufacturing demo proje
 
 bench: ## Run the D5 100k-object performance baseline
 	uv run python scripts/benchmark_d5.py
+
+agent-eval: ## Run deterministic agent golden evaluations
+	uv run python scripts/agent_eval.py
 
 test: ## Run Python tests
 	uv run pytest

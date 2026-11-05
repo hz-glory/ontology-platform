@@ -23,7 +23,7 @@
 | 数据接入 | PostgreSQL/REST/CSV 连接器、数据集剖析/质量指标、字段映射、增量同步、调度/重试、血缘已可用；缺 CDC、分页 REST、SFTP/对象存储与质量规则执行 | **中**（约 55%） |
 | 对象索引/查询 | JSONB + GIN + ILIKE；已具备文本属性搜索、相关度排序、单类型保存对象集、聚合与标量分面；仍缺物化宽表、跨类型对象集、tsvector/中文分词与语义检索 | **中**（约 60%） |
 | 动作写回 | outbox 只写不投递；没有外部系统适配器、重试/DLQ、补偿 | **弱**（约 20%） |
-| AI | 无模型网关、无 agent 运行时、无工具注册、无 RAG、无评测；MCP 仍为 501 | **无**（约 5%） |
+| AI | 模型网关、Agent 工具循环、MCP 读写工具、提案审批、护栏与 5 个 golden 评测已可用；缺 RAG/embedding、流式与评测扩展 | **中**（约 55%） |
 | 治理 | 角色粗粒度、审计可写可查；classification/sensitive 未执行、无对象级权限、无分支/提案 | **弱**（约 25%） |
 | 应用体验 | 设计器、对象浏览器、动作表单、执行日志、图谱；缺控制塔、调查工作台、Copilot | **中**（约 35%） |
 | 多租户/认证 | 明确延后；`AUTH_MODE=dev` 仅本地 | **暂不需要**（演示可用 dev） |
@@ -172,15 +172,15 @@
 
 | 能力 | Palantir 对应 | 现状 | 差距 | 优先级 |
 |---|---|---|---|---|
-| 模型网关 | AIP model catalog | ✗ | 多供应商、密钥、配额、成本、重试 | **P0** |
+| 模型网关 | AIP model catalog | ✓ OpenAI-compatible + 确定性 mock；项目级配置、`secretRef`、成本/重试/telemetry | 多供应商配额与密钥轮换 | **P0** |
 | 工具注册 | Ontology tools | ✓ MCP 读/写工具 | 动作投影 + 幂等键 + 提案；builder profile/scope 待补 | **P0** |
-| Agent 运行时 | Agent Studio | ✗ | 规划、工具调用、引用、对话持久化、流式 | **P0** |
+| Agent 运行时 | Agent Studio | ✓ 规划、工具调用、引用、提案、对话持久化、telemetry | 流式输出、异步长任务 | **P0** |
 | RAG/检索 | AIP retrieval | ✗ | 对象/文档 embedding、权限过滤、引用 | P1 |
 | 写操作审批 | Human-in-the-loop | ✓ MCP 提案→审批→执行 | 审批箱 UI 与高风险自批限制待补 | **P0** |
 | MCP runtime | Ontology MCP | ✓ `/mcp` + 发现 + `llms.txt` | API Key/scope/限流随 D9 | **P0** |
-| 评测 | AIP Evals | ✗ | 场景集、工具调用准确率、回归 | P1 |
-| 可观测 | Langfuse/OTel | ✗ | trace、token、延迟、失败原因 | P1 |
-| 护栏 | Guardrails | ✗ | 禁 raw SQL、prompt injection、PII、预算 | **P0** |
+| 评测 | AIP Evals | ✓ v1：5 个制造业 golden + 5 个 CI 场景，确定性 mock，`make agent-eval` | 扩展场景、工具调用准确率统计、真实模型回归 | P1 |
+| 可观测 | Langfuse/OTel | ◐ 每次模型调用持久化 token/成本/延迟/错误 | OTel/Langfuse trace、聚合看板 | P1 |
+| 护栏 | Guardrails | ✓ v1：禁 raw SQL/任意 HTTP、prompt injection、自批/绕过审批、工具输出隔离 | PII 脱敏、语义分类器、token 预算硬限制 | **P0** |
 | 自动化 agent | Automations | ✗ | 定时巡检、异常触发 | P2 |
 
 ### 2.6 应用与体验
@@ -361,9 +361,11 @@ D9 认证/多租户/产品化（原 E4）
 - [x] MCP 动作工具：动作投影 `toolName`、必填幂等键、提案 → 审批 → 执行复用 ActionService、`mcp.tool_called` 审计。
 - [ ] MCP builder profile 与 API Key/scope/速率限制（API Key 随 D9）。
 - [x] 护栏 v1：仅注册工具（禁 raw SQL/任意 HTTP）、步数上限、请求超时、高危动作强制审批、Agent 无审批工具。
-- [ ] 护栏增强：prompt injection 检测；PII 脱敏；token 预算硬限制。
-- [ ] 评测：10 个制造业场景（问题、期望工具、期望对象、期望动作），CI 回归。
-- [ ] 验收：5 个 golden 问题回答正确且引用可点；agent 提案 → 审批 → 写回成功；注入攻击被拒。
+- [x] 护栏 v2：用户消息 prompt injection/raw SQL/任意 HTTP/自批检测；工具输出指令隔离；阻断审计 `agent.guardrail_blocked`。
+- [ ] 护栏增强：PII 脱敏；语义分类器；token 预算硬限制。
+- [x] 评测 v1：5 个制造业 golden 问题（`WorkOrder`/`Supplier`/`Customer`/`SalesOrder`/`QualityInspection`）+ 5 个 CI 场景（含注入/raw SQL/自批），确定性 mock，默认清理，`make agent-eval`。
+- [ ] 评测增强：扩到 10 个制造业场景、工具调用准确率统计、真实模型回归与 CI 阈值。
+- [x] 验收：5 个 golden 问题回答正确且引用可点；agent 提案 → 审批 → 写回成功；注入攻击被拒（T2/T3/T4 联合验证）。
 
 #### D7：演示应用
 

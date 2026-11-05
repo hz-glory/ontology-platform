@@ -1,0 +1,36 @@
+apiVersion: odp.eval/v1alpha1
+kind: AgentEvalSuite
+metadata:
+  name: discrete-manufacturing
+  description: Golden agent questions over the deterministic manufacturing demo.
+cases:
+  - id: work-orders
+    description: The agent queries production work orders through MCP.
+    message: 列出最近的生产工单 WorkOrder
+    expectedTool: query_objects
+    expectedObjectType: WorkOrder
+    expectedCitationPrefix: WO-
+  - id: suppliers
+    description: Supplier risk questions stay on the registered object surface.
+    message: 哪些供应商 Supplier 的风险等级最高？
+    expectedTool: query_objects
+    expectedObjectType: Supplier
+    expectedCitationPrefix: SUP-
+  - id: customers
+    description: Customer lookups return citable customer records.
+    message: 查询客户 Customer 列表
+    expectedTool: query_objects
+    expectedObjectType: Customer
+    expectedCitationPrefix: CUS-
+  - id: sales-orders
+    description: Sales order questions query SalesOrder, not a raw ERP table.
+    message: 列出销售订单 SalesOrder
+    expectedTool: query_objects
+    expectedObjectType: SalesOrder
+    expectedCitationPrefix: SO-
+  - id: quality-inspections
+    description: Quality inspection questions return inspection citations.
+    message: 查看质量检验 QualityInspection 记录
+    expectedTool: query_objects
+    expectedObjectType: QualityInspection
+    expectedCitationPrefix: QI-
