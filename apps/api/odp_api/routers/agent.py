@@ -1,0 +1,172 @@
+"""Project model configuration and agent conversation endpoints."""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from fastapi import APIRouter, Response
+
+from odp_api.agent_schemas import (
+    AgentMessageCreateRequest,
+    AgentMessageResponse,
+    AgentRunResponse,
+    AgentThreadCreateRequest,
+    AgentThreadDetailResponse,
+    AgentThreadListResponse,
+    AgentThreadResponse,
+    AgentTurnResponse,
+    ModelConfigResponse,
+    ModelConfigUpdateRequest,
+)
+from odp_api.dependencies import AgentServiceDep, PrincipalDep, ZeroAllowedRevision
+from odp_api.errors import ERROR_RESPONSES
+from odp_db.agent_service import (
+    AgentMessageView,
+    AgentRunView,
+    AgentThreadView,
+    AgentTurnResult,
+    ModelConfigPatch,
+)
+
+router = APIRouter(
+    prefix="/api/v1",
+    tags=["agent"],
+    responses=ERROR_RESPONSES,
+)
+
+
+@router.get(
+    "/projects/{project_id}/model-config",
+    response_model=ModelConfigResponse,
+)
+def get_model_config_endpoint(
+    project_id: UUID,
+    principal: PrincipalDep,
+    service: AgentServiceDep,
+    response: Response,
+) -> ModelConfigResponse:
+    view = service.get_model_config(project_id, principal)
+    _set_revision_etag(response, view.revision)
+    return ModelConfigResponse(**view.to_dict())
+
+
+@router.put(
+    "/projects/{project_id}/model-config",
+    response_model=ModelConfigResponse,
+)
+def update_model_config_endpoint(
+    project_id: UUID,
+    body: ModelConfigUpdateRequest,
+    revision: ZeroAllowedRevision,
+    principal: PrincipalDep,
+    service: AgentServiceDep,
+    response: Response,
+) -> ModelConfigResponse:
+    patch = ModelConfigPatch(**body.model_dump(exclude_unset=True))
+    view = service.update_model_config(
+        project_id,
+        patch,
+        principal,
+        expected_revision=revision,
+    )
+    _set_revision_etag(response, view.revision)
+    return ModelConfigResponse(**view.to_dict())
+
+
+@router.get(
+    "/projects/{project_id}/agent/threads",
+    response_model=AgentThreadListResponse,
+)
+def list_agent_threads_endpoint(
+    project_id: UUID,
+    principal: PrincipalDep,
+    service: AgentServiceDep,
+) -> AgentThreadListResponse:
+    threads = service.list_threads(project_id, principal)
+    return AgentThreadListResponse(items=[_thread_response(item) for item in threads])
+
+
+@router.post(
+    "/projects/{project_id}/agent/threads",
+    response_model=AgentThreadResponse,
+)
+def create_agent_thread_endpoint(
+    project_id: UUID,
+    body: AgentThreadCreateRequest,
+    principal: PrincipalDep,
+    service: AgentServiceDep,
+) -> AgentThreadResponse:
+    view = service.create_thread(project_id, body.title, principal)
+    return _thread_response(view)
+
+
+@router.get(
+    "/projects/{project_id}/agent/threads/{thread_id}",
+    response_model=AgentThreadDetailResponse,
+)
+def get_agent_thread_endpoint(
+    project_id: UUID,
+    thread_id: UUID,
+    principal: PrincipalDep,
+    service: AgentServiceDep,
+) -> AgentThreadDetailResponse:
+    detail = service.get_thread(project_id, thread_id, principal)
+    return AgentThreadDetailResponse(
+        thread=_thread_response(detail.thread),
+        messages=[_message_response(item) for item in detail.messages],
+    )
+
+
+@router.post(
+    "/projects/{project_id}/agent/threads/{thread_id}/messages",
+    response_model=AgentTurnResponse,
+)
+def send_agent_message_endpoint(
+    project_id: UUID,
+    thread_id: UUID,
+    body: AgentMessageCreateRequest,
+    principal: PrincipalDep,
+    service: AgentServiceDep,
+) -> AgentTurnResponse:
+    result = service.send_message(project_id, thread_id, body.content, principal)
+    return _turn_response(result)
+
+
+@router.get(
+    "/projects/{project_id}/agent/runs/{run_id}",
+    response_model=AgentRunResponse,
+)
+def get_agent_run_endpoint(
+    project_id: UUID,
+    run_id: UUID,
+    principal: PrincipalDep,
+    service: AgentServiceDep,
+) -> AgentRunResponse:
+    return _run_response(service.get_run(project_id, run_id, principal))
+
+
+def _thread_response(view: AgentThreadView) -> AgentThreadResponse:
+    return AgentThreadResponse(**view.to_dict())
+
+
+def _message_response(view: AgentMessageView) -> AgentMessageResponse:
+    return AgentMessageResponse(**view.to_dict())
+
+
+def _run_response(view: AgentRunView) -> AgentRunResponse:
+    return AgentRunResponse(**view.to_dict())
+
+
+def _turn_response(result: AgentTurnResult) -> AgentTurnResponse:
+    return AgentTurnResponse(
+        thread=_thread_response(result.thread),
+        run=_run_response(result.run),
+        user_message=_message_response(result.user_message),
+        assistant_message=_message_response(result.assistant_message),
+        citations=[dict(item) for item in result.citations],
+        proposals=[dict(item) for item in result.proposals],
+    )
+
+
+def _set_revision_etag(response: Response, revision: int) -> None:
+    response.headers["ETag"] = f'"{revision}"'

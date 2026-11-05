@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from odp_api.errors import ApiError
 from odp_core.auth import Principal, current_principal
 from odp_db.action_service import ActionService
+from odp_db.agent_service import AgentService
 from odp_db.import_service import ImportService
 from odp_db.integration_service import IntegrationService
 from odp_db.kpi_service import KpiService
@@ -88,6 +89,12 @@ def get_mcp_runtime(
     return McpRuntime(session)
 
 
+def get_agent_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> AgentService:
+    return AgentService(session)
+
+
 def require_if_match(
     if_match: Annotated[str | None, Header(alias="If-Match")] = None,
 ) -> int:
@@ -126,7 +133,15 @@ def optional_if_match(
     return parse_if_match(if_match)
 
 
-def parse_if_match(value: str | None) -> int | None:
+def optional_if_match_with_zero(
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
+) -> int | None:
+    """Like ``optional_if_match`` but accepts revision 0 for unconfigured rows."""
+
+    return parse_if_match(if_match, minimum=0)
+
+
+def parse_if_match(value: str | None, *, minimum: int = 1) -> int | None:
     if value is None or not value.strip():
         return None
     candidate = value.strip()
@@ -140,8 +155,13 @@ def parse_if_match(value: str | None) -> int | None:
         revision = int(candidate)
     except ValueError as exc:
         raise ApiError("INVALID_IF_MATCH", "If-Match must be a revision") from exc
-    if revision < 1:
-        raise ApiError("INVALID_IF_MATCH", "If-Match must be a positive revision")
+    if revision < minimum:
+        message = (
+            "If-Match must be a positive revision"
+            if minimum >= 1
+            else "If-Match must be a non-negative revision"
+        )
+        raise ApiError("INVALID_IF_MATCH", message)
     return revision
 
 
@@ -156,7 +176,9 @@ OutboxServiceDep = Annotated[OutboxService, Depends(get_outbox_service)]
 QueryServiceDep = Annotated[QueryService, Depends(get_query_service)]
 ObjectSetServiceDep = Annotated[ObjectSetService, Depends(get_object_set_service)]
 KpiServiceDep = Annotated[KpiService, Depends(get_kpi_service)]
+AgentServiceDep = Annotated[AgentService, Depends(get_agent_service)]
 RequiredRevision = Annotated[int, Depends(require_if_match)]
 OptionalRevision = Annotated[int | None, Depends(optional_if_match)]
+ZeroAllowedRevision = Annotated[int | None, Depends(optional_if_match_with_zero)]
 IdempotencyKeyDep = Annotated[str, Depends(require_idempotency_key)]
 McpRuntimeDep = Annotated[McpRuntime, Depends(get_mcp_runtime)]

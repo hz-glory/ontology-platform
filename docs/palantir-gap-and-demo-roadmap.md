@@ -351,15 +351,17 @@ D9 认证/多租户/产品化（原 E4）
 
 #### D6：AI 运行时
 
-- [ ] 模型网关：OpenAI-compatible + 本地模型；项目级配置；密钥加密；token/成本/延迟记录；超时与重试。
+- [x] 模型网关：OpenAI-compatible + 本地模型；项目级配置；密钥引用 `secretRef`（`OPENAI_*`/`ODP_MODEL_*` 环境变量或部署密钥，不存明文）；token/成本/延迟记录；超时与重试。
 - [x] 工具注册 v1：对象/关系/动作契约 → JSON Schema 只读工具；按项目已发布 schema 动态生成。
 - [x] 动作工具 v1：`projections.mcp` 动作 → 写工具；必填幂等键、复用 ActionService 审批/规则/写回/审计；`proposal` 返回待审批提案；`mcp.tool_called` 审计。
-- [ ] Agent 运行时：规划 → 工具调用 → 引用 → 提案 → 等待审批 → 执行；对话持久化；流式输出。
+- [x] Agent 运行时 v1：规划 → 工具调用 → 引用 → 提案 → 等待审批；线程/消息/运行/模型调用持久化；工具轨迹与 usage；非流式。
+- [ ] Agent 流式输出与异步长任务。
 - [ ] RAG：对象标题/描述/备注/文档 embedding（pgvector）；权限过滤；引用必须带对象 ID。
 - [x] MCP runtime v1：Streamable HTTP `/mcp`（无状态 JSON-RPC：initialize/ping/tools/list/tools/call）、runtime 只读 profile、复用同一 service、`llms.txt` 与 `/api/v1/projects/{id}/mcp/tools`。
 - [x] MCP 动作工具：动作投影 `toolName`、必填幂等键、提案 → 审批 → 执行复用 ActionService、`mcp.tool_called` 审计。
 - [ ] MCP builder profile 与 API Key/scope/速率限制（API Key 随 D9）。
-- [ ] 护栏：禁 raw SQL/任意 HTTP；prompt injection 检测；PII 脱敏；预算/步数/超时；高危动作强制审批。
+- [x] 护栏 v1：仅注册工具（禁 raw SQL/任意 HTTP）、步数上限、请求超时、高危动作强制审批、Agent 无审批工具。
+- [ ] 护栏增强：prompt injection 检测；PII 脱敏；token 预算硬限制。
 - [ ] 评测：10 个制造业场景（问题、期望工具、期望对象、期望动作），CI 回归。
 - [ ] 验收：5 个 golden 问题回答正确且引用可点；agent 提案 → 审批 → 写回成功；注入攻击被拒。
 

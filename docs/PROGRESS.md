@@ -10,7 +10,7 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | D6 AI 运行时进行中：T1 MCP 只读工具注册表、JSON-RPC `/mcp`、工具发现与 `llms.txt` 已完成；T2 动作 MCP 工具、幂等键、审批提案与 `mcp.tool_called` 审计已完成；模型网关/Agent/RAG/评测待后续 |
+| 当前里程碑   | D6 AI 运行时进行中：T1 MCP 只读工具注册表、JSON-RPC `/mcp`、工具发现与 `llms.txt` 已完成；T2 动作 MCP 工具、幂等键、审批提案与 `mcp.tool_called` 审计已完成；T3 项目模型网关与 Agent 运行时（配置、对话、工具循环、引用/提案、telemetry）已完成；RAG/评测/流式待后续 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
@@ -20,6 +20,16 @@
 
 
 ### 本轮已完成
+
+- **D6-T3 完成：项目模型网关与 Agent 运行时 v1**
+  - 配置：新增 `project_model_configs` 表与迁移 `0015_model_gateway_and_agent`，按项目保存 provider/model/baseUrl/secretRef/timeout/maxSteps/maxOutputTokens/temperature/成本/启用开关；`secretRef` 只指向 `OPENAI_*`/`ODP_MODEL_*` 环境变量或部署密钥，数据库不存明文；GET/PUT `/api/v1/projects/{id}/model-config` 返回 ETag，支持 `If-Match`（未配置时 revision 0 可条件更新）；变更写 `model_config.created`/`model_config.updated` 审计。
+  - 网关：`ModelGateway` 支持确定性 `mock` 与 OpenAI-compatible `openai`；统一超时、429/5xx 重试、token/成本/延迟归一化；缺失密钥返回 `MODEL_SECRET_MISSING`，禁用返回 `MODEL_DISABLED`。
+  - Agent：新增 `agent_threads`/`agent_messages`/`agent_runs`/`model_calls`；线程创建/列表/详情、消息发送、运行详情 API；工具循环复用 `McpRuntime`，只允许注册工具，受 `maxSteps` 约束，动作工具自动注入确定性 `agent:{run_id}:{step}:{idx}` 幂等键。
+  - 引用与提案：`query_objects`/`get_object`/`list_links` 结果生成带对象 ID 的 citations；动作工具返回 `pending_approval` 时写入 proposals；Agent 没有审批工具，不能自批；每个工具调用记录参数、状态、executionId、延迟与结构化错误。
+  - telemetry 与失败语义：每次模型调用写入 `model_calls`（provider/model/status/prompt/completion/total tokens/cost/latency/error）；超步数返回 `AGENT_STEP_LIMIT_EXCEEDED`；模型或工具失败标记 run failed 并写 `agent.run_failed` 审计。
+  - 测试：`tests/test_model_gateway.py` 12 项、`tests/test_agent_service_pg.py` 9 项、`tests/test_api_agent.py` 3 项；全量 `make check` **444 passed**，ruff/mypy/schema 通过。
+  - 验收：演示库迁移到 `0015` 且 `alembic check` 无差异；制造业演示项目通过 HTTP 创建线程并查询 Customer/WorkOrder，返回 300/20000 条对象、可点引用与 usage；配置 ETag 更新/恢复成功。
+  - 限制：本任务为 v1——非流式输出；无 RAG/embedding、无 prompt injection/PII 检测、无 token 预算硬限制；模型与工具调用在同一 API 请求内完成，异步长任务与流式留待后续。
 
 - **D6-T2 完成：动作 MCP 工具与审批提案**
   - `McpRuntime.list_tools` 在 9 个只读工具之后追加动作工具：仅发布包中 `projections.mcp.enabled: true` 且 `toolName` 非空的动作；与内置工具重名时跳过并记录告警。
@@ -455,7 +465,7 @@ npm run build
 | D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 完成并验收（T1 本体包、T2 四源确定性数据、T3 映射与一键导入） |
 | D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 完成并验收（T1 投递、T2 执行详情/重放、T3 PostgreSQL 写回绑定、T4 补偿执行、T5 投递响应与外部确认） |
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 完成（T1 Query Type、T2 聚合、T3 派生属性、T4 保存对象集、T5 对象搜索、T6 分面、T7 运营指标、T8 性能基线） |
-| D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 进行中（T1 MCP 只读运行时完成）        |
+| D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 进行中（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent 完成） |
 | D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot   | 待开始        |
 | D8 | 演示硬化、脚本、打包                          | 待开始        |
 | D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）    | 延后         |
@@ -1153,7 +1163,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 | D3 | 制造业 pack + 4 个模拟系统 + 确定性数据 + 映射配置 | `make demo-seed` 后订单→工单→设备→缺陷→人员可追溯 |
 | D4 | outbox 投递 + 写回适配器 + 重试/DLQ + 补偿 | 动作同时写本体和 MES/ERP；重试不重复；DLQ 可重放 |
 | D5 | Query Type、派生属性、对象集/聚合、全文/语义检索、KPI | 10 万对象列表 p95 < 300ms；聚合 < 1s |
-| D6 | 模型网关、工具注册、Agent、RAG、MCP、护栏、评测 | 5 个 golden 问题正确引用；提案→审批→写回；注入被拒（T1 MCP 只读工具完成） |
+| D6 | 模型网关、工具注册、Agent、RAG、MCP、护栏、评测 | 5 个 golden 问题正确引用；提案→审批→写回；注入被拒（T1 MCP 只读、T2 动作工具完成；T3 模型网关/Agent 完成，RAG/评测待后续） |
 | D7 | 控制塔、订单 360、质量调查台、供应链风险板、Copilot、血缘页 | 业务用户不打开设计器完成 3 条任务流 |
 | D8 | 固定数据、一键 reset、20 分钟脚本、失败场景、性能基线、Compose demo profile | 连续 3 次彩排无手工修数据 |
 | D9 | 认证/多租户/成员/组/Onboarding（原 E4） | 见第 8 节 |

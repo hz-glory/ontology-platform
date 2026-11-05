@@ -12,6 +12,7 @@ from odp_api.errors import register_exception_handlers
 from odp_api.middleware.request_id import RequestIdMiddleware
 from odp_api.routers import (
     actions,
+    agent,
     dev,
     executions,
     health,
@@ -68,7 +69,9 @@ def create_app() -> FastAPI:
     app.include_router(outbox.router)
     app.include_router(queries.router)
     app.include_router(mcp.router)
+    app.include_router(agent.router)
     app.include_router(dev.router)
+
     @app.get("/", include_in_schema=False)
     def root() -> dict[str, str]:
         return {

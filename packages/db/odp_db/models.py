@@ -10,6 +10,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -434,9 +435,7 @@ class ImportJob(TimestampMixin, Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    file_purged_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    file_purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error: Mapped[str | None] = mapped_column(String(2048), nullable=True)
 
 
@@ -614,7 +613,9 @@ class ActionExecution(TimestampMixin, Base):
     action_version: Mapped[int] = mapped_column(Integer, nullable=False)
     action_config: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     status: Mapped[str] = mapped_column(
-        String(32), nullable=False, default=ActionExecutionStatus.PENDING.value,
+        String(32),
+        nullable=False,
+        default=ActionExecutionStatus.PENDING.value,
         server_default=ActionExecutionStatus.PENDING.value,
     )
     idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -682,13 +683,17 @@ class ActionApproval(TimestampMixin, Base):
         nullable=False,
     )
     status: Mapped[str] = mapped_column(
-        String(24), nullable=False, default=ActionApprovalStatus.PENDING.value,
+        String(24),
+        nullable=False,
+        default=ActionApprovalStatus.PENDING.value,
         server_default=ActionApprovalStatus.PENDING.value,
     )
     required_roles: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     required_groups: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     quorum: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
-    approval_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    approval_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     timeout: Mapped[str | None] = mapped_column(String(32), nullable=True)
     requested_by_subject: Mapped[str] = mapped_column(String(255), nullable=False)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -895,9 +900,7 @@ class DatasetColumn(Base):
     is_primary_key: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
-    null_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0"
-    )
+    null_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     distinct_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
@@ -1056,9 +1059,7 @@ class SyncRun(TimestampMixin, Base):
     trigger_type: Mapped[str] = mapped_column(
         String(16), nullable=False, default="manual", server_default="manual"
     )
-    attempt: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=1, server_default="1"
-    )
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     retry_of: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     job_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     started_at: Mapped[datetime] = mapped_column(
@@ -1096,3 +1097,236 @@ class SyncError(Base):
     code: Mapped[str] = mapped_column(String(80), nullable=False)
     message: Mapped[str] = mapped_column(String(1024), nullable=False)
     raw_value: Mapped[str | None] = mapped_column(String(4096), nullable=True)
+
+
+class ProjectModelConfig(TimestampMixin, Base):
+    """Project-scoped model gateway configuration.
+
+    Secrets are never stored here: ``secret_ref`` names an environment variable
+    or deployment secret that the gateway resolves at call time.
+    """
+
+    __tablename__ = "project_model_configs"
+    __table_args__ = (
+        CheckConstraint(
+            "provider IN ('mock', 'openai')",
+            name="ck_project_model_configs_provider",
+        ),
+        CheckConstraint("revision >= 1", name="ck_project_model_configs_revision_positive"),
+        CheckConstraint("max_steps >= 1", name="ck_project_model_configs_max_steps_positive"),
+        UniqueConstraint("project_id", name="uq_project_model_configs_project"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    provider: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="mock", server_default="mock"
+    )
+    model: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="mock-1", server_default="mock-1"
+    )
+    base_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    secret_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    timeout_seconds: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=30, server_default="30"
+    )
+    max_steps: Mapped[int] = mapped_column(Integer, nullable=False, default=6, server_default="6")
+    max_output_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1024, server_default="1024"
+    )
+    temperature: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0, server_default="0"
+    )
+    input_cost_per_million: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0, server_default="0"
+    )
+    output_cost_per_million: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0, server_default="0"
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    updated_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class AgentThread(TimestampMixin, Base):
+    """A persisted conversation between a user and the project agent."""
+
+    __tablename__ = "agent_threads"
+    __table_args__ = (Index("ix_agent_threads_project_updated", "project_id", "updated_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class AgentRun(Base):
+    """One agent turn: model calls, tool calls, citations, and proposals."""
+
+    __tablename__ = "agent_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('running', 'succeeded', 'failed')",
+            name="ck_agent_runs_status",
+        ),
+        Index("ix_agent_runs_thread_created", "thread_id", "created_at"),
+        Index("ix_agent_runs_project_status", "project_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    thread_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("agent_threads.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="running", server_default="running"
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    user_message_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    assistant_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    steps: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    tool_calls: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    citations: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    proposals: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    usage: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AgentMessage(Base):
+    """One persisted thread message, including tool results and citations."""
+
+    __tablename__ = "agent_messages"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('system', 'user', 'assistant', 'tool')",
+            name="ck_agent_messages_role",
+        ),
+        Index("ix_agent_messages_thread_created", "thread_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    thread_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("agent_threads.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tool_calls: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    citations: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    usage: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ModelCall(Base):
+    """Per-call model telemetry for latency, tokens, cost, and failures."""
+
+    __tablename__ = "model_calls"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('succeeded', 'failed')",
+            name="ck_model_calls_status",
+        ),
+        Index("ix_model_calls_project_created", "project_id", "created_at"),
+        Index("ix_model_calls_run", "run_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("agent_runs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cost_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
