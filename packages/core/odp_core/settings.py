@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     public_web_url: str = "http://localhost:3000"
     public_api_url: str = "http://localhost:8000"
     mcp_public_url: str = "http://localhost:8001/mcp"
+    # Development convenience: bind every MCP request to a default project when
+    # the client does not send X-Project-Id. Production API keys will carry the
+    # project binding instead.
+    mcp_default_project_id: str = ""
 
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 

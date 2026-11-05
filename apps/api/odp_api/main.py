@@ -18,6 +18,7 @@ from odp_api.routers import (
     imports,
     integrations,
     kpis,
+    mcp,
     object_sets,
     objects,
     ontology,
@@ -66,8 +67,8 @@ def create_app() -> FastAPI:
     app.include_router(integrations.router)
     app.include_router(outbox.router)
     app.include_router(queries.router)
+    app.include_router(mcp.router)
     app.include_router(dev.router)
-
     @app.get("/", include_in_schema=False)
     def root() -> dict[str, str]:
         return {

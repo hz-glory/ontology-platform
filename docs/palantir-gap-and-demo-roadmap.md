@@ -352,10 +352,11 @@ D9 认证/多租户/产品化（原 E4）
 #### D6：AI 运行时
 
 - [ ] 模型网关：OpenAI-compatible + 本地模型；项目级配置；密钥加密；token/成本/延迟记录；超时与重试。
-- [ ] 工具注册：Action/Query → JSON Schema 工具；按权限过滤；写工具默认只生成“提案”。
+- [x] 工具注册 v1：对象/关系/动作契约 → JSON Schema 只读工具；按项目已发布 schema 动态生成；写工具提案留到后续任务。
 - [ ] Agent 运行时：规划 → 工具调用 → 引用 → 提案 → 等待审批 → 执行；对话持久化；流式输出。
 - [ ] RAG：对象标题/描述/备注/文档 embedding（pgvector）；权限过滤；引用必须带对象 ID。
-- [ ] MCP runtime：Streamable HTTP `/mcp`；runtime/builder profile；复用同一 service。
+- [x] MCP runtime v1：Streamable HTTP `/mcp`（无状态 JSON-RPC：initialize/ping/tools/list/tools/call）、runtime 只读 profile、复用同一 service、`llms.txt` 与 `/api/v1/projects/{id}/mcp/tools`。
+- [ ] MCP builder profile、动作执行工具与 API Key/scope/速率限制（API Key 随 D9）。
 - [ ] 护栏：禁 raw SQL/任意 HTTP；prompt injection 检测；PII 脱敏；预算/步数/超时；高危动作强制审批。
 - [ ] 评测：10 个制造业场景（问题、期望工具、期望对象、期望动作），CI 回归。
 - [ ] 验收：5 个 golden 问题回答正确且引用可点；agent 提案 → 审批 → 写回成功；注入攻击被拒。

@@ -119,7 +119,7 @@ Current implementation status and the next-session handoff are tracked in
 
 | Area | Current state |
 |---|---|
-| Python runtime | FastAPI API, worker loop, MCP service shell |
+| Python runtime | FastAPI API, worker loop, MCP read-only tool registry and JSON-RPC runtime |
 | Web | Next.js 15 App Router shell, service status page, ontology browser, object data browser with facet chips and generated manual forms, saved object views (save/apply/delete current filters, sorts, and columns), KPI dashboard (targets, progress, OEE breakdown, source links), action catalog and generated action forms with preview/execute, execution log/detail pages with outbox delivery status and replay, visual ontology map, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer, data-integration workbench (PostgreSQL/REST/CSV connections, datasets with null-rate and cardinality metrics, mappings, preview/sync, schedule config, run history), lineage view (connection → dataset → object type → action) |
 | Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` + `0003_object_instances` + `0004_csv_imports` + `0005_action_executions` + `0006_datasets_and_mappings` + `0007_sync_scheduling` + `0008_dataset_quality` + `0009_outbox_delivery` + `0010_action_compensation` + `0011_outbox_delivery_response` + `0012_query_views` + `0013_object_sets` + `0014_object_search_indexes` |
 | Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, retail and discrete-manufacturing reference packs, ontology browser, visual ontology map, YAML draft editing loop, Web version rollback, full T9 form designer, instance-aware destructive publish guards |
@@ -165,12 +165,31 @@ Services:
 | Version history | http://localhost:3000/w/acme/p/retail-supply-chain/ontology/versions |
 | API | http://localhost:8000 |
 | API docs | http://localhost:8000/docs |
-| MCP shell | http://localhost:8001 |
+| MCP runtime | http://localhost:8001 |
+| MCP discovery | http://localhost:8001/llms.txt |
 | MinIO console | http://localhost:9001 |
 | MailHog | http://localhost:8025 |
 
 `make dev` starts the four application processes. The web app needs
 `apps/web/node_modules`; run `npm --prefix apps/web install` once.
+
+### MCP
+
+The MCP service exposes a stateless JSON-RPC endpoint at `POST /mcp`. In
+development, pass the project id in `X-Project-Id` (or set
+`MCP_DEFAULT_PROJECT_ID`) and keep `AUTH_MODE=dev`:
+
+```bash
+curl -s http://localhost:8001/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'X-Project-Id: <project-id>' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call",
+       "params":{"name":"query_objects",
+                 "arguments":{"objectType":"WorkOrder","limit":5}}}'
+```
+
+`GET /llms.txt` lists the transport and tools; the API also serves
+`GET /api/v1/projects/{project_id}/mcp/tools` for discovery.
 
 ### Run everything in Docker
 
@@ -254,6 +273,7 @@ Implemented:
 - KPI Web page: metric cards with target progress, on/off-target status, OEE breakdown chips, formula/source table, and links into source object data.
 - KPI acceptance suites (`tests/test_kpi_service_pg.py`, `tests/test_api_kpis.py`): catalog values, breakdown, unknown KPI, unpublished ontology, archive/project isolation, no-data handling, API forwarding, and OpenAPI.
 - D5 performance baseline (`make bench`, `scripts/benchmark_d5.py`): deterministic 100,000-object project, 30-run p50/p95/max timings, list p95 < 300 ms and aggregate p95 < 1 s gates, plus filtered/deep-page list, search, and facet timings; disposable tenant is removed automatically. `tests/test_benchmark_helpers.py` covers percentile math, deterministic records, batch bounds, and threshold evaluation.
+- D6 MCP read-only runtime (`packages/db/odp_db/mcp_runtime.py`, `apps/mcp/odp_mcp/protocol.py`): nine ontology-derived tools for object types, queries, object detail, links, action contracts, action executions, and audit; stateless JSON-RPC `POST /mcp` with `initialize`/`ping`/`tools/list`/`tools/call`, batch/notification support, structured tool errors, `X-Project-Id` development scope, `GET /llms.txt`, and `GET /api/v1/projects/{id}/mcp/tools` discovery.
 - Object detail Web page: grouped properties, outgoing/incoming links grouped by link type with counts, available action contracts, object audit timeline, edit and archive entry points.
 - Generated object create/edit forms from the published schema: `projections.form=false` fields hidden, complex types edited as JSON, high/critical object types hide Web write entry points, and writes use system data-entry actions with `Idempotency-Key`/`If-Match`.
 - E2 acceptance suite (`tests/test_e2_acceptance_pg.py`): concurrent edit winner/loser, idempotent retry and payload conflict, tenant isolation, archive hiding, CSV partial success with error report, relationship direction/counts, and filter/sort.
@@ -266,7 +286,7 @@ Deliberately not implemented yet:
 - Registration, login, sessions, invitations.
 - Outbox worker delivery/query APIs (P1; writes are already transactional).
 - S3/MinIO-backed import storage adapter; the service uses a local filesystem adapter behind the same interface.
-- Real MCP protocol handling. `POST /mcp` returns `501 MCP_NOT_IMPLEMENTED`.
+- MCP write tools, builder profile, API keys/scopes, model gateway, Agent, RAG, and evaluation (next D6 tasks).
 
 ## Security notes
 
@@ -322,7 +342,12 @@ availability/no-data handling and a Web KPI page with targets, progress, OEE
 breakdown, and source-object links. D5-T8 adds `make bench`, a deterministic
 100,000-object baseline that gates the object list (p95 < 300 ms) and grouped
 aggregation (p95 < 1 s) while reporting filtered/deep-page list, search, and
-facet timings. D5 is complete; the AI agent layer is next. The goal is a
+facet timings. D6-T1 adds the read-only MCP runtime: a registry derived from the
+published ontology (object types, object queries, links, action contracts,
+executions, and audit), a stateless JSON-RPC `POST /mcp` endpoint
+(`initialize`/`ping`/`tools/list`/`tools/call`), `X-Project-Id` development
+project scope, `llms.txt`, and an API discovery endpoint for the same tools.
+D5 is complete; the rest of the AI agent layer is next. The goal is a
 repeatable customer demo by D8; authentication and multi-tenancy move to D9.
 
 The gap analysis, two build tracks (ontology configuration and business-system

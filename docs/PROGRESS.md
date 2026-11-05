@@ -10,7 +10,7 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | D5 运行时 v2 已完成：T1 Query Type、T2 聚合、T3 派生属性、T4 保存对象集、T5 对象搜索、T6 对象分面、T7 运营指标、T8 性能基线；下一里程碑 D6 AI 运行时 |
+| 当前里程碑   | D6 AI 运行时进行中：T1 MCP 只读工具注册表、JSON-RPC `/mcp`、工具发现与 `llms.txt` 已完成；模型网关/Agent/RAG/评测待后续 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
@@ -20,6 +20,15 @@
 
 
 ### 本轮已完成
+
+- **D6-T1 完成：MCP 只读运行时**
+  - 工具注册表 `packages/db/odp_db/mcp_runtime.py`：从已发布本体动态生成 9 个只读工具——`list_object_types`、`describe_object_type`、`query_objects`、`get_object`、`list_links`、`list_actions`、`describe_action`、`get_action_execution`、`list_audit_events`；工具 schema 使用 camelCase，动作/对象投影中的 `toolName` 一并返回。
+  - 复用现有 `OntologyService`/`ObjectService`/`ActionService`，不新增业务逻辑；领域错误统一映射为 `code/message/details` 结构化工具失败，非法参数（未知字段、类型、limit）返回 `INVALID_ARGUMENTS`。
+  - MCP 服务 `POST /mcp`：无状态 JSON-RPC 2.0，支持 `initialize`、`ping`、`tools/list`、`tools/call`、通知与批量请求；初始化协商协议版本，工具错误使用 MCP `isError` 结果，协议错误使用标准 JSON-RPC 错误码。
+  - 项目上下文：`X-Project-Id` 请求头（或开发用 `MCP_DEFAULT_PROJECT_ID`）；生产环境继续由 `AUTH_MODE` 守卫，API Key/租户绑定留到 D9。缺少项目时 `tools/list`/`tools/call` 返回 `PROJECT_REQUIRED`。
+  - 发现：`GET /api/v1/projects/{id}/mcp/tools`（API 服务）与 `GET /llms.txt`（MCP 服务）；工具描述包含当前项目的对象/动作类型。
+  - 测试：`tests/test_mcp.py` 21 项（协议协商、批量/通知、错误码、项目头、发现、`llms.txt`）、`tests/test_mcp_runtime.py` 13 项（目录、参数映射、错误映射、投影）、`tests/test_mcp_runtime_pg.py` 6 项（真实发布本体上的查询/对象/动作/审计、租户隔离与作用域错误映射）。
+  - 限制：本任务只读，暂不写 `mcp.tool_called` 审计；动作执行工具、API Key/scope/速率限制、审计采样、模型网关、Agent、RAG 与评测在后续 D6 任务实现。
 
 - **D5-T8 完成：性能基线**
   - 基准脚本 `scripts/benchmark_d5.py`：在隔离租户中确定性生成 10 万 `Operation` 对象，预热后重复测量对象列表、筛选列表、深分页、分组聚合、主键/属性搜索与分面，输出 p50/p95/max 并以退出码守护阈值。
@@ -436,7 +445,7 @@ npm run build
 | D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 完成并验收（T1 本体包、T2 四源确定性数据、T3 映射与一键导入） |
 | D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 完成并验收（T1 投递、T2 执行详情/重放、T3 PostgreSQL 写回绑定、T4 补偿执行、T5 投递响应与外部确认） |
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 完成（T1 Query Type、T2 聚合、T3 派生属性、T4 保存对象集、T5 对象搜索、T6 分面、T7 运营指标、T8 性能基线） |
-| D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 待开始        |
+| D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 进行中（T1 MCP 只读运行时完成）        |
 | D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot   | 待开始        |
 | D8 | 演示硬化、脚本、打包                          | 待开始        |
 | D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）    | 延后         |
@@ -1134,7 +1143,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 | D3 | 制造业 pack + 4 个模拟系统 + 确定性数据 + 映射配置 | `make demo-seed` 后订单→工单→设备→缺陷→人员可追溯 |
 | D4 | outbox 投递 + 写回适配器 + 重试/DLQ + 补偿 | 动作同时写本体和 MES/ERP；重试不重复；DLQ 可重放 |
 | D5 | Query Type、派生属性、对象集/聚合、全文/语义检索、KPI | 10 万对象列表 p95 < 300ms；聚合 < 1s |
-| D6 | 模型网关、工具注册、Agent、RAG、MCP、护栏、评测 | 5 个 golden 问题正确引用；提案→审批→写回；注入被拒 |
+| D6 | 模型网关、工具注册、Agent、RAG、MCP、护栏、评测 | 5 个 golden 问题正确引用；提案→审批→写回；注入被拒（T1 MCP 只读工具完成） |
 | D7 | 控制塔、订单 360、质量调查台、供应链风险板、Copilot、血缘页 | 业务用户不打开设计器完成 3 条任务流 |
 | D8 | 固定数据、一键 reset、20 分钟脚本、失败场景、性能基线、Compose demo profile | 连续 3 次彩排无手工修数据 |
 | D9 | 认证/多租户/成员/组/Onboarding（原 E4） | 见第 8 节 |
@@ -1564,6 +1573,10 @@ npm run build
 - [x] D5-T7 运营指标：OTIF/OEE/缺陷率/库存可用率/供应商满足率、项目隔离 SQL、可用性与无数据处理、指标 API 与 Web 指标页
 - [x] D5-T8 性能基线：10 万对象列表 p95 41.8–42.8ms、聚合 p95 254–418ms、搜索/分面延迟记录、`make bench`
 - [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测
+  - [x] T1 MCP 只读工具注册表/JSON-RPC `/mcp`/发现/`llms.txt`
+  - [ ] T2 动作 MCP 工具与提案（幂等键、审批、审计）
+  - [ ] T3 模型网关与 Agent 运行时
+  - [ ] T4 RAG、护栏与评测
 - [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot
 - [ ] D8 演示硬化、脚本、打包
 

@@ -1,0 +1,928 @@
+"""Read-only MCP tool registry and runtime.
+
+The registry is derived from the project's published ontology so agents see the
+same object types, links, and action contracts as the REST API. Every tool call
+goes through the existing ``odp_db`` services; this module never talks to the
+database directly.
+"""
+
+from __future__ import annotations
+
+import copy
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from odp_core.auth import AuthenticationError, AuthorizationError, Principal
+from odp_db.action_service import ActionService
+from odp_db.object_service import (
+    ObjectFilter,
+    ObjectService,
+    ObjectSort,
+)
+from odp_db.ontology_service import (
+    ActionTypeIndex,
+    LinkTypeIndex,
+    ObjectTypeIndex,
+    OntologyNotPublished,
+    OntologyService,
+    OntologyServiceError,
+)
+
+_FILTER_OPERATORS = ("eq", "neq", "in", "contains", "gt", "lt")
+_SORT_DIRECTIONS = ("asc", "desc")
+_MAX_LIMIT = 200
+
+
+class McpToolFailure(Exception):
+    """A structured, agent-readable tool failure."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        details: list[dict[str, Any]] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.details = details or []
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "code": self.code,
+            "message": self.message,
+            "details": copy.deepcopy(self.details),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class McpTool:
+    """One discoverable MCP tool."""
+
+    name: str
+    title: str
+    description: str
+    input_schema: dict[str, Any] = field(
+        default_factory=lambda: {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        }
+    )
+    read_only: bool = True
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "title": self.title,
+            "description": self.description,
+            "inputSchema": copy.deepcopy(self.input_schema),
+            "annotations": {
+                "title": self.title,
+                "readOnlyHint": self.read_only,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
+        }
+
+
+class McpRuntime:
+    """Project-scoped read-only tool execution over published ontology data."""
+
+    def __init__(self, session: Any) -> None:
+        self._ontology = OntologyService(session)
+        self._objects = ObjectService(session)
+        self._actions = ActionService(session)
+
+    # ------------------------------------------------------------------
+    # Discovery
+    # ------------------------------------------------------------------
+
+    def list_tools(self, project_id: uuid.UUID, principal: Principal) -> list[McpTool]:
+        """Return the static read tools with descriptions derived from the ontology."""
+
+        object_types: list[ObjectTypeIndex] = []
+        actions: list[ActionTypeIndex] = []
+        try:
+            object_types = self._ontology.list_object_types(project_id, principal)
+            actions = self._ontology.list_action_types(project_id, principal)
+        except OntologyNotPublished:
+            pass
+
+        object_names = ", ".join(row.api_name for row in object_types)
+        action_names = ", ".join(row.api_name for row in actions)
+        object_hint = f" Published object types: {object_names}." if object_names else ""
+        action_hint = f" Published action types: {action_names}." if action_names else ""
+
+        return [
+            McpTool(
+                name="list_object_types",
+                title="List object types",
+                description=(
+                    "List the published object types in this project's ontology. "
+                    "Use this first when you do not know the schema."
+                    f"{object_hint}"
+                ),
+                input_schema=_schema({}),
+            ),
+            McpTool(
+                name="describe_object_type",
+                title="Describe object type",
+                description=(
+                    "Describe one published object type: primary key, title key, "
+                    "properties, relationships, and actions."
+                    f"{object_hint}"
+                ),
+                input_schema=_schema(
+                    {
+                        "objectType": {
+                            "type": "string",
+                            "description": "Object type API name, for example SalesOrder.",
+                        }
+                    },
+                    required=["objectType"],
+                ),
+            ),
+            McpTool(
+                name="query_objects",
+                title="Query objects",
+                description=(
+                    "Query object instances with optional keyword search, filters, "
+                    "sorting, and pagination. This tool is read-only."
+                    f"{object_hint}"
+                ),
+                input_schema=_schema(
+                    {
+                        "objectType": {
+                            "type": "string",
+                            "description": "Object type API name.",
+                        },
+                        "query": {
+                            "type": "string",
+                            "description": (
+                                "Case-insensitive keyword search across title, primary key, "
+                                "and text properties."
+                            ),
+                        },
+                        "filters": {
+                            "type": "array",
+                            "maxItems": 5,
+                            "items": _schema(
+                                {
+                                    "property": {"type": "string"},
+                                    "operator": {"type": "string", "enum": list(_FILTER_OPERATORS)},
+                                    "value": {
+                                        "type": "string",
+                                        "description": "Filter value; 'in' accepts comma-separated values.",
+                                    },
+                                },
+                                required=["property", "operator", "value"],
+                            ),
+                        },
+                        "sorts": {
+                            "type": "array",
+                            "maxItems": 2,
+                            "items": _schema(
+                                {
+                                    "property": {"type": "string"},
+                                    "direction": {
+                                        "type": "string",
+                                        "enum": list(_SORT_DIRECTIONS),
+                                        "default": "asc",
+                                    },
+                                },
+                                required=["property"],
+                            ),
+                        },
+                        "limit": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": _MAX_LIMIT,
+                            "default": 50,
+                        },
+                        "offset": {"type": "integer", "minimum": 0, "default": 0},
+                    },
+                    required=["objectType"],
+                ),
+            ),
+            McpTool(
+                name="get_object",
+                title="Get object",
+                description=(
+                    "Get one object instance by object type and primary key, including "
+                    "all of its property values and revision."
+                ),
+                input_schema=_schema(
+                    {
+                        "objectType": {"type": "string"},
+                        "primaryKey": {"type": "string"},
+                    },
+                    required=["objectType", "primaryKey"],
+                ),
+            ),
+            McpTool(
+                name="list_links",
+                title="List links",
+                description=(
+                    "List linked objects for one instance. Omit linkType to return "
+                    "links of every link type that touches this object type."
+                ),
+                input_schema=_schema(
+                    {
+                        "objectType": {"type": "string"},
+                        "primaryKey": {"type": "string"},
+                        "linkType": {
+                            "type": "string",
+                            "description": "Optional link type API name.",
+                        },
+                        "direction": {
+                            "type": "string",
+                            "enum": ["outgoing", "incoming"],
+                            "description": "Optional direction relative to the object.",
+                        },
+                        "limit": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": _MAX_LIMIT,
+                            "default": 50,
+                        },
+                        "offset": {"type": "integer", "minimum": 0, "default": 0},
+                    },
+                    required=["objectType", "primaryKey"],
+                ),
+            ),
+            McpTool(
+                name="list_actions",
+                title="List actions",
+                description=(
+                    "List published action contracts, their target object types, "
+                    "risk tiers, and MCP tool names."
+                    f"{action_hint}"
+                ),
+                input_schema=_schema({}),
+            ),
+            McpTool(
+                name="describe_action",
+                title="Describe action",
+                description=(
+                    "Return the full contract for one action: parameters JSON Schema, "
+                    "rules, submission criteria, approvals, permissions, and side effects."
+                    f"{action_hint}"
+                ),
+                input_schema=_schema(
+                    {"actionType": {"type": "string"}},
+                    required=["actionType"],
+                ),
+            ),
+            McpTool(
+                name="get_action_execution",
+                title="Get action execution",
+                description=(
+                    "Get one action execution record by ID, including status, target, "
+                    "parameters, result, error, and approval state."
+                ),
+                input_schema=_schema(
+                    {"executionId": {"type": "string", "format": "uuid"}},
+                    required=["executionId"],
+                ),
+            ),
+            McpTool(
+                name="list_audit_events",
+                title="List audit events",
+                description=(
+                    "List audit events for one object instance, newest first. Use this "
+                    "to verify what changed after an action."
+                ),
+                input_schema=_schema(
+                    {
+                        "objectType": {"type": "string"},
+                        "primaryKey": {"type": "string"},
+                        "limit": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 200,
+                            "default": 20,
+                        },
+                    },
+                    required=["objectType", "primaryKey"],
+                ),
+            ),
+        ]
+
+    # ------------------------------------------------------------------
+    # Dispatch
+    # ------------------------------------------------------------------
+
+    def call_tool(
+        self,
+        project_id: uuid.UUID,
+        name: str,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        """Execute one read-only tool and return a JSON-serializable payload."""
+
+        try:
+            handler = _HANDLERS.get(name)
+            if handler is None:
+                raise McpToolFailure(
+                    "TOOL_NOT_FOUND",
+                    f"unknown MCP tool: {name}",
+                    details=[{"name": name}],
+                )
+            return handler(self, project_id, arguments, principal)
+        except McpToolFailure:
+            raise
+        except (AuthenticationError, AuthorizationError) as exc:
+            raise McpToolFailure(
+                getattr(exc, "code", "FORBIDDEN"),
+                exc.message,
+            ) from exc
+        except OntologyServiceError as exc:
+            raise McpToolFailure(exc.code, exc.message, details=exc.details) from exc
+
+    # ------------------------------------------------------------------
+    # Tool implementations
+    # ------------------------------------------------------------------
+
+    def _list_object_types(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        _reject_arguments(arguments)
+        rows = self._ontology.list_object_types(project_id, principal)
+        return {
+            "objectTypes": [
+                {
+                    "apiName": row.api_name,
+                    "displayName": _string(row.config_json.get("displayName")) or row.api_name,
+                    "pluralDisplayName": _string(row.config_json.get("pluralDisplayName")),
+                    "description": _string(row.config_json.get("description")),
+                    "primaryKey": row.primary_key,
+                    "titleKey": row.title_key,
+                    "propertyCount": len(_properties(row.config_json)),
+                    "mcpToolName": _object_mcp_tool(row.config_json),
+                }
+                for row in rows
+            ]
+        }
+
+    def _describe_object_type(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        object_type = _require_string(arguments, "objectType")
+        _reject_unknown(arguments, {"objectType"})
+        row = self._ontology.get_object_type(project_id, object_type, principal)
+        links = self._ontology.list_link_types(project_id, principal)
+        actions = self._ontology.list_action_types(project_id, principal)
+        config = row.config_json
+
+        relation_rows = []
+        for link in links:
+            if object_type not in {link.from_type, link.to_type}:
+                continue
+            relation_rows.append(_link_summary(link, object_type))
+
+        return {
+            "apiName": row.api_name,
+            "displayName": _string(config.get("displayName")) or row.api_name,
+            "pluralDisplayName": _string(config.get("pluralDisplayName")),
+            "description": _string(config.get("description")),
+            "status": _string(config.get("status")),
+            "primaryKey": row.primary_key,
+            "titleKey": row.title_key,
+            "properties": [_property_summary(item) for item in _properties(config)],
+            "links": relation_rows,
+            "actions": [
+                _action_summary(action)
+                for action in actions
+                if action.target_object_type == object_type
+            ],
+            "mcpToolName": _object_mcp_tool(config),
+        }
+
+    def _query_objects(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        object_type = _require_string(arguments, "objectType")
+        _reject_unknown(
+            arguments,
+            {"objectType", "query", "filters", "sorts", "limit", "offset"},
+        )
+        query = _optional_string(arguments, "query")
+        limit = _optional_int(arguments, "limit", default=50)
+        offset = _optional_int(arguments, "offset", default=0)
+        filters = tuple(_parse_filters(arguments.get("filters")))
+        sorts = tuple(_parse_sorts(arguments.get("sorts")))
+        page = self._objects.list_objects(
+            project_id,
+            object_type,
+            principal,
+            limit=limit,
+            offset=offset,
+            query=query,
+            filters=filters,
+            sorts=sorts,
+        )
+        return {
+            "objectType": object_type,
+            "total": page.total,
+            "limit": page.limit,
+            "offset": page.offset,
+            "items": [item.to_dict() for item in page.items],
+        }
+
+    def _get_object(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        object_type = _require_string(arguments, "objectType")
+        primary_key = _require_string(arguments, "primaryKey")
+        _reject_unknown(arguments, {"objectType", "primaryKey"})
+        view = self._objects.get_object(project_id, object_type, primary_key, principal)
+        return {"object": view.to_dict()}
+
+    def _list_links(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        object_type = _require_string(arguments, "objectType")
+        primary_key = _require_string(arguments, "primaryKey")
+        _reject_unknown(
+            arguments,
+            {"objectType", "primaryKey", "linkType", "direction", "limit", "offset"},
+        )
+        link_type = _optional_string(arguments, "linkType")
+        direction = _optional_enum(arguments, "direction", ("outgoing", "incoming"))
+        limit = _optional_int(arguments, "limit", default=50)
+        offset = _optional_int(arguments, "offset", default=0)
+
+        if link_type is not None:
+            rows = self._objects.list_links(
+                project_id,
+                object_type,
+                primary_key,
+                link_type,
+                principal,
+                limit=limit,
+                offset=offset,
+                direction=direction,
+            )
+            links = [_link_view(row) for row in rows.links]
+            total = rows.total
+        else:
+            link_types = [
+                link
+                for link in self._ontology.list_link_types(project_id, principal)
+                if object_type in {link.from_type, link.to_type}
+            ]
+            links = []
+            for link in link_types:
+                if direction == "outgoing" and link.from_type != object_type:
+                    continue
+                if direction == "incoming" and link.to_type != object_type:
+                    continue
+                page = self._objects.list_links(
+                    project_id,
+                    object_type,
+                    primary_key,
+                    link.api_name,
+                    principal,
+                    limit=_MAX_LIMIT,
+                    offset=0,
+                    direction=direction,
+                )
+                links.extend(_link_view(row) for row in page.links)
+            links.sort(key=lambda item: (item["object"]["title"].lower(), item["linkId"]))
+            total = len(links)
+            links = links[offset : offset + limit]
+
+        return {
+            "objectType": object_type,
+            "primaryKey": primary_key,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "links": links,
+        }
+
+    def _list_actions(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        _reject_arguments(arguments)
+        rows = self._ontology.list_action_types(project_id, principal)
+        return {"actions": [_action_summary(row) for row in rows]}
+
+    def _describe_action(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        action_type = _require_string(arguments, "actionType")
+        _reject_unknown(arguments, {"actionType"})
+        contract = self._actions.get_contract(project_id, action_type, principal)
+        payload = contract.to_dict()
+        payload["mcp"] = _action_mcp_projection(contract.action_config)
+        return {"action": payload}
+
+    def _get_action_execution(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        raw_id = _require_string(arguments, "executionId")
+        _reject_unknown(arguments, {"executionId"})
+        try:
+            execution_id = uuid.UUID(raw_id)
+        except ValueError as exc:
+            raise McpToolFailure(
+                "INVALID_ARGUMENTS",
+                "executionId must be a UUID",
+                details=[{"field": "executionId", "value": raw_id}],
+            ) from exc
+        execution = self._actions.get_execution(project_id, execution_id, principal)
+        return {"execution": execution.to_dict()}
+
+    def _list_audit_events(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        object_type = _require_string(arguments, "objectType")
+        primary_key = _require_string(arguments, "primaryKey")
+        _reject_unknown(arguments, {"objectType", "primaryKey", "limit"})
+        limit = _optional_int(arguments, "limit", default=20)
+        events = self._objects.list_object_audit(
+            project_id,
+            object_type,
+            primary_key,
+            principal,
+            limit=limit,
+        )
+        return {
+            "objectType": object_type,
+            "primaryKey": primary_key,
+            "events": [
+                {
+                    "id": str(event.id),
+                    "eventType": event.event_type,
+                    "actorType": event.actor_type,
+                    "actorId": str(event.actor_id) if event.actor_id is not None else None,
+                    "before": copy.deepcopy(event.before),
+                    "after": copy.deepcopy(event.after),
+                    "metadata": copy.deepcopy(event.event_metadata),
+                    "createdAt": event.created_at.isoformat(),
+                }
+                for event in events
+            ],
+        }
+
+
+class ScopedMcpRuntime:
+    """Bind a runtime to one project and principal for a protocol session."""
+
+    def __init__(
+        self,
+        runtime: McpRuntime,
+        project_id: uuid.UUID,
+        principal: Principal,
+    ) -> None:
+        self._runtime = runtime
+        self._project_id = project_id
+        self._principal = principal
+
+    def list_tools(self) -> list[McpTool]:
+        try:
+            return self._runtime.list_tools(self._project_id, self._principal)
+        except McpToolFailure:
+            raise
+        except (AuthenticationError, AuthorizationError) as exc:
+            raise McpToolFailure(
+                getattr(exc, "code", "FORBIDDEN"),
+                exc.message,
+            ) from exc
+        except OntologyServiceError as exc:
+            raise McpToolFailure(exc.code, exc.message, details=exc.details) from exc
+
+    def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        return self._runtime.call_tool(
+            self._project_id,
+            name,
+            arguments,
+            self._principal,
+        )
+
+
+# ----------------------------------------------------------------------
+# Catalog helpers
+# ----------------------------------------------------------------------
+
+
+def _schema(
+    properties: dict[str, Any],
+    *,
+    required: Sequence[str] = (),
+) -> dict[str, Any]:
+    schema: dict[str, Any] = {
+        "type": "object",
+        "properties": properties,
+        "additionalProperties": False,
+    }
+    if required:
+        schema["required"] = list(required)
+    return schema
+
+
+def _properties(config: dict[str, Any]) -> list[dict[str, Any]]:
+    raw = config.get("properties")
+    if not isinstance(raw, list):
+        return []
+    return [item for item in raw if isinstance(item, dict)]
+
+
+def _property_summary(prop: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "apiName": _string(prop.get("apiName")),
+        "displayName": _string(prop.get("displayName")),
+        "description": _string(prop.get("description")),
+        "dataType": copy.deepcopy(prop.get("dataType")),
+        "required": bool(prop.get("required", False)),
+        "unique": bool(prop.get("unique", False)),
+        "sensitive": bool(prop.get("sensitive", False)),
+        "classification": _string(prop.get("classification")),
+        "derived": copy.deepcopy(prop.get("derived")),
+    }
+
+
+def _link_summary(link: LinkTypeIndex, object_type: str) -> dict[str, Any]:
+    config = link.config_json
+    return {
+        "apiName": link.api_name,
+        "displayName": _string(config.get("displayName")) or link.api_name,
+        "description": _string(config.get("description")),
+        "fromType": link.from_type,
+        "toType": link.to_type,
+        "cardinality": link.cardinality,
+        "direction": (
+            "both"
+            if link.from_type == object_type and link.to_type == object_type
+            else "outgoing"
+            if link.from_type == object_type
+            else "incoming"
+        ),
+        "mcpToolName": _link_mcp_tool(config),
+    }
+
+
+def _action_summary(row: ActionTypeIndex) -> dict[str, Any]:
+    config = row.config_json
+    governance = config.get("governance")
+    governance = governance if isinstance(governance, dict) else {}
+    autonomy = governance.get("autonomy")
+    autonomy = autonomy if isinstance(autonomy, dict) else {}
+    mcp = _action_mcp_projection(config)
+    return {
+        "actionType": row.api_name,
+        "displayName": _string(config.get("displayName")) or row.api_name,
+        "description": _string(config.get("description")),
+        "targetObjectType": row.target_object_type,
+        "riskTier": _string(governance.get("riskTier")),
+        "requiresApproval": autonomy.get("requiresHumanApproval") is True,
+        "mcp": mcp,
+    }
+
+
+def _action_mcp_projection(config: dict[str, Any]) -> dict[str, Any]:
+    projections = config.get("projections")
+    projections = projections if isinstance(projections, dict) else {}
+    mcp = projections.get("mcp")
+    mcp = mcp if isinstance(mcp, dict) else {}
+    return {
+        "enabled": mcp.get("enabled") is True,
+        "toolName": _string(mcp.get("toolName")),
+        "description": _string(mcp.get("description")),
+        "scopes": [item for item in (mcp.get("scopes") or []) if isinstance(item, str)],
+    }
+
+
+def _object_mcp_tool(config: dict[str, Any]) -> str | None:
+    projections = config.get("projections")
+    projections = projections if isinstance(projections, dict) else {}
+    mcp = projections.get("mcp")
+    mcp = mcp if isinstance(mcp, dict) else {}
+    if mcp.get("enabled") is not True:
+        return None
+    return _string(mcp.get("toolName"))
+
+
+def _link_mcp_tool(config: dict[str, Any]) -> str | None:
+    projections = config.get("projections")
+    projections = projections if isinstance(projections, dict) else {}
+    mcp = projections.get("mcp")
+    mcp = mcp if isinstance(mcp, dict) else {}
+    if mcp.get("enabled") is not True:
+        return None
+    return _string(mcp.get("toolName"))
+
+
+def _link_view(view: Any) -> dict[str, Any]:
+    return {
+        "linkId": str(view.link_id),
+        "linkType": view.link_type,
+        "direction": view.direction,
+        "object": {
+            "id": str(view.object.id),
+            "objectType": view.object.object_type,
+            "primaryKey": view.object.primary_key,
+            "title": view.object.title,
+            "revision": view.object.revision,
+        },
+    }
+
+
+# ----------------------------------------------------------------------
+# Argument validation
+# ----------------------------------------------------------------------
+
+
+def _require_string(arguments: dict[str, Any], field: str) -> str:
+    value = arguments.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise McpToolFailure(
+            "INVALID_ARGUMENTS",
+            f"{field} must be a non-empty string",
+            details=[{"field": field}],
+        )
+    return value.strip()
+
+
+def _optional_string(arguments: dict[str, Any], field: str) -> str | None:
+    value = arguments.get(field)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise McpToolFailure(
+            "INVALID_ARGUMENTS",
+            f"{field} must be a non-empty string when provided",
+            details=[{"field": field}],
+        )
+    return value.strip()
+
+
+def _optional_int(arguments: dict[str, Any], field: str, *, default: int) -> int:
+    value = arguments.get(field)
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise McpToolFailure(
+            "INVALID_ARGUMENTS",
+            f"{field} must be an integer",
+            details=[{"field": field}],
+        )
+    if value < 0:
+        raise McpToolFailure(
+            "INVALID_ARGUMENTS",
+            f"{field} must be zero or greater",
+            details=[{"field": field}],
+        )
+    if field == "limit" and value > _MAX_LIMIT:
+        raise McpToolFailure(
+            "INVALID_ARGUMENTS",
+            f"limit must be at most {_MAX_LIMIT}",
+            details=[{"field": field, "maximum": _MAX_LIMIT}],
+        )
+    return value
+
+
+def _optional_enum(
+    arguments: dict[str, Any],
+    field: str,
+    allowed: tuple[str, ...],
+) -> Literal["outgoing", "incoming"] | None:
+    value = arguments.get(field)
+    if value is None:
+        return None
+    if value not in allowed:
+        raise McpToolFailure(
+            "INVALID_ARGUMENTS",
+            f"{field} must be one of: {', '.join(allowed)}",
+            details=[{"field": field, "allowed": list(allowed)}],
+        )
+    return value  # type: ignore[return-value]
+
+
+def _reject_unknown(arguments: dict[str, Any], allowed: set[str]) -> None:
+    unknown = sorted(set(arguments) - allowed)
+    if unknown:
+        raise McpToolFailure(
+            "INVALID_ARGUMENTS",
+            f"unknown arguments: {', '.join(unknown)}",
+            details=[{"fields": unknown}],
+        )
+
+
+def _reject_arguments(arguments: dict[str, Any]) -> None:
+    _reject_unknown(arguments, set())
+
+
+def _parse_filters(raw: Any) -> list[ObjectFilter]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise McpToolFailure(
+            "INVALID_ARGUMENTS",
+            "filters must be an array",
+            details=[{"field": "filters"}],
+        )
+    filters: list[ObjectFilter] = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise McpToolFailure(
+                "INVALID_ARGUMENTS",
+                "each filter must be an object",
+                details=[{"field": f"filters[{index}]"}],
+            )
+        prop = item.get("property")
+        operator = item.get("operator")
+        value = item.get("value")
+        if (
+            not isinstance(prop, str)
+            or not prop.strip()
+            or operator not in _FILTER_OPERATORS
+            or not isinstance(value, str)
+        ):
+            raise McpToolFailure(
+                "INVALID_ARGUMENTS",
+                "filter requires string property, valid operator, and string value",
+                details=[{"field": f"filters[{index}]"}],
+            )
+        filters.append(ObjectFilter(prop.strip(), operator, value))
+    return filters
+
+
+def _parse_sorts(raw: Any) -> list[ObjectSort]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise McpToolFailure(
+            "INVALID_ARGUMENTS",
+            "sorts must be an array",
+            details=[{"field": "sorts"}],
+        )
+    sorts: list[ObjectSort] = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise McpToolFailure(
+                "INVALID_ARGUMENTS",
+                "each sort must be an object",
+                details=[{"field": f"sorts[{index}]"}],
+            )
+        prop = item.get("property")
+        direction = item.get("direction", "asc")
+        if not isinstance(prop, str) or not prop.strip() or direction not in _SORT_DIRECTIONS:
+            raise McpToolFailure(
+                "INVALID_ARGUMENTS",
+                "sort requires string property and direction asc or desc",
+                details=[{"field": f"sorts[{index}]"}],
+            )
+        sorts.append(ObjectSort(prop.strip(), direction))
+    return sorts
+
+
+def _string(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+_HANDLERS = {
+    "list_object_types": McpRuntime._list_object_types,
+    "describe_object_type": McpRuntime._describe_object_type,
+    "query_objects": McpRuntime._query_objects,
+    "get_object": McpRuntime._get_object,
+    "list_links": McpRuntime._list_links,
+    "list_actions": McpRuntime._list_actions,
+    "describe_action": McpRuntime._describe_action,
+    "get_action_execution": McpRuntime._get_action_execution,
+    "list_audit_events": McpRuntime._list_audit_events,
+}

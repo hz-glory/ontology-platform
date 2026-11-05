@@ -557,3 +557,15 @@ class ObjectSetRunResponse(ApiModel):
     total: int
     limit: int
     offset: int
+
+
+class McpToolResponse(ApiModel):
+    name: str
+    title: str
+    description: str
+    input_schema: dict[str, Any]
+    annotations: dict[str, Any]
+
+
+class McpToolListResponse(ApiModel):
+    tools: list[McpToolResponse]
