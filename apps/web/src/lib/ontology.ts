@@ -67,6 +67,10 @@ export function orderListPath(tenantSlug: string, projectSlug: string): string {
   return `/w/${encodeURIComponent(tenantSlug)}/p/${encodeURIComponent(projectSlug)}/orders`;
 }
 
+export function qualityPath(tenantSlug: string, projectSlug: string): string {
+  return `/w/${encodeURIComponent(tenantSlug)}/p/${encodeURIComponent(projectSlug)}/quality`;
+}
+
 export function order360Path(
   tenantSlug: string,
   projectSlug: string,

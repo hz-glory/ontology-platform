@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { controlTowerPath, orderListPath } from "@/lib/ontology";
+import { controlTowerPath, orderListPath, qualityPath } from "@/lib/ontology";
 
 export type BusinessNavKey =
   | "control-tower"
@@ -57,8 +57,8 @@ export function BusinessHeader({
     },
     {
       key: "quality",
-      label: "质量检验",
-      href: `${basePath}/data/QualityInspection`,
+      label: "质量调查",
+      href: qualityPath(tenantSlug, projectSlug),
     },
     {
       key: "suppliers",

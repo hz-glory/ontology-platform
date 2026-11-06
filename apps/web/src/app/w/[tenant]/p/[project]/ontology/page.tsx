@@ -12,6 +12,7 @@ import {
   loadPublishedObjectTypes,
   ontologyBasePath,
   orderListPath,
+  qualityPath,
 } from "@/lib/ontology";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,7 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
   const towerPath = controlTowerPath(context.tenant.slug, context.project.slug);
   const ordersPath = orderListPath(context.tenant.slug, context.project.slug);
+  const qualityHref = qualityPath(context.tenant.slug, context.project.slug);
 
   const [objectTypes, linkTypes, actionTypes] = published
     ? await Promise.all([
@@ -95,6 +97,12 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
               className="rounded-lg border border-ink/10 bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-ink/5"
             >
               订单 360 →
+            </Link>
+            <Link
+              href={qualityHref}
+              className="rounded-lg border border-ink/10 bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-ink/5"
+            >
+              质量调查 →
             </Link>
             <Link
               href={`${basePath}/map`}

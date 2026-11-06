@@ -3244,6 +3244,13 @@ spec:
           roles: [operator]
       governance:
         riskTier: high
+        autonomy:
+          maxLevel: L3
+          requiresHumanApproval: true
+          approval:
+            roles: [admin]
+            quorum: 1
+            timeout: PT24H
         reversible: true
         dryRun: false
       execution:
