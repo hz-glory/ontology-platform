@@ -11,6 +11,7 @@ import {
   loadPublishedLinkTypes,
   loadPublishedObjectTypes,
   ontologyBasePath,
+  orderListPath,
 } from "@/lib/ontology";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,7 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
   const draft = findVersion(versions, "draft");
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
   const towerPath = controlTowerPath(context.tenant.slug, context.project.slug);
+  const ordersPath = orderListPath(context.tenant.slug, context.project.slug);
 
   const [objectTypes, linkTypes, actionTypes] = published
     ? await Promise.all([
@@ -87,6 +89,12 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
               className="rounded-lg bg-ink px-3 py-2 text-xs font-semibold text-white hover:bg-ink/90"
             >
               运营控制塔 →
+            </Link>
+            <Link
+              href={ordersPath}
+              className="rounded-lg border border-ink/10 bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-ink/5"
+            >
+              订单 360 →
             </Link>
             <Link
               href={`${basePath}/map`}

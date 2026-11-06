@@ -63,6 +63,18 @@ export function controlTowerPath(tenantSlug: string, projectSlug: string): strin
   return `/w/${encodeURIComponent(tenantSlug)}/p/${encodeURIComponent(projectSlug)}/control-tower`;
 }
 
+export function orderListPath(tenantSlug: string, projectSlug: string): string {
+  return `/w/${encodeURIComponent(tenantSlug)}/p/${encodeURIComponent(projectSlug)}/orders`;
+}
+
+export function order360Path(
+  tenantSlug: string,
+  projectSlug: string,
+  orderKey: string,
+): string {
+  return `${orderListPath(tenantSlug, projectSlug)}/${encodeURIComponent(orderKey)}`;
+}
+
 export function findVersion(
   versions: VersionSummary[],
   status: string,

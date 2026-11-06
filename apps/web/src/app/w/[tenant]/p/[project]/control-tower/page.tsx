@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { BusinessHeader, LiveBadge } from "@/components/business/BusinessHeader";
 import { Badge, EmptyState, Panel } from "@/components/ontology/ui";
 import type { Tone } from "@/components/ontology/ui";
 import type {
@@ -18,7 +19,6 @@ import {
 } from "@/lib/api";
 import { formatDateTime, formatStatus } from "@/lib/format";
 import {
-  controlTowerPath,
   getDevContext,
   ontologyBasePath,
 } from "@/lib/ontology";
@@ -91,7 +91,6 @@ export default async function ControlTowerPage({ params }: ControlTowerPageProps
   const context = await getDevContext(tenant, project);
   const projectId = context.project.id;
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
-  const towerPath = controlTowerPath(context.tenant.slug, context.project.slug);
   const now = new Date().toISOString();
 
   const [
@@ -198,89 +197,40 @@ export default async function ControlTowerPage({ params }: ControlTowerPageProps
 
   return (
     <div className="min-h-screen bg-paper">
-      <header className="border-b border-ink/10 bg-ink text-white">
-        <div className="mx-auto max-w-7xl px-6 py-6 md:px-8">
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <Link href="/" className="font-semibold tracking-tight text-white">
-              ODP Core
-            </Link>
-            <span className="text-white/20">/</span>
-            <span className="text-white/55">Operations Control Tower</span>
-            <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-emerald-300/30 bg-emerald-300/10 px-3 py-1 text-xs font-semibold text-emerald-200">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
-              LIVE · DEMO
-            </span>
-          </div>
-
-          <div className="mt-6 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <p className="text-xs font-medium uppercase tracking-[0.22em] text-white/40">
-                {context.tenant.name} / {context.project.name}
-              </p>
-              <h1 className="mt-2 text-3xl font-semibold tracking-tight md:text-4xl">
-                运营控制塔
-              </h1>
-              <p className="mt-2 max-w-3xl text-sm leading-6 text-white/55">
-                生产、质量、设备、供应商与库存的统一运营视图。每个数字都可下钻到对象详情，数据来自已发布本体与对象运行时。
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2 text-xs font-semibold">
-              <Link
-                href={basePath}
-                className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-white/80 transition hover:bg-white/10"
-              >
-                本体管理
-              </Link>
-              <Link
-                href={`${basePath}/kpis`}
-                className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-white/80 transition hover:bg-white/10"
-              >
-                指标口径
-              </Link>
-              <Link
-                href={`${basePath}/data`}
-                className="rounded-lg bg-white px-4 py-2 text-ink transition hover:bg-white/90"
-              >
-                对象数据 →
-              </Link>
-            </div>
-          </div>
-
-          <nav aria-label="业务应用导航" className="mt-6 flex gap-1 overflow-x-auto text-sm">
+      <BusinessHeader
+        tenantSlug={context.tenant.slug}
+        projectSlug={context.project.slug}
+        tenantName={context.tenant.name}
+        projectName={context.project.name}
+        basePath={basePath}
+        appLabel="Operations Control Tower"
+        title="运营控制塔"
+        description="生产、质量、设备、供应商与库存的统一运营视图。每个数字都可下钻到对象详情，数据来自已发布本体与对象运行时。"
+        active="control-tower"
+        badge={<LiveBadge />}
+        actions={
+          <>
             <Link
-              href={towerPath}
-              aria-current="page"
-              className="shrink-0 rounded-full bg-white px-4 py-2 font-semibold text-ink"
+              href={basePath}
+              className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-white/80 transition hover:bg-white/10"
             >
-              控制塔
+              本体管理
             </Link>
             <Link
               href={`${basePath}/kpis`}
-              className="shrink-0 rounded-full px-4 py-2 font-medium text-white/60 transition hover:bg-white/10 hover:text-white"
+              className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-white/80 transition hover:bg-white/10"
             >
-              运营指标
+              指标口径
             </Link>
             <Link
-              href={`${basePath}/data/WorkOrder`}
-              className="shrink-0 rounded-full px-4 py-2 font-medium text-white/60 transition hover:bg-white/10 hover:text-white"
+              href={`${basePath}/data`}
+              className="rounded-lg bg-white px-4 py-2 text-ink transition hover:bg-white/90"
             >
-              生产工单
+              对象数据 →
             </Link>
-            <Link
-              href={`${basePath}/data/QualityInspection`}
-              className="shrink-0 rounded-full px-4 py-2 font-medium text-white/60 transition hover:bg-white/10 hover:text-white"
-            >
-              质量检验
-            </Link>
-            <Link
-              href={`${basePath}/data/Supplier`}
-              className="shrink-0 rounded-full px-4 py-2 font-medium text-white/60 transition hover:bg-white/10 hover:text-white"
-            >
-              供应商
-            </Link>
-          </nav>
-        </div>
-      </header>
+          </>
+        }
+      />
 
       <main className="mx-auto max-w-7xl space-y-6 px-6 py-10 md:px-8">
         {errors.length > 0 ? (
