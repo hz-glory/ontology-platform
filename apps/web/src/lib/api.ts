@@ -428,6 +428,49 @@ export type KpiListResponse = {
   kpis: KpiValue[];
 };
 
+export type ObjectAggregateFunction = "count" | "sum" | "avg" | "min" | "max";
+
+export type ObjectAggregateFilter = {
+  property: string;
+  operator: "eq" | "neq" | "in" | "contains" | "gt" | "lt";
+  value: string;
+};
+
+export type ObjectAggregateMetricRequest = {
+  function: ObjectAggregateFunction;
+  property?: string | null;
+  alias?: string | null;
+};
+
+export type ObjectAggregateRequest = {
+  filters?: ObjectAggregateFilter[];
+  groupBy?: string[];
+  metrics?: ObjectAggregateMetricRequest[];
+  limit?: number;
+  offset?: number;
+};
+
+export type ObjectAggregateMetricSpec = {
+  function: string;
+  property: string | null;
+  alias: string;
+};
+
+export type ObjectAggregateRow = {
+  group: Record<string, unknown>;
+  metrics: Record<string, number | null>;
+};
+
+export type ObjectAggregateResponse = {
+  objectType: string;
+  total: number;
+  groupBy: string[];
+  metrics: ObjectAggregateMetricSpec[];
+  rows: ObjectAggregateRow[];
+  limit: number;
+  offset: number;
+};
+
 export type ObjectLinkListResponse = {
   links: ObjectLink[];
   total: number;
@@ -897,6 +940,23 @@ export async function fetchActionTypes(projectId: string): Promise<ActionTypeLis
 export async function fetchKpis(projectId: string): Promise<KpiListResponse> {
   return requestJson<KpiListResponse>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/kpis`,
+  );
+}
+
+export async function fetchObjectAggregate(
+  projectId: string,
+  objectType: string,
+  body: ObjectAggregateRequest,
+): Promise<ObjectAggregateResponse> {
+  return requestJson<ObjectAggregateResponse>(
+    `/api/v1/projects/${encodeURIComponent(
+      projectId,
+    )}/objects/${encodeURIComponent(objectType)}/aggregate`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
   );
 }
 

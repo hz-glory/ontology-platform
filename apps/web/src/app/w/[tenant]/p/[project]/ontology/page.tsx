@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Badge, MetricCard, PageHeader, Panel, StatusBadge } from "@/components/ontology/ui";
 import { formatChangeSummary, formatDateTime } from "@/lib/format";
 import {
+  controlTowerPath,
   findVersion,
   getDevContext,
   getVersions,
@@ -25,6 +26,7 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
   const published = findVersion(versions, "published");
   const draft = findVersion(versions, "draft");
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
+  const towerPath = controlTowerPath(context.tenant.slug, context.project.slug);
 
   const [objectTypes, linkTypes, actionTypes] = published
     ? await Promise.all([
@@ -80,6 +82,12 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
         actions={
           <>
             <Badge tone="accent">published indexes</Badge>
+            <Link
+              href={towerPath}
+              className="rounded-lg bg-ink px-3 py-2 text-xs font-semibold text-white hover:bg-ink/90"
+            >
+              运营控制塔 →
+            </Link>
             <Link
               href={`${basePath}/map`}
               className="rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white"

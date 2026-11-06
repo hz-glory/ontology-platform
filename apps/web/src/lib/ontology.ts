@@ -59,6 +59,10 @@ export function ontologyBasePath(tenantSlug: string, projectSlug: string): strin
   return `/w/${encodeURIComponent(tenantSlug)}/p/${encodeURIComponent(projectSlug)}/ontology`;
 }
 
+export function controlTowerPath(tenantSlug: string, projectSlug: string): string {
+  return `/w/${encodeURIComponent(tenantSlug)}/p/${encodeURIComponent(projectSlug)}/control-tower`;
+}
+
 export function findVersion(
   versions: VersionSummary[],
   status: string,
