@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { controlTowerPath, orderListPath, qualityPath } from "@/lib/ontology";
+import { controlTowerPath, orderListPath, qualityPath, supplyRiskPath } from "@/lib/ontology";
 
 export type BusinessNavKey =
   | "control-tower"
@@ -9,7 +9,7 @@ export type BusinessNavKey =
   | "kpis"
   | "work-orders"
   | "quality"
-  | "suppliers";
+  | "supply-risk";
 
 type BusinessHeaderProps = {
   tenantSlug: string;
@@ -61,9 +61,9 @@ export function BusinessHeader({
       href: qualityPath(tenantSlug, projectSlug),
     },
     {
-      key: "suppliers",
-      label: "供应商",
-      href: `${basePath}/data/Supplier`,
+      key: "supply-risk",
+      label: "供应链风险",
+      href: supplyRiskPath(tenantSlug, projectSlug),
     },
   ];
 

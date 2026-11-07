@@ -71,6 +71,12 @@ export function qualityPath(tenantSlug: string, projectSlug: string): string {
   return `/w/${encodeURIComponent(tenantSlug)}/p/${encodeURIComponent(projectSlug)}/quality`;
 }
 
+export function supplyRiskPath(tenantSlug: string, projectSlug: string): string {
+  return `/w/${encodeURIComponent(tenantSlug)}/p/${encodeURIComponent(
+    projectSlug,
+  )}/supply-risk`;
+}
+
 export function order360Path(
   tenantSlug: string,
   projectSlug: string,
