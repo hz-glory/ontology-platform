@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { BusinessHeader, LiveBadge } from "@/components/business/BusinessHeader";
+import { CopilotDock } from "@/components/copilot/CopilotDock";
 import { ActionLauncher } from "@/components/ontology/actions/ActionLauncher";
 import { Badge, EmptyState, MetricCard, Panel } from "@/components/ontology/ui";
 import type { Tone } from "@/components/ontology/ui";
@@ -56,6 +57,12 @@ const LEVEL_STYLES: Record<
   medium: { tone: "warning", bar: "border-l-amber-400", label: "中" },
   low: { tone: "neutral", bar: "border-l-slate-300", label: "低" },
 };
+
+const COPILOT_SUGGESTIONS = [
+  'call list_object_types {}，列出本体中的对象类型',
+  'call query_objects {"objectType": "Defect", "limit": 5}，总结缺陷分布与常见根因',
+  'call list_actions {}，说明有哪些受治理的可用动作',
+];
 
 export default async function QualityWorkbenchPage({ params }: QualityPageProps) {
   const { tenant, project } = await params;
@@ -530,6 +537,15 @@ export default async function QualityWorkbenchPage({ params }: QualityPageProps)
         <span>Quality Workbench · read-only investigation + guarded actions</span>
         <span>缺陷 → 设备 / 批次 / 班次 / 资质 · 根因假设 → 隔离 / 维修</span>
       </footer>
+
+      <CopilotDock
+        tenant={context.tenant.slug}
+        project={context.project.slug}
+        ontologyBase={basePath}
+        actionsBase={basePath}
+        suggestions={COPILOT_SUGGESTIONS}
+        title="质量 Copilot"
+      />
     </div>
   );
 }

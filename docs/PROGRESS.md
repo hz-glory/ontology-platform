@@ -10,7 +10,7 @@
 | ------- | ---------------------------------------------- |
 | 当前分支    | `main`                                         |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | D6 AI 运行时核心完成（T1 MCP、T2 动作工具、T3 模型网关/Agent、T4 护栏/golden 评测）；D7 演示应用进行中：T1 运营控制塔、T2 订单 360（销售订单 → BOM/库存/采购 → 生产工单/质量 → 跨系统时间线）、T3 质量调查工作台（缺陷聚合/切片/根因假设/隔离维修动作）、T4 供应链风险板（供应商延迟 → PO → 生产订单 → 客户订单影响链）已完成；后续 Copilot、RAG/流式 |
+| 当前里程碑   | D6 AI 运行时核心完成（T1 MCP、T2 动作工具、T3 模型网关/Agent、T4 护栏/golden 评测）；D7 演示应用进行中：T1 运营控制塔、T2 订单 360（销售订单 → BOM/库存/采购 → 生产工单/质量 → 跨系统时间线）、T3 质量调查工作台（缺陷聚合/切片/根因假设/隔离维修动作）、T4 供应链风险板（供应商延迟 → PO → 生产订单 → 客户订单影响链）、T5 Copilot 侧栏（对话、工具轨迹、引用、动作提案）已完成；后续 RAG/流式 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
@@ -20,6 +20,18 @@
 
 
 ### 本轮已完成
+
+- **D7-T5 完成：Copilot 侧栏**
+  - 新组件 `components/copilot/CopilotDock`（客户端）：业务页面右下角固定入口，展开为右侧对话坞，可收起；每个业务应用有独立标题（控制塔 Copilot / 订单 Copilot / 订单 360 Copilot / 质量 Copilot / 供应链风险 Copilot）。
+  - 对话：线程列表（下拉切换 + 新建）、用户 / 助手气泡、发送后先乐观展示用户消息再等待 turn 返回；历史线程按消息持久化渲染（user / tool / assistant）。
+  - 工具轨迹：本轮 turn 渲染完整 trace（工具名、成功/失败/提案状态、参数折叠展开、延迟、错误、原始结果）；历史消息中的 tool 消息渲染为只读 trace 节点（名称 + 结果摘要）。
+  - 引用：assistant 回复下方展示引用对象 chips（对象类型 + 主键 / title），点击下钻到本体对象详情页。
+  - 动作提案：turn 返回 `proposals` 时渲染琥珀色提案卡（actionType、executionId、状态、step），链接到动作执行详情页；明确提示"需人工审批后写回，Agent 不会自行批准"。
+  - 治理不动摇：所有工具调用走已注册 MCP 工具；guardrail 拦截（例如消息包含"自行批准"字样会被 `zh_self_approve` 规则拦截）以错误卡形式展示 code/message/requestId；模型未启用时提示管理员在模型配置开启，输入框禁用。
+  - 接入：5 个业务页面（控制塔、订单列表、订单 360、质量调查、供应链风险板）均挂载；每页配置上下文建议提示（`call <tool> <json>` 脚本化驱动 + 自然语言查询），订单 360 的建议由当前订单号动态生成。
+  - 服务端：`lib/copilot.ts`（类型 + fetch 客户端，含 120s turn 超时）与 `components/copilot/actions.ts`（4 个 server actions：bootstrap / new-thread / load-thread / send-message），全部经 dev context 解析项目后走既有 agent API，无后端契约变更。
+  - 验证：`make web-check` 全部通过；全量 `make check`（测试库 `host=/tmp`）**490 passed** 无回归；API 冒烟验证两轮 turn——读工具 turn 返回 trace `query_objects succeeded` + 3 条 PurchaseOrder 引用（steps 2, mock provider），动作 turn 经 `approve_purchase_order` 生成 `pending_approval` 提案（executionId 有效、trace 状态 proposal、assistant 回复明确说明等待人工审批）；manufacturing 5 个业务页与 retail 控制塔均 200 且 Dock 入口渲染（页面标题含独立 Copilot 名称）。
+  - 限制：非流式（turn 同步返回，最长 120s 等待）；历史 turn 只能按消息重建，无法回放完整参数级 trace；建议提示为静态脚本或只读查询，高风险动作演示仍通过提案卡链接到人工审批页面；页面级建议提示为制造业本体定制，其它包显示通用建议。
 
 - **D7-T4 完成：供应链风险板**
   - 新页面 `/w/{tenant}/p/{project}/supply-risk`：独立业务应用外壳，展示逾期未清 PO、延迟供应商、受影响生产订单/客户订单 KPI，供应商延迟排名、物料需求缺口、供应商 → PO → 物料/产品 → 生产订单 → 客户订单影响链、近期延迟 PO、待审批 PO 与受影响客户订单。
@@ -524,7 +536,7 @@ npm run build
 | D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 完成并验收（T1 投递、T2 执行详情/重放、T3 PostgreSQL 写回绑定、T4 补偿执行、T5 投递响应与外部确认） |
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 完成（T1 Query Type、T2 聚合、T3 派生属性、T4 保存对象集、T5 对象搜索、T6 分面、T7 运营指标、T8 性能基线） |
 | D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 进行中（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent、T4 护栏/评测完成；RAG 待后续） |
-| D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot   | 进行中（T1 运营控制塔、T2 订单 360、T3 质量调查、T4 供应链风险板完成） |
+| D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot   | 进行中（T1 运营控制塔、T2 订单 360、T3 质量调查、T4 供应链风险板、T5 Copilot 侧栏完成） |
 | D8 | 演示硬化、脚本、打包                          | 待开始        |
 | D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）    | 延后         |
 | —  | 审批箱 UI、API Key、Helm/监控/备份/压测        | 产品化后       |
@@ -1661,7 +1673,7 @@ npm run build
   - [x] T2 订单 360：销售订单 → BOM/库存/采购 → 生产工单/质量 → 跨系统时间线 + 风险清单下钻
   - [x] T3 质量调查台：缺陷聚合、按设备/批次/班次/资质切片、根因假设、隔离/维修动作（最近 300 条检验窗口）
   - [x] T4 供应链风险板：供应商延迟 → PO → 生产订单 → 客户订单影响链
-  - [ ] T5 Copilot 侧栏：对话、工具轨迹、引用与动作提案
+  - [x] T5 Copilot 侧栏：对话、工具轨迹、引用与动作提案
 - [ ] D8 演示硬化、脚本、打包
 
 ### 延后（不是取消）

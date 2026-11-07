@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { BusinessHeader, LiveBadge } from "@/components/business/BusinessHeader";
+import { CopilotDock } from "@/components/copilot/CopilotDock";
 import { Badge, EmptyState, Panel } from "@/components/ontology/ui";
 import type { Tone } from "@/components/ontology/ui";
 import type {
@@ -28,6 +29,12 @@ export const dynamic = "force-dynamic";
 type ControlTowerPageProps = {
   params: Promise<{ tenant: string; project: string }>;
 };
+
+const COPILOT_SUGGESTIONS = [
+  'call list_object_types {}，列出本体中的对象类型',
+  'call query_objects {"objectType": "WorkOrder", "limit": 3}，总结这些工单的状态与时序',
+  'call list_actions {}，说明有哪些受治理的可用动作',
+];
 
 type Loaded<T> = {
   value: T;
@@ -395,6 +402,15 @@ export default async function ControlTowerPage({ params }: ControlTowerPageProps
         <span>Operations Control Tower · read-only demo view</span>
         <span>数据来自已发布本体 · 下钻链接进入对象详情</span>
       </footer>
+
+      <CopilotDock
+        tenant={context.tenant.slug}
+        project={context.project.slug}
+        ontologyBase={basePath}
+        actionsBase={basePath}
+        suggestions={COPILOT_SUGGESTIONS}
+        title="控制塔 Copilot"
+      />
     </div>
   );
 }

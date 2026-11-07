@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { BusinessHeader, LiveBadge } from "@/components/business/BusinessHeader";
+import { CopilotDock } from "@/components/copilot/CopilotDock";
 import { Badge, EmptyState, MetricCard, Panel } from "@/components/ontology/ui";
 import type { Tone } from "@/components/ontology/ui";
 import { isApiError } from "@/lib/api";
@@ -50,6 +51,10 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
   const objectTypes = await loadPublishedObjectTypes(context.project.id);
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
   const listPath = orderListPath(context.tenant.slug, context.project.slug);
+  const copilotSuggestions = [
+    'call list_object_types {}，列出本体中的对象类型',
+    `call get_object {"objectType": "SalesOrder", "primaryKey": "${orderKey}"}，总结这张订单的关键信息与风险`,
+  ];
 
   if (!objectTypes.some((objectType) => objectType.apiName === "SalesOrder")) {
     return (
@@ -1046,6 +1051,15 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
           {summary.inspectionCount} 检验 · {summary.purchaseOrderCount} 采购订单
         </span>
       </footer>
+
+      <CopilotDock
+        tenant={context.tenant.slug}
+        project={context.project.slug}
+        ontologyBase={basePath}
+        actionsBase={basePath}
+        suggestions={copilotSuggestions}
+        title="订单 360 Copilot"
+      />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { BusinessHeader, LiveBadge } from "@/components/business/BusinessHeader";
+import { CopilotDock } from "@/components/copilot/CopilotDock";
 import { Badge, EmptyState, MetricCard, Panel } from "@/components/ontology/ui";
 import type { Tone } from "@/components/ontology/ui";
 import { formatDateTime } from "@/lib/format";
@@ -36,6 +37,11 @@ const STATUS_ORDER = [
 ];
 
 const PAGE_SIZE = 20;
+
+const COPILOT_SUGGESTIONS = [
+  'call list_object_types {}，列出本体中的对象类型',
+  'call query_objects {"objectType": "SalesOrder", "limit": 3}，总结这些订单的状态与金额',
+];
 
 export default async function OrderListPage({
   params,
@@ -291,6 +297,15 @@ export default async function OrderListPage({
         <span>Order 360 · read-only demo view</span>
         <span>订单 → 生产 → 质量 → 采购 → 库存 · 全链路下钻</span>
       </footer>
+
+      <CopilotDock
+        tenant={context.tenant.slug}
+        project={context.project.slug}
+        ontologyBase={basePath}
+        actionsBase={basePath}
+        suggestions={COPILOT_SUGGESTIONS}
+        title="订单 Copilot"
+      />
     </div>
   );
 }

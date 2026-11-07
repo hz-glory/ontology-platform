@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { BusinessHeader, LiveBadge } from "@/components/business/BusinessHeader";
+import { CopilotDock } from "@/components/copilot/CopilotDock";
 import { ActionLauncher } from "@/components/ontology/actions/ActionLauncher";
 import { Badge, EmptyState, MetricCard, Panel } from "@/components/ontology/ui";
 import type { ActionTypeIndex } from "@/lib/api";
@@ -56,6 +57,11 @@ const LEVEL_STYLES: Record<SupplyRiskLevel, { label: string }> = {
   medium: { label: "中" },
   low: { label: "低" },
 };
+
+const COPILOT_SUGGESTIONS = [
+  'call list_object_types {}，列出本体中的对象类型',
+  'call query_objects {"objectType": "PurchaseOrder", "limit": 5}，总结这些采购订单的延迟风险',
+];
 
 export default async function SupplyRiskPage({ params }: SupplyRiskPageProps) {
   const { tenant, project } = await params;
@@ -328,6 +334,15 @@ export default async function SupplyRiskPage({ params }: SupplyRiskPageProps) {
         <span>Supply Risk Board · supplier → PO → production → customer order</span>
         <span>延迟窗口 {formatNumber(summary.cohortPoCount)} 张 PO · 影响链样本 · 物料缺口按开放生产需求</span>
       </footer>
+
+      <CopilotDock
+        tenant={context.tenant.slug}
+        project={context.project.slug}
+        ontologyBase={basePath}
+        actionsBase={basePath}
+        suggestions={COPILOT_SUGGESTIONS}
+        title="供应链风险 Copilot"
+      />
     </div>
   );
 }
