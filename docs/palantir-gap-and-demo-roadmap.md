@@ -23,7 +23,7 @@
 | 数据接入 | PostgreSQL/REST/CSV 连接器、数据集剖析/质量指标、字段映射、增量同步、调度/重试、血缘已可用；缺 CDC、分页 REST、SFTP/对象存储与质量规则执行 | **中**（约 55%） |
 | 对象索引/查询 | JSONB + GIN + ILIKE；已具备文本属性搜索、相关度排序、单类型保存对象集、聚合与标量分面、pgvector 语义对象检索（hash-384/OpenAI）；仍缺物化宽表、跨类型对象集、tsvector/中文分词 | **中高**（约 70%） |
 | 动作写回 | outbox 只写不投递；没有外部系统适配器、重试/DLQ、补偿 | **弱**（约 20%） |
-| AI | 模型网关、Agent 工具循环、MCP 读写工具、提案审批、护栏与 6 个 golden 评测、语义对象检索（RAG v1）已可用；缺流式输出、真实模型端到端评测与自动重建索引 | **中高**（约 65%） |
+| AI | 模型网关、Agent 工具循环、MCP 读写工具、提案审批、护栏与 6 个 golden 评测、语义对象检索（RAG v1）、SSE turn 级流式已可用；缺 token 级流式、真实模型端到端评测与自动重建索引 | **中高**（约 65%） |
 | 治理 | 角色粗粒度、审计可写可查；classification/sensitive 未执行、无对象级权限、无分支/提案 | **弱**（约 25%） |
 | 应用体验 | 设计器、对象浏览器、动作表单、执行日志、图谱、运营控制塔 v1、订单 360 v1、质量调查工作台 v1、供应链风险板 v1、Copilot 侧栏 v1；缺同步/血缘页 | **中**（约 75%） |
 | 多租户/认证 | 明确延后；`AUTH_MODE=dev` 仅本地 | **暂不需要**（演示可用 dev） |
@@ -174,7 +174,7 @@
 |---|---|---|---|---|
 | 模型网关 | AIP model catalog | ✓ OpenAI-compatible + 确定性 mock；项目级配置、`secretRef`、成本/重试/telemetry | 多供应商配额与密钥轮换 | **P0** |
 | 工具注册 | Ontology tools | ✓ MCP 读/写工具 | 动作投影 + 幂等键 + 提案；builder profile/scope 待补 | **P0** |
-| Agent 运行时 | Agent Studio | ✓ 规划、工具调用、引用、提案、对话持久化、telemetry | 流式输出、异步长任务 | **P0** |
+| Agent 运行时 | Agent Studio | ✓ 规划、工具调用、引用、提案、对话持久化、telemetry、SSE turn 级流式 | token 级流式（需网关流式 API）、异步长任务 | **P0** |
 | RAG/检索 | AIP retrieval | ◐ 对象 embedding 检索（pgvector，手动 reindex）；权限过滤 + 引用可用 | 文档/语义层 embedding、自动重建、真实模型评测 | P1 |
 | 写操作审批 | Human-in-the-loop | ✓ MCP 提案→审批→执行 | 审批箱 UI 与高风险自批限制待补 | **P0** |
 | MCP runtime | Ontology MCP | ✓ `/mcp` + 发现 + `llms.txt` | API Key/scope/限流随 D9 | **P0** |
@@ -193,7 +193,7 @@
 | 运营控制塔 | Workshop/Quiver 替代 | ✗ | OTIF、在制品、设备、质量 | **P0** |
 | 质量调查工作台 | Investigation | ✓ | 缺陷聚合、根因假设、隔离动作 | **P0** |
 | 供应链风险板 | — | ✓ | 供应商延迟 → PO → BOM/库存 → 生产订单 → 客户订单；有界影响链样本 | **P0** |
-| Copilot 侧栏 | AIP Threads | ✓ | 业务页对话 + 工具轨迹 + 引用 + 审批提案卡；缺流式与历史 trace 回放 | **P0** |
+| Copilot 侧栏 | AIP Threads | ✓ | 业务页对话 + 工具轨迹 + 引用 + 审批提案卡；后端已有 SSE 流式端点，Web 前端尚未切换；缺历史 trace 回放 | **P0** |
 | 审批箱 | Action inbox | ✗ | E5 范围，演示可先用执行详情 | P1 |
 | 同步/血缘管理页 | Data Connection/Compass | ✗ | 连接、运行、错误、血缘 | **P0** |
 | 通知/收件箱 | Notifications | ✗ | 审批提醒、同步失败 | P1 |
@@ -356,8 +356,9 @@ D9 认证/多租户/产品化（原 E4）
 - [x] 模型网关：OpenAI-compatible + 本地模型；项目级配置；密钥引用 `secretRef`（`OPENAI_*`/`ODP_MODEL_*` 环境变量或部署密钥，不存明文）；token/成本/延迟记录；超时与重试。
 - [x] 工具注册 v1：对象/关系/动作契约 → JSON Schema 只读工具；按项目已发布 schema 动态生成。
 - [x] 动作工具 v1：`projections.mcp` 动作 → 写工具；必填幂等键、复用 ActionService 审批/规则/写回/审计；`proposal` 返回待审批提案；`mcp.tool_called` 审计。
-- [x] Agent 运行时 v1：规划 → 工具调用 → 引用 → 提案 → 等待审批；线程/消息/运行/模型调用持久化；工具轨迹与 usage；非流式。
-- [ ] Agent 流式输出与异步长任务。
+- [x] Agent 运行时 v1：规划 → 工具调用 → 引用 → 提案 → 等待审批；线程/消息/运行/模型调用持久化；工具轨迹与 usage。
+- [x] Agent 流式输出 v1：SSE turn 级事件（run_started/step_started/tool_result/citations/assistant_message/run_completed，失败发 run_failed），开流前 fail-fast 校验，客户端断开 turn 仍完成并落库。
+- [ ] token 级流式（需模型网关流式 API）、异步长任务。
 - [x] RAG v1：对象 embedding 检索（pgvector，mock/OpenAI provider）；权限过滤；引用带对象 ID；手动 reindex。
 - [ ] RAG v2：写入/发布自动重建索引、真实模型端到端评测。
 - [x] MCP runtime v1：Streamable HTTP `/mcp`（无状态 JSON-RPC：initialize/ping/tools/list/tools/call）、runtime 只读 profile、复用同一 service、`llms.txt` 与 `/api/v1/projects/{id}/mcp/tools`。

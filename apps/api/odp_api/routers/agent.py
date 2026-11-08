@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import json
+import queue
+import threading
+from collections.abc import Generator
+from queue import SimpleQueue
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Response
+from fastapi.responses import StreamingResponse
 
 from odp_api.agent_schemas import (
     AgentMessageCreateRequest,
@@ -18,7 +25,7 @@ from odp_api.agent_schemas import (
     ModelConfigResponse,
     ModelConfigUpdateRequest,
 )
-from odp_api.dependencies import AgentServiceDep, PrincipalDep, ZeroAllowedRevision
+from odp_api.dependencies import AgentServiceDep, PrincipalDep, SessionDep, ZeroAllowedRevision
 from odp_api.errors import ERROR_RESPONSES
 from odp_db.agent_service import (
     AgentMessageView,
@@ -143,6 +150,96 @@ def get_agent_run_endpoint(
     service: AgentServiceDep,
 ) -> AgentRunResponse:
     return _run_response(service.get_run(project_id, run_id, principal))
+
+
+@router.post(
+    "/projects/{project_id}/agent/threads/{thread_id}/messages/stream",
+    tags=["agent"],
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {}}}},
+)
+def stream_agent_message_endpoint(
+    project_id: UUID,
+    thread_id: UUID,
+    body: AgentMessageCreateRequest,
+    principal: PrincipalDep,
+    service: AgentServiceDep,
+    session: SessionDep,
+) -> StreamingResponse:
+    """Stream one agent turn as Server-Sent Events.
+
+    Auth, thread, model-configuration, and guardrail failures are validated up
+    front and return structured JSON errors. Everything after that is emitted
+    as ``event: <type>`` / ``data: <json>`` frames; the turn keeps running in a
+    worker thread even if the client disconnects, so the run is always
+    persisted.
+    """
+
+    service.prepare_send(project_id, thread_id, body.content, principal)
+
+    def event_stream() -> Generator[str, None, None]:
+        events: SimpleQueue[dict[str, Any] | None] = SimpleQueue()
+
+        def worker() -> None:
+            try:
+                service.send_message(
+                    project_id,
+                    thread_id,
+                    body.content,
+                    principal,
+                    event_sink=events.put,
+                )
+            except Exception as exc:  # noqa: BLE001 - terminal SSE error frame
+                events.put(
+                    {
+                        "type": "error",
+                        "errorCode": getattr(exc, "code", None) or "AGENT_RUN_FAILED",
+                        "message": getattr(exc, "message", None) or str(exc),
+                    }
+                )
+            finally:
+                events.put(None)
+
+        thread = threading.Thread(target=worker, name="agent-turn-stream", daemon=True)
+        thread.start()
+        try:
+            while True:
+                try:
+                    event = events.get(timeout=_STREAM_POLL_SECONDS)
+                except queue.Empty:
+                    if not thread.is_alive():
+                        break
+                    continue
+                if event is None:
+                    break
+                yield _sse_frame(event)
+        finally:
+            # The worker keeps running the turn even on client disconnect so
+            # the run always reaches its final persisted state.
+            thread.join()
+            while True:
+                try:
+                    if events.get_nowait() is None:
+                        break
+                except queue.Empty:
+                    break
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+_STREAM_POLL_SECONDS = 5
+
+
+def _sse_frame(event: dict[str, Any]) -> str:
+    name = str(event.get("type") or "message")
+    return f"event: {name}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
 
 
 def _thread_response(view: AgentThreadView) -> AgentThreadResponse:

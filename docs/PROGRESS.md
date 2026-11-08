@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-07
+> 最后更新：2026-11-08
 
 ## 1. 当前状态
 
@@ -10,7 +10,7 @@
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 当前分支    | `main`                                                                                                                                           |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime`                                                                                                   |
-| 当前里程碑   | D6 进行中：T1–T4 完成，T5 语义检索（pgvector/`semantic_search`）已完成，流式输出待做；D7 演示应用 T1–T5（控制塔、订单 360、质量调查、供应链风险板、Copilot 侧栏）已完成；下一步 D6-T5 流式输出与评测扩展，然后 D8 演示硬化 |
+| 当前里程碑   | D6 进行中：T1–T4 完成，T5 语义检索（pgvector/`semantic_search`）与 Agent 流式输出（SSE turn 级事件）已完成；D7 演示应用 T1–T5（控制塔、订单 360、质量调查、供应链风险板、Copilot 侧栏）已完成；下一步 D6-T5 token 级流式/异步长任务（可选），然后 D8 演示硬化 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                                                                                                                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                                                                                                                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                                                                                                                         |
@@ -21,7 +21,12 @@
 
 ### 本轮已完成
 
-- **D6-T5（进行中）：语义检索（RAG 检索层）已完成，流式输出待做**
+- **D6-T5（进行中）：Agent 流式输出（SSE turn 级事件）已完成，token 级流式/异步长任务待做**
+  - 服务层：`AgentService.send_message` 增加可选 `event_sink` 回调，逐事件上报 turn 进展：`run_started` → `step_started` → `tool_result`（含 status/latency/proposal/error）→ `citations` → `assistant_message` → `run_completed`；护栏拦截与失败路径上报 `run_failed`（含错误码）。事件为副作用通道，turn 持久化结果与原来完全一致（测试断言事件序列 + 库内消息序列不变）。
+  - API：新增 `POST /api/v1/projects/{id}/agent/threads/{tid}/messages/stream`，`text/event-stream` 响应，每事件一帧 `event: <type>\ndata: <json>`；鉴权/线程/模型禁用/护栏在开流前fail-fast为结构化 JSON 错误；turn 在 worker 线程中执行，客户端断开也会跑完并落库（run 不会停留在 running）。`prepare_send` 提供无副作用预校验。
+  - 限制：v1 是 turn 级事件流，不含 token 增量（网关 complete() 仍为整段响应，需网关流式 API 才可 token 级）；Web Copilot 尚未接入 SSE（下一轮）；异步长任务未开始；事件含 arguments 摘要，工具原始 payload 不在流中回放。
+  - 测试：`tests/test_api_agent_stream.py` 4 项（事件顺序、错误帧、失败前置 JSON 错误、OpenAPI）与 `tests/test_agent_service_pg.py` 2 项扩展（真实 mock turn 的事件序列、护栏 run_failed）；全量 make check 见验收记录。
+- **D6-T5（进行中）：语义检索（RAG 检索层）已完成**
   - 数据模型：迁移 `0016_semantic_search` 新增 `object_embeddings` 表，embedding 以 JSON 数组存储、查询时 cast 为 pgvector `vector`，同一表可服务不同维度/模型的 provider；行按 project/object type/provider/model/dimensions 唯一。`docker-compose.yml` 的 Postgres 镜像换为 `pgvector/pgvector:pg16`；本机 `/tmp` 独立 PG 已安装 pgvector 扩展。
   - 服务层（`packages/db/odp_db/embedding_service.py`）：`SemanticSearchService` 提供 `reindex_object_type`/`stats`/`search`。文本源为 title + 主键 + 已发布本体中的可检索文本属性（与对象搜索一致的 `_TEXT_TYPE_NAMES`），属性按声明顺序直接拼接；索引走已发布本体 + 非归档对象，单次 reindex 上限 50,000 对象、批 128。
   - Provider：确定性 `mock`（hash-384，token+CJK 二元 hash 加权）与 OpenAI-compatible `openai`（默认 `text-embedding-3-small`，密钥只经环境变量引用，不落库）；`ODP_EMBEDDING_*` 环境变量配置。查询向量与索引维度不一致返回 `EMBEDDING_DIMENSION_MISMATCH` 提示先重建索引。
@@ -31,7 +36,7 @@
   - Agent：`semantic_search` 结果生成 citations（对象类型 + 主键），mock provider 在用户消息含"语义/相似/类似/模糊/相关"时路由到 `semantic_search`，其余仍走 `query_objects`；模型网关增加 semantic 结果的自然语言摘要。
   - 评测：manufacturing 场景集新增 `semantic-defects`（期望 `semantic_search` + `DEF-` 引用前缀）；质量调查 Copilot 建议新增语义检索示例。
   - 测试：`tests/test_embedding_service.py`（provider/settings/错误映射）、`tests/test_semantic_search_pg.py`（真实 PG 上的索引/检索/隔离/维度冲突/降级）、`tests/test_api_semantic.py`（API 契约/权限/OpenAPI）、`tests/test_mcp_runtime*.py` 扩展、`tests/test_agent_service_pg.py` 语义引用；全量 `make check` **526 passed**，ruff/mypy/schema 通过。
-  - 限制：对象写入/发布不自动重建索引（需手动 reindex 或后续挂 worker）；mock embedding 是词面 hash，不是真实语义；未做真实模型 provider 的端到端评测；流式输出（SSE）尚未开始。
+  - 限制：对象写入/发布不自动重建索引（需手动 reindex 或后续挂 worker）；mock embedding 是词面 hash，不是真实语义；未做真实模型 provider 的端到端评测；RAG 部分不含流式（流式见上条）。
 - **D7-T5 完成：Copilot 侧栏**
   - 新组件 `components/copilot/CopilotDock`（客户端）：业务页面右下角固定入口，展开为右侧对话坞，可收起；每个业务应用有独立标题（控制塔 Copilot / 订单 Copilot / 订单 360 Copilot / 质量 Copilot / 供应链风险 Copilot）。
   - 对话：线程列表（下拉切换 + 新建）、用户 / 助手气泡、发送后先乐观展示用户消息再等待 turn 返回；历史线程按消息持久化渲染（user / tool / assistant）。
@@ -1519,7 +1524,16 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 评测：`agent-eval.discrete-manufacturing.yaml` 新增 `semantic-defects` 案例；`make agent-eval` **6/6 passed**（含 5 条 `DEF-` 引用），零售 `--project retail-supply-chain` **5/5 passed**。
 - 验证：演示库 reindex PurchaseOrder（800）与 Defect（5,983）各约 3 秒；中文查询检索簇正确（“表面划伤的缺陷” top-3 命中 score≈0.6-0.6、“电气接线故障” score≈0.58）；Web 质量调查 Copilot 建议含语义检索示例。
 - 测试：`tests/test_embedding_service.py` 14 项、`tests/test_semantic_search_pg.py` 12 项、`tests/test_api_semantic.py` 6 项、`tests/test_mcp_runtime{,_pg}.py` 扩展至 16/11 项、`tests/test_agent_service_pg.py` 12 项；全量 `make check`（`ODP_TEST_DATABASE_URL` 指向 `/tmp` socket）**526 passed**，ruff/mypy/schema 通过，`alembic check` 无漂移。
-- 限制：对象写入/本体发布不自动重建索引（手动 reindex，或后续挂到 worker/事件）；mock embedding 是词面 hash，近似不换说法；“焊接不良的问题”vs“焊缝存在气孔”这类转述仍会漏检；未对真实模型 provider 做端到端评测；流式输出（SSE）尚未开始。
+- 限制：对象写入/本体发布不自动重建索引（手动 reindex，或后续挂到 worker/事件）；mock embedding 是词面 hash，近似不换说法；“焊接不良的问题”vs“焊缝存在气孔”这类转述仍会漏检；未对真实模型 provider 做端到端评测；RAG 部分不含流式（流式见下条 §9.28）。
+
+### 9.28 D6-T5 交付记录：Agent 流式输出（SSE turn 级事件）（2026-11-08）
+
+- 服务层：`AgentService.send_message` 新增 keyword-only `event_sink: Callable[[dict], None] | None`；事件顺序固定为 `run_started`（runId/threadId/provider/model/userMessageId）→ `step_started` → `tool_result`（step/tool/status/latencyMs/proposal/executionId/error）→ `citations`（累计快照）→（多步重复中间三类）→ `assistant_message`（messageId/content）→ `run_completed`（status/steps/usage/citations/proposals）；护栏拦截与失败路径发 `run_failed`（errorCode/message）。新增 `_emit` 辅助与 `prepare_send` 无副作用预校验（原护栏 raise 改为“先记录违规再抛出”以支撑事件上报）。
+- API：`POST /api/v1/projects/{id}/agent/threads/{tid}/messages/stream` 返回 `text/event-stream`，每事件一帧 `event: <type>\ndata: <json>`（`_sse_frame`）；turn 在 worker 线程 + `SimpleQueue` 中执行，生成器 `finally` join 线程，客户端断开 turn 也会跑完并持久化；轮询超时 `_STREAM_POLL_SECONDS = 5`；鉴权/线程/模型禁用/护栏在开流前 fail-fast 为结构化 JSON 错误。
+- 语义：事件是纯副作用通道，持久化与非流式完全一致；原 `POST .../messages` 端点不变，仍是默认同步接口。
+- 测试：`tests/test_api_agent_stream.py` 4 项（事件顺序、错误帧、开流前校验 JSON 错误、OpenAPI 发布）；`tests/test_agent_service_pg.py` 扩至 14 项（新增真实 mock turn 的 7 事件序列 + 持久化不变断言、护栏块 `run_failed`/`PROMPT_INJECTION_DETECTED`）。
+- 验证：全量 `make check`（`ODP_TEST_DATABASE_URL` 指向 `/tmp` socket）**532 passed**（526+6），ruff/mypy/schema 通过，`alembic check` 无漂移；live 冒烟（演示项目，mock provider）创建线程后 POST stream 端点，返回精确 7 帧序列（`run_started → step_started → tool_result → citations → step_started → assistant_message → run_completed`），`run_completed` status=succeeded、steps=2、citations=5，线程详情消息序列 user/tool/assistant 与非流式一致；冒烟线程已清理。
+- 限制：v1 为 turn 级事件，非 token 级（网关 `complete()` 仍是整段响应）；Web Copilot 未接 SSE（下一轮）；异步长任务未开始；mock 网关查询类型匹配是“类型名出现在消息中”，未命中时回退列表首个类型（既有行为，流式未改变）。
 
 ## 10. 环境恢复提示
 
@@ -1678,7 +1692,8 @@ npm run build
   - [x] T3 模型网关与 Agent 运行时
   - [x] T4 确定性护栏与 golden 评测（注入/raw SQL/自批、工具输出隔离、`make agent-eval`）
   - [ ] T5 RAG/检索、流式输出与评测扩展
-    - [x] 语义检索：pgvector、embedding 服务、`semantic_search` MCP 工具、REST API、Agent 引用与 mock 路由（流式输出与真实 provider 评测仍待做）
+    - [x] 语义检索：pgvector、embedding 服务、`semantic_search` MCP 工具、REST API、Agent 引用与 mock 路由（真实 provider 评测仍待做）
+    - [x] 流式输出 v1：SSE turn 级事件端点 + 服务层 event_sink（token 级流式与异步长任务仍待做）
 - [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot
   - [x] T1 运营控制塔：KPI + 生产/质量/设备/供应商/库存面板 + 风险清单下钻
   - [x] T2 订单 360：销售订单 → BOM/库存/采购 → 生产工单/质量 → 跨系统时间线 + 风险清单下钻

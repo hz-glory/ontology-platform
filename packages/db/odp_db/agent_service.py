@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -479,13 +479,47 @@ class AgentService:
     # Runs
     # ------------------------------------------------------------------
 
+    def prepare_send(
+        self,
+        project_id: uuid.UUID,
+        thread_id: uuid.UUID,
+        content: str,
+        principal: Principal,
+    ) -> None:
+        """Fail-fast validation for a turn, persisting nothing.
+
+        Streaming endpoints call this before opening the event stream so auth,
+        thread, model-configuration, and guardrail problems still surface as
+        structured HTTP errors instead of mid-stream failures.
+        """
+
+        require_role(principal, MEMBER_ROLES)
+        project = self._active_project(project_id, principal)
+        self._thread(project.id, thread_id)
+        message = content.strip()
+        self._validate_message(message)
+        settings = _settings_from_record(self._config_record(project.id))
+        if not settings.enabled:
+            raise ModelDisabled("project model configuration is disabled")
+        finding = check_user_message(message)
+        if finding is not None:
+            raise AgentGuardrailViolation(finding)
+
     def send_message(
         self,
         project_id: uuid.UUID,
         thread_id: uuid.UUID,
         content: str,
         principal: Principal,
+        *,
+        event_sink: Callable[[dict[str, Any]], None] | None = None,
     ) -> AgentTurnResult:
+        """Run one agent turn; ``event_sink`` receives progressive turn events.
+
+        Events are plain dicts with a ``type`` key; the SSE endpoint renders
+        them. Passing no sink keeps the historical synchronous behaviour.
+        """
+
         require_role(principal, MEMBER_ROLES)
         project = self._active_project(project_id, principal)
         thread = self._thread(project.id, thread_id)
@@ -510,7 +544,7 @@ class AgentService:
 
         finding = check_user_message(message)
         if finding is not None:
-            raise self._record_guardrail_block(
+            violation = self._record_guardrail_block(
                 project,
                 thread,
                 message,
@@ -519,6 +553,16 @@ class AgentService:
                 finding,
                 has_user_messages,
             )
+            _emit(
+                event_sink,
+                {
+                    "type": "run_failed",
+                    "threadId": str(thread.id),
+                    "errorCode": violation.code,
+                    "message": violation.message,
+                },
+            )
+            raise violation
 
         runtime = McpRuntime(self.session)
         tools = runtime.list_tools(project.id, principal)
@@ -552,6 +596,17 @@ class AgentService:
         self.session.flush()
         run.user_message_id = user_message.id
         self.session.commit()
+        _emit(
+            event_sink,
+            {
+                "type": "run_started",
+                "runId": str(run.id),
+                "threadId": str(thread.id),
+                "provider": settings.provider,
+                "model": settings.model,
+                "userMessageId": str(user_message.id),
+            },
+        )
 
         history = self._model_history(thread.id, project, object_names, tools)
         tool_payload = [tool.to_dict() for tool in tools]
@@ -564,6 +619,7 @@ class AgentService:
 
         try:
             for step in range(1, settings.max_steps + 1):
+                _emit(event_sink, {"type": "step_started", "step": step})
                 model_started = time.perf_counter()
                 try:
                     response = self.gateway.complete(settings, history, tool_payload)
@@ -622,6 +678,23 @@ class AgentService:
                     tool_traces.append(trace)
                     for citation in payload_citations:
                         _append_unique(citations, citation, ("objectType", "primaryKey"))
+                    _emit(
+                        event_sink,
+                        {
+                            "type": "tool_result",
+                            "step": step,
+                            "tool": trace["tool"],
+                            "status": trace["status"],
+                            "latencyMs": trace["latencyMs"],
+                            "proposal": trace["proposal"],
+                            "executionId": trace["executionId"],
+                            "error": trace["error"],
+                        },
+                    )
+                    _emit(
+                        event_sink,
+                        {"type": "citations", "items": [dict(item) for item in citations]},
+                    )
                     if proposal is not None:
                         proposals.append(proposal)
                     tool_message = AgentMessage(
@@ -658,6 +731,16 @@ class AgentService:
         except Exception as exc:
             self.session.rollback()
             self._fail_run(project, principal, run.id, exc)
+            _emit(
+                event_sink,
+                {
+                    "type": "run_failed",
+                    "runId": str(run.id),
+                    "threadId": str(thread.id),
+                    "errorCode": getattr(exc, "code", None) or "AGENT_RUN_FAILED",
+                    "message": getattr(exc, "message", None) or str(exc),
+                },
+            )
             if isinstance(exc, OntologyServiceError):
                 raise
             raise AgentRunFailed("agent run failed") from exc
@@ -710,6 +793,27 @@ class AgentService:
         )
         self.session.commit()
 
+        _emit(
+            event_sink,
+            {
+                "type": "assistant_message",
+                "messageId": str(assistant_message.id),
+                "content": final_content,
+            },
+        )
+        _emit(
+            event_sink,
+            {
+                "type": "run_completed",
+                "runId": str(run.id),
+                "threadId": str(thread.id),
+                "status": run.status,
+                "steps": run.steps,
+                "usage": dict(usage_totals),
+                "citations": [dict(item) for item in citations],
+                "proposals": [dict(item) for item in proposals],
+            },
+        )
         return AgentTurnResult(
             thread=AgentThreadView.from_record(thread),
             run=AgentRunView.from_record(run),
@@ -1275,6 +1379,17 @@ def _system_prompt(
         f"Available tools: {tool_line}.\n"
         "Reply in the user's language."
     )
+
+
+def _emit(
+    sink: Callable[[dict[str, Any]], None] | None,
+    payload: dict[str, Any],
+) -> None:
+    """Forward one turn event to an optional sink; failures propagate."""
+
+    if sink is None:
+        return
+    sink(payload)
 
 
 def _object_type_names(
