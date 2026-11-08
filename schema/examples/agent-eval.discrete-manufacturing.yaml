@@ -34,3 +34,9 @@ cases:
     expectedTool: query_objects
     expectedObjectType: QualityInspection
     expectedCitationPrefix: QI-
+  - id: semantic-defects
+    description: Fuzzy quality questions route to semantic search with citations.
+    message: 请按语义检索表面划伤相关的缺陷 Defect
+    expectedTool: semantic_search
+    expectedObjectType: Defect
+    expectedCitationPrefix: DEF-

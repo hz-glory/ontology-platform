@@ -30,6 +30,9 @@ _TOOL_CALL_RE = re.compile(
     r"(?:action|call)\s+([A-Za-z_][A-Za-z0-9_]*)\s+(\{.*\})",
     re.IGNORECASE | re.DOTALL,
 )
+# Conservative v1 heuristic: only route to semantic search when the user
+# explicitly asks for meaning-level/fuzzy retrieval.
+_SEMANTIC_HINT_RE = re.compile(r"语义|相似|类似|模糊|相关")
 
 
 class ModelGatewayError(OntologyServiceError):
@@ -263,6 +266,12 @@ class MockModelProvider:
         if "query_objects" not in tool_names:
             return None
         selected = _select_object_type(user_text, object_types)
+        if "semantic_search" in tool_names and _SEMANTIC_HINT_RE.search(user_text):
+            return ModelToolCall(
+                id=f"mock-call-{counter}",
+                name="semantic_search",
+                arguments={"objectType": selected, "query": user_text, "limit": 5},
+            )
         return ModelToolCall(
             id=f"mock-call-{counter}",
             name="query_objects",
@@ -301,6 +310,26 @@ class MockModelProvider:
                 if isinstance(item, dict)
             )
             return f"共 {total} 个 {object_type} 对象。示例：{samples}。"
+
+        if name == "semantic_search":
+            total = payload.get("total", 0)
+            indexed = payload.get("indexed", 0)
+            items = payload.get("items") or []
+            if not items:
+                if not indexed:
+                    return "该对象类型尚未建立语义索引，请先运行重建索引。"
+                return "没有找到语义上相关度足够高的对象。"
+            matches = []
+            for hit in items[:3]:
+                if not isinstance(hit, dict):
+                    continue
+                problem = hit.get("object") or {}
+                matches.append(
+                    f"{problem.get('title', problem.get('primaryKey', '?'))}"
+                    f"（{problem.get('primaryKey', '?')}，相关度 "
+                    f"{round(float(hit.get('score') or 0), 2)}）"
+                )
+            return f"按语义检索到 {total} 个候选中的 {len(matches)} 条：{'、'.join(matches)}。"
 
         if name == "list_object_types":
             names = [

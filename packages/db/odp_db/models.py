@@ -1330,3 +1330,60 @@ class ModelCall(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class ObjectEmbedding(TimestampMixin, Base):
+    """Semantic embedding of one object instance for RAG retrieval.
+
+    Embeddings are stored as JSON arrays and cast to ``vector`` at query time
+    so one table can serve providers with different dimensions. Rows are
+    project- and provider/model-scoped; ``dimensions`` mirrors the vector
+    length and guards queries against mixed-dimension scans.
+    """
+
+    __tablename__ = "object_embeddings"
+    __table_args__ = (
+        CheckConstraint("dimensions >= 1", name="ck_object_embeddings_dimensions_positive"),
+        UniqueConstraint(
+            "project_id",
+            "object_type",
+            "primary_key",
+            "provider",
+            "model",
+            name="uq_object_embeddings_object_model",
+        ),
+        Index("ix_object_embeddings_project_type", "project_id", "object_type"),
+        Index(
+            "ix_object_embeddings_project_model",
+            "project_id",
+            "provider",
+            "model",
+            "dimensions",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    object_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("objects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    object_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    primary_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    dimensions: Mapped[int] = mapped_column(Integer, nullable=False, default=384)
+    source_text: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(JSONB, nullable=False)

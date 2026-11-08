@@ -18,6 +18,7 @@ from typing import Any, Literal
 
 from odp_core.auth import AuthenticationError, AuthorizationError, Principal
 from odp_db.action_service import ActionExecutionView, ActionService
+from odp_db.embedding_service import SemanticSearchService
 from odp_db.models import AuditEvent, Project
 from odp_db.object_service import (
     ObjectFilter,
@@ -108,6 +109,7 @@ class McpRuntime:
         self._ontology = OntologyService(session)
         self._objects = ObjectService(session)
         self._actions = ActionService(session)
+        self._semantic = SemanticSearchService(session)
 
     # ------------------------------------------------------------------
     # Discovery
@@ -233,6 +235,42 @@ class McpRuntime:
                         "primaryKey": {"type": "string"},
                     },
                     required=["objectType", "primaryKey"],
+                ),
+            ),
+            McpTool(
+                name="semantic_search",
+                title="Semantic search",
+                description=(
+                    "Retrieve object instances by meaning using embeddings, not just "
+                    "keyword matching. Best for fuzzy Chinese questions such as "
+                    "'表面划伤的缺陷'. Requires the object type to be indexed first "
+                    "(semantic index must exist); falls back to query_objects when "
+                    "the index is empty."
+                ),
+                input_schema=_schema(
+                    {
+                        "objectType": {
+                            "type": "string",
+                            "description": "Object type API name.",
+                        },
+                        "query": {
+                            "type": "string",
+                            "description": "Natural-language query text.",
+                        },
+                        "limit": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100,
+                            "default": 10,
+                        },
+                        "minScore": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "description": "Minimum cosine similarity to keep (0-1).",
+                        },
+                    },
+                    required=["objectType", "query"],
                 ),
             ),
             McpTool(
@@ -611,6 +649,41 @@ class McpRuntime:
         _reject_unknown(arguments, {"objectType", "primaryKey"})
         view = self._objects.get_object(project_id, object_type, primary_key, principal)
         return {"object": view.to_dict()}
+
+    def _semantic_search(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        object_type = _require_string(arguments, "objectType")
+        _reject_unknown(arguments, {"objectType", "query", "limit", "minScore"})
+        query = _require_string(arguments, "query")
+        limit = _optional_int(arguments, "limit", default=10)
+        min_score = arguments.get("minScore", 0.0)
+        if isinstance(min_score, bool) or not isinstance(min_score, (int, float)):
+            raise McpToolFailure(
+                "INVALID_ARGUMENTS",
+                "minScore must be a number",
+                details=[{"field": "minScore"}],
+            )
+        result = self._semantic.search(
+            project_id,
+            object_type,
+            query,
+            principal,
+            limit=limit,
+            min_score=float(min_score),
+        )
+        return {
+            "objectType": object_type,
+            "total": result.total,
+            "indexed": result.indexed,
+            "provider": result.provider,
+            "model": result.model,
+            "dimensions": result.dimensions,
+            "items": [{"score": hit.score, "object": hit.view.to_dict()} for hit in result.items],
+        }
 
     def _list_links(
         self,
@@ -1124,6 +1197,7 @@ _HANDLERS = {
     "describe_object_type": McpRuntime._describe_object_type,
     "query_objects": McpRuntime._query_objects,
     "get_object": McpRuntime._get_object,
+    "semantic_search": McpRuntime._semantic_search,
     "list_links": McpRuntime._list_links,
     "list_actions": McpRuntime._list_actions,
     "describe_action": McpRuntime._describe_action,

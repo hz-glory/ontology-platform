@@ -21,9 +21,9 @@
 | 动作运行时 | 参数校验、CEL、声明式规则、事务、幂等、审计、outbox 写入、审批、执行日志 | **较强**（约 60%） |
 | 对象数据 | JSONB 对象表、revision、软删除、手工表单、CSV 导入、关系表、列表筛选 | **中**（约 40%） |
 | 数据接入 | PostgreSQL/REST/CSV 连接器、数据集剖析/质量指标、字段映射、增量同步、调度/重试、血缘已可用；缺 CDC、分页 REST、SFTP/对象存储与质量规则执行 | **中**（约 55%） |
-| 对象索引/查询 | JSONB + GIN + ILIKE；已具备文本属性搜索、相关度排序、单类型保存对象集、聚合与标量分面；仍缺物化宽表、跨类型对象集、tsvector/中文分词与语义检索 | **中**（约 60%） |
+| 对象索引/查询 | JSONB + GIN + ILIKE；已具备文本属性搜索、相关度排序、单类型保存对象集、聚合与标量分面、pgvector 语义对象检索（hash-384/OpenAI）；仍缺物化宽表、跨类型对象集、tsvector/中文分词 | **中高**（约 70%） |
 | 动作写回 | outbox 只写不投递；没有外部系统适配器、重试/DLQ、补偿 | **弱**（约 20%） |
-| AI | 模型网关、Agent 工具循环、MCP 读写工具、提案审批、护栏与 5 个 golden 评测已可用；缺 RAG/embedding、流式与评测扩展 | **中**（约 55%） |
+| AI | 模型网关、Agent 工具循环、MCP 读写工具、提案审批、护栏与 6 个 golden 评测、语义对象检索（RAG v1）已可用；缺流式输出、真实模型端到端评测与自动重建索引 | **中高**（约 65%） |
 | 治理 | 角色粗粒度、审计可写可查；classification/sensitive 未执行、无对象级权限、无分支/提案 | **弱**（约 25%） |
 | 应用体验 | 设计器、对象浏览器、动作表单、执行日志、图谱、运营控制塔 v1、订单 360 v1、质量调查工作台 v1、供应链风险板 v1、Copilot 侧栏 v1；缺同步/血缘页 | **中**（约 75%） |
 | 多租户/认证 | 明确延后；`AUTH_MODE=dev` 仅本地 | **暂不需要**（演示可用 dev） |
@@ -145,7 +145,7 @@
 | 物化索引 | OSv2 index | ✗ | 列表/关系查询主要靠 JSONB GIN | P1 |
 | 对象集与聚合 | Object Set | ◐ 数值/时间/文本聚合与 group by；单类型保存视图；文本属性搜索；标量属性分面；内置指标目录 | 跨类型集合、可配置 KPI 模板、共享权限、多值/区间分面 | P1 |
 | 全文/模糊检索 | Search | ◐ title/PK ILIKE + pg_trgm 可选 | 无中文分词、属性级搜索、排序相关性 | P1 |
-| 语义检索 | Vector property / RAG | ✗ | 无 pgvector/embedding | P1 |
+| 语义检索 | Vector property / RAG | ◐ pgvector 语义对象检索 v1（hash-384/OpenAI，手动 reindex） | 对象写入/发布自动重建索引、真实模型端到端评测、语义层（概念/指标）RAG | P1 |
 | 历史/时间旅行 | Dataset transactions | ◐ 对象 revision + 审计 | 无对象历史视图、无快照回放 | P2 |
 | 附件/媒体 | Media reference | ✗ schema 有类型 | 无对象存储、无预览 | P2 |
 | 时间序列/geotime | Time series | ✗ | 制造业传感器需要 | P2 |
@@ -175,7 +175,7 @@
 | 模型网关 | AIP model catalog | ✓ OpenAI-compatible + 确定性 mock；项目级配置、`secretRef`、成本/重试/telemetry | 多供应商配额与密钥轮换 | **P0** |
 | 工具注册 | Ontology tools | ✓ MCP 读/写工具 | 动作投影 + 幂等键 + 提案；builder profile/scope 待补 | **P0** |
 | Agent 运行时 | Agent Studio | ✓ 规划、工具调用、引用、提案、对话持久化、telemetry | 流式输出、异步长任务 | **P0** |
-| RAG/检索 | AIP retrieval | ✗ | 对象/文档 embedding、权限过滤、引用 | P1 |
+| RAG/检索 | AIP retrieval | ◐ 对象 embedding 检索（pgvector，手动 reindex）；权限过滤 + 引用可用 | 文档/语义层 embedding、自动重建、真实模型评测 | P1 |
 | 写操作审批 | Human-in-the-loop | ✓ MCP 提案→审批→执行 | 审批箱 UI 与高风险自批限制待补 | **P0** |
 | MCP runtime | Ontology MCP | ✓ `/mcp` + 发现 + `llms.txt` | API Key/scope/限流随 D9 | **P0** |
 | 评测 | AIP Evals | ✓ v1：5 个制造业 golden + 5 个 CI 场景，确定性 mock，`make agent-eval` | 扩展场景、工具调用准确率统计、真实模型回归 | P1 |
@@ -343,6 +343,8 @@ D9 认证/多租户/产品化（原 E4）
 - [x] 搜索 v1：标题/主键/文本属性大小写不敏感匹配、通配符转义、相关度排序（精确 → 前缀 → 包含 → 属性）、显式排序覆盖、pg_trgm 标题/主键索引。
 - [x] 分面：最多 3 个标量属性计数、复用搜索/筛选、空值省略、计数倒序/值升序稳定排序、分面 API 与 Web 分面面板。
 - [ ] 搜索 v2：tsvector/中文分词、搜索范围配置。
+- [x] 语义检索 v1：`object_embeddings` + pgvector、mock/OpenAI provider、`semantic_search` MCP 工具与 REST、agent citations、评测案例；手动 reindex 后可用。
+- [ ] 语义检索 v2：写入/发布自动重建索引、真实模型端到端评测。
 - [ ] 扩展分面：多值/区间/跨类型分面与权限裁剪。
 - [x] KPI 视图：订单按时交付率、OEE、缺陷率、库存可用率、供应商满足率；项目隔离、可用性/无数据处理、API 与 Web 指标页。
 - [ ] KPI 增强：时间窗口/趋势、目标配置、正式 OTIF/OEE/库存周转口径。
@@ -356,7 +358,8 @@ D9 认证/多租户/产品化（原 E4）
 - [x] 动作工具 v1：`projections.mcp` 动作 → 写工具；必填幂等键、复用 ActionService 审批/规则/写回/审计；`proposal` 返回待审批提案；`mcp.tool_called` 审计。
 - [x] Agent 运行时 v1：规划 → 工具调用 → 引用 → 提案 → 等待审批；线程/消息/运行/模型调用持久化；工具轨迹与 usage；非流式。
 - [ ] Agent 流式输出与异步长任务。
-- [ ] RAG：对象标题/描述/备注/文档 embedding（pgvector）；权限过滤；引用必须带对象 ID。
+- [x] RAG v1：对象 embedding 检索（pgvector，mock/OpenAI provider）；权限过滤；引用带对象 ID；手动 reindex。
+- [ ] RAG v2：写入/发布自动重建索引、真实模型端到端评测。
 - [x] MCP runtime v1：Streamable HTTP `/mcp`（无状态 JSON-RPC：initialize/ping/tools/list/tools/call）、runtime 只读 profile、复用同一 service、`llms.txt` 与 `/api/v1/projects/{id}/mcp/tools`。
 - [x] MCP 动作工具：动作投影 `toolName`、必填幂等键、提案 → 审批 → 执行复用 ActionService、`mcp.tool_called` 审计。
 - [ ] MCP builder profile 与 API Key/scope/速率限制（API Key 随 D9）。

@@ -18,6 +18,7 @@ from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
 from odp_core.ontology import load_document
 from odp_db.action_service import ActionService
+from odp_db.embedding_service import SemanticSearchService
 from odp_db.mcp_runtime import McpRuntime, McpToolFailure, ScopedMcpRuntime
 from odp_db.models import (
     ActionApproval,
@@ -233,6 +234,7 @@ def test_catalog_uses_published_retail_ontology(context: Context) -> None:
         "describe_object_type",
         "query_objects",
         "get_object",
+        "semantic_search",
         "list_links",
         "list_actions",
         "describe_action",
@@ -474,3 +476,54 @@ def test_missing_object_is_a_structured_tool_failure(context: Context) -> None:
         )
 
     assert exc.value.code == "OBJECT_NOT_FOUND"
+
+
+def test_catalog_includes_semantic_search_tool(context: Context) -> None:
+    with _session() as session:
+        tools = McpRuntime(session).list_tools(context.project_id, context.principal)
+
+    tool = next(tool for tool in tools if tool.name == "semantic_search")
+    assert tool.read_only is True
+    assert tool.input_schema["required"] == ["objectType", "query"]
+
+
+def test_semantic_search_tool_returns_hits_after_reindex(context: Context) -> None:
+    with _session() as session:
+        ObjectService(session).create_object(
+            context.project_id,
+            "Refund",
+            _refund_data(),
+            context.principal,
+            idempotency_key="mcp-semantic-refund",
+        )
+        SemanticSearchService(session).reindex_object_type(
+            context.project_id, "Refund", context.principal
+        )
+
+    with _session() as session:
+        payload = McpRuntime(session).call_tool(
+            context.project_id,
+            "semantic_search",
+            {"objectType": "Refund", "query": "damaged item", "limit": 5},
+            context.principal,
+        )
+
+    assert payload["indexed"] >= 1
+    assert payload["total"] == 1
+    assert len(payload["items"]) == 1
+    assert payload["items"][0]["score"] >= 0
+    assert payload["items"][0]["object"]["primaryKey"] == "RF-1"
+
+
+def test_semantic_search_tool_with_missing_arguments_is_structured_error(
+    context: Context,
+) -> None:
+    with _session() as session, pytest.raises(McpToolFailure) as exc:
+        McpRuntime(session).call_tool(
+            context.project_id,
+            "semantic_search",
+            {"objectType": "Refund"},
+            context.principal,
+        )
+
+    assert exc.value.code == "INVALID_ARGUMENTS"

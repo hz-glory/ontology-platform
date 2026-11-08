@@ -320,6 +320,7 @@ def test_catalog_is_derived_from_published_schema(runtime: McpRuntime) -> None:
         "describe_object_type",
         "query_objects",
         "get_object",
+        "semantic_search",
         "list_links",
         "list_actions",
         "describe_action",

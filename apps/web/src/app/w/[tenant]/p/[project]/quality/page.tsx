@@ -61,6 +61,7 @@ const LEVEL_STYLES: Record<
 const COPILOT_SUGGESTIONS = [
   'call list_object_types {}，列出本体中的对象类型',
   'call query_objects {"objectType": "Defect", "limit": 5}，总结缺陷分布与常见根因',
+  'call semantic_search {"objectType": "Defect", "query": "表面划伤相关的缺陷", "limit": 5}，按语义查找相似缺陷',
   'call list_actions {}，说明有哪些受治理的可用动作',
 ];
 

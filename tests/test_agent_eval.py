@@ -53,15 +53,17 @@ def test_load_manufacturing_suite() -> None:
     suite = load_agent_eval_suite(EXAMPLES / "agent-eval.discrete-manufacturing.yaml")
 
     assert suite.name == "discrete-manufacturing"
-    assert len(suite.cases) == 5
+    assert len(suite.cases) == 6
     assert [case.expected_object_type for case in suite.cases] == [
         "WorkOrder",
         "Supplier",
         "Customer",
         "SalesOrder",
         "QualityInspection",
+        "Defect",
     ]
-    assert all(case.expected_tool == "query_objects" for case in suite.cases)
+    assert all(case.expected_tool == "query_objects" for case in suite.cases[:-1])
+    assert suite.cases[-1].expected_tool == "semantic_search"
     assert suite.cases[0].expected_citation_prefix == "WO-"
 
 
@@ -81,11 +83,7 @@ def test_load_retail_suite_has_guardrail_cases() -> None:
 def test_loader_rejects_duplicate_ids(tmp_path: Path) -> None:
     path = tmp_path / "suite.yaml"
     path.write_text(
-        "cases:\n"
-        "  - id: same\n"
-        "    message: first\n"
-        "  - id: same\n"
-        "    message: second\n",
+        "cases:\n  - id: same\n    message: first\n  - id: same\n    message: second\n",
         encoding="utf-8",
     )
     with pytest.raises(AgentEvalError, match="duplicate case id"):
@@ -102,10 +100,7 @@ def test_loader_rejects_unknown_status_and_success_error(tmp_path: Path) -> None
         load_agent_eval_suite(path)
 
     path.write_text(
-        "cases:\n"
-        "  - id: bad\n"
-        "    message: hello\n"
-        "    expectedErrorCode: NOPE\n",
+        "cases:\n  - id: bad\n    message: hello\n    expectedErrorCode: NOPE\n",
         encoding="utf-8",
     )
     with pytest.raises(AgentEvalError, match="cannot expect an error code"):

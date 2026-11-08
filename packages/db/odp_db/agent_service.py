@@ -1302,6 +1302,8 @@ def _citations_from_tool(
         items = list(payload.get("items") or [])
     elif tool_name == "get_object":
         items = [payload.get("object")]
+    elif tool_name == "semantic_search":
+        items = [hit.get("object") for hit in payload.get("items") or [] if isinstance(hit, dict)]
     elif tool_name == "list_links":
         items = [
             link.get("object") for link in payload.get("links") or [] if isinstance(link, dict)

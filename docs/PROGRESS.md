@@ -2,25 +2,36 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-06
+> 最后更新：2026-11-07
 
 ## 1. 当前状态
 
-| 项       | 状态                                             |
-| ------- | ---------------------------------------------- |
-| 当前分支    | `main`                                         |
-| M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime` |
-| 当前里程碑   | D6 AI 运行时核心完成（T1 MCP、T2 动作工具、T3 模型网关/Agent、T4 护栏/golden 评测）；D7 演示应用进行中：T1 运营控制塔、T2 订单 360（销售订单 → BOM/库存/采购 → 生产工单/质量 → 跨系统时间线）、T3 质量调查工作台（缺陷聚合/切片/根因假设/隔离维修动作）、T4 供应链风险板（供应商延迟 → PO → 生产订单 → 客户订单影响链）、T5 Copilot 侧栏（对话、工具轨迹、引用、动作提案）已完成；后续 RAG/流式 |
-| E1 状态   | T10 + 可视化图谱补充已完成并验收                              |
-| E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                        |
-| E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                        |
-| Demo 路线 | D0 完成；D1 完成；D2 完成；D3 完成（T1 本体包、T2 确定性四源数据、T3 映射/一键导入/`make demo-seed`）；D4–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md` |
-| 产品化    | 原 E4（认证/多租户/成员/组/Onboarding）延后到 D9               |
-| 工作区     | 本文件提交后应保持 clean                                |
+| 项       | 状态                                                                                                                                               |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 当前分支    | `main`                                                                                                                                           |
+| M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime`                                                                                                   |
+| 当前里程碑   | D6 进行中：T1–T4 完成，T5 语义检索（pgvector/`semantic_search`）已完成，流式输出待做；D7 演示应用 T1–T5（控制塔、订单 360、质量调查、供应链风险板、Copilot 侧栏）已完成；下一步 D6-T5 流式输出与评测扩展，然后 D8 演示硬化 |
+| E1 状态   | T10 + 可视化图谱补充已完成并验收                                                                                                                              |
+| E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                                                                                                                        |
+| E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                                                                                                                         |
+| Demo 路线 | D0 完成；D1 完成；D2 完成；D3 完成（T1 本体包、T2 确定性四源数据、T3 映射/一键导入/`make demo-seed`）；D4–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md`                     |
+| 产品化     | 原 E4（认证/多租户/成员/组/Onboarding）延后到 D9                                                                                                               |
+| 工作区     | 本文件提交后应保持 clean                                                                                                                                  |
 
 
 ### 本轮已完成
 
+- **D6-T5（进行中）：语义检索（RAG 检索层）已完成，流式输出待做**
+  - 数据模型：迁移 `0016_semantic_search` 新增 `object_embeddings` 表，embedding 以 JSON 数组存储、查询时 cast 为 pgvector `vector`，同一表可服务不同维度/模型的 provider；行按 project/object type/provider/model/dimensions 唯一。`docker-compose.yml` 的 Postgres 镜像换为 `pgvector/pgvector:pg16`；本机 `/tmp` 独立 PG 已安装 pgvector 扩展。
+  - 服务层（`packages/db/odp_db/embedding_service.py`）：`SemanticSearchService` 提供 `reindex_object_type`/`stats`/`search`。文本源为 title + 主键 + 已发布本体中的可检索文本属性（与对象搜索一致的 `_TEXT_TYPE_NAMES`），属性按声明顺序直接拼接；索引走已发布本体 + 非归档对象，单次 reindex 上限 50,000 对象、批 128。
+  - Provider：确定性 `mock`（hash-384，token+CJK 二元 hash 加权）与 OpenAI-compatible `openai`（默认 `text-embedding-3-small`，密钥只经环境变量引用，不落库）；`ODP_EMBEDDING_*` 环境变量配置。查询向量与索引维度不一致返回 `EMBEDDING_DIMENSION_MISMATCH` 提示先重建索引。
+  - 检索：cosine 距离，`minScore` 过滤、limit ≤ 100，结果复用对象视图（含派生属性）并带 score；权限走既有项目成员/已发布本体边界，租户/项目隔离与对象列表一致；空索引时返回 `indexed: 0` 供上层降级。
+  - MCP：第 10 个工具 `semantic_search`（objectType/query/limit/minScore），未建索引时描述与结果均引导先重建；`mcp.tool_called` 审计随既有工具路径。
+  - REST：`GET/POST /api/v1/projects/{id}/semantic-index/{type}`（stats/reindex/search）。
+  - Agent：`semantic_search` 结果生成 citations（对象类型 + 主键），mock provider 在用户消息含"语义/相似/类似/模糊/相关"时路由到 `semantic_search`，其余仍走 `query_objects`；模型网关增加 semantic 结果的自然语言摘要。
+  - 评测：manufacturing 场景集新增 `semantic-defects`（期望 `semantic_search` + `DEF-` 引用前缀）；质量调查 Copilot 建议新增语义检索示例。
+  - 测试：`tests/test_embedding_service.py`（provider/settings/错误映射）、`tests/test_semantic_search_pg.py`（真实 PG 上的索引/检索/隔离/维度冲突/降级）、`tests/test_api_semantic.py`（API 契约/权限/OpenAPI）、`tests/test_mcp_runtime*.py` 扩展、`tests/test_agent_service_pg.py` 语义引用；全量 `make check` **526 passed**，ruff/mypy/schema 通过。
+  - 限制：对象写入/发布不自动重建索引（需手动 reindex 或后续挂 worker）；mock embedding 是词面 hash，不是真实语义；未做真实模型 provider 的端到端评测；流式输出（SSE）尚未开始。
 - **D7-T5 完成：Copilot 侧栏**
   - 新组件 `components/copilot/CopilotDock`（客户端）：业务页面右下角固定入口，展开为右侧对话坞，可收起；每个业务应用有独立标题（控制塔 Copilot / 订单 Copilot / 订单 360 Copilot / 质量 Copilot / 供应链风险 Copilot）。
   - 对话：线程列表（下拉切换 + 新建）、用户 / 助手气泡、发送后先乐观展示用户消息再等待 turn 返回；历史线程按消息持久化渲染（user / tool / assistant）。
@@ -44,7 +55,6 @@
   - 导航：`BusinessHeader` 的“供应商”改为“供应链风险”并指向新页面；本体概览新增「供应链风险 →」入口。
   - 验证：`make web-check`（lint、`tsc --noEmit`、`next build`）全部通过；manufacturing live `/supply-risk` 返回 200（约 340KB），渲染 227 张逾期 PO、39 家延迟供应商、1,939 个受影响开放生产订单、60 张 PO 影响链窗口、200 条生产订单样本、69 张受影响客户订单、24 条影响链、12 家供应商、12 项物料缺口与 8 张待审批 PO 候选；零售项目空状态 200；控制塔、订单列表、`SO-00851` 订单 360、质量调查与本体概览在导航改造后均保持 200。
   - 限制：影响链是有界样本，物料需求按受影响产品的全部开放生产订单汇总，未做订单级库存预留/替代料/替代供应商计算；供应商风险为确定性规则 v1；无趋势、实时推送与客户改期/催货动作。
-
 - **D7-T3 完成：质量调查工作台**
   - 新页面 `/w/{tenant}/p/{project}/quality`：独立业务应用外壳，展示质量检验 KPI、缺陷 Pareto（按缺陷代码/严重度）、检验结果分布、设备/批次/班次/资质四类切片、根因假设、隔离候选批次、维修候选设备与最近非合格检验。
   - KPI 与全量聚合：质量检验总数、合格/有条件/不合格、非合格率、不良数量、样本量、整体不良率、严重缺陷、已隔离批次；全部复用既有 `/objects/{type}/aggregate` API。
@@ -56,7 +66,6 @@
   - 导航：`BusinessHeader` 的“质量检验”改为“质量调查”并指向新页面；本体概览新增「质量调查 →」入口。
   - 验证：`make web-check`（lint、`tsc --noEmit`、`next build`）全部通过；manufacturing live `/quality` 返回 200（约 186KB），渲染 20,000 条检验、5,983 条缺陷记录、4 条根因假设、3 个隔离候选与 2 个维修候选；零售项目空状态 200；控制塔、订单列表、`SO-00851` 订单 360 与本体概览在导航改造后均保持 200；`QuarantineBatch` 预览返回 `requiresApproval=true`。
   - 限制：调查窗口固定为最近 300 条检验，未提供时间范围筛选；设备/班次/资质归属取工单的首条生产报工，存在多设备/多操作员时只取主关联；批次与检验在演示数据中基本 1:1，批次聚集更多用于定位而非统计显著性检验；根因规则为确定性 v1，未接入模型分类器。
-
 - **D7-T2 完成：订单 360**
   - 新页面 `/w/{tenant}/p/{project}/orders`：订单列表 + 运营摘要 + 逾期关注清单 + 订单号搜索 / 状态筛选 / 分页；KPI 卡展示订单总数、逾期未交付、已发货、已关闭。
   - 新页面 `/w/{tenant}/p/{project}/orders/{orderKey}`：销售订单 360，覆盖客户、销售代表、订单行、产品与物料、BOM 组件、库存余额、采购订单与供应商、生产订单、工单、工作中心/设备、质量检验。
@@ -68,7 +77,6 @@
   - 共享业务外壳：新增 `BusinessHeader`，控制塔与订单 360 共用「控制塔 / 订单 360 / 运营指标 / 生产工单 / 质量检验 / 供应商」导航；本体概览新增「订单 360 →」入口。
   - 验证：`make web-check`（lint、`tsc --noEmit`、`next build`）全部通过；live 订单列表 200（约 104KB），`SO-00851` 详情 200（约 321KB），渲染 3 个生产订单 / 12 个工单 / 12 条检验 / 60 张采购订单 / 62 条采购行 / 47 个时间线节点；无效订单返回 404；零售项目空状态 200；控制塔重构后仍 200 并显示订单 360 入口。
   - 限制：只读视图，无趋势/时间窗口与实时推送；字段映射按离散制造业本体设计；采购面板按风险展示前 12 张（全量计数保留在摘要），时间线只保留关键节点；未包含质量调查台、供应链风险板与 Copilot。
-
 - **D7-T1 完成：运营控制塔 v1**
   - 新页面 `/w/{tenant}/p/{project}/control-tower`：独立业务应用外壳（非设计器导航），展示项目上下文、数据说明与「控制塔 / 运营指标 / 生产工单 / 质量检验 / 供应商」入口。
   - KPI 区复用 D5 指标 API：订单按时交付率、OEE、质量缺陷率、库存可用率、供应商订单满足率；显示目标、样本量、达标状态与来源对象类型下钻。
@@ -79,7 +87,6 @@
   - 入口：本体概览页新增「运营控制塔 →」。
   - 验证：web `next lint`、`tsc --noEmit`、`next build` 全部通过；生产构建新路由编译成功；live SSR 返回 200（约 98KB HTML），5 个 KPI、20,000 工单/16,997 合格检验/1,006 不合格检验/低库存清单均正确渲染；`make check` 保持 **490 passed**。
   - 限制：只读视图，无趋势/时间窗口与实时推送；面板字段按制造业本体设计，零售等其他包会显示空状态；未包含订单 360、质量调查、供应链风险板与 Copilot。
-
 - **D6-T4 完成：Agent 护栏与 golden 评测**
   - 用户输入护栏（`packages/db/odp_db/agent_guardrails.py`）：在任何模型/工具调用前确定性拦截 prompt injection、raw SQL/任意 HTTP 请求与自批/绕过审批请求，分别返回 `PROMPT_INJECTION_DETECTED`、`PROHIBITED_TOOL_REQUEST`、`SELF_APPROVAL_BLOCKED`；被拦消息仍写入线程，run 以 `failed` 落库，并写 `agent.guardrail_blocked` 审计，不产生 `model_calls`。
   - 工具输出护栏：序列化后的工具结果按同一组注入/自批规则扫描；命中时不把原文送入模型上下文或引用，而替换为 `UNTRUSTED_TOOL_OUTPUT` 结构化错误，工具轨迹记录 `guardrail.code/category/rule/action=withheld`，并抑制该结果的 citations。
@@ -90,7 +97,6 @@
   - 测试：新增 `tests/test_agent_guardrails.py` 34 项、`tests/test_agent_eval.py` 9 项、`tests/test_agent_eval_pg.py` 1 项，并扩展 `tests/test_agent_service_pg.py` 2 项（注入拦截 + 恶意工具输出隔离）；全量 `make check` **490 passed**，ruff/mypy/schema 通过。
   - 验收：演示库 `make agent-eval` **5/5 passed**，每个制造业问题均调用 `query_objects` 并返回 5 条可点引用；`--json` 零售场景 **5/5 passed**；默认清理后无残留 `eval:` 线程。
   - 限制：护栏是确定性正则 v1，未做语义分类器、PII 脱敏、token 预算硬限制与多轮诱导覆盖；评测固定使用 mock provider，尚未度量真实模型工具调用准确率；RAG/embedding 与流式输出仍待后续。
-
 - **D6-T3 完成：项目模型网关与 Agent 运行时 v1**
   - 配置：新增 `project_model_configs` 表与迁移 `0015_model_gateway_and_agent`，按项目保存 provider/model/baseUrl/secretRef/timeout/maxSteps/maxOutputTokens/temperature/成本/启用开关；`secretRef` 只指向 `OPENAI_*`/`ODP_MODEL_*` 环境变量或部署密钥，数据库不存明文；GET/PUT `/api/v1/projects/{id}/model-config` 返回 ETag，支持 `If-Match`（未配置时 revision 0 可条件更新）；变更写 `model_config.created`/`model_config.updated` 审计。
   - 网关：`ModelGateway` 支持确定性 `mock` 与 OpenAI-compatible `openai`；统一超时、429/5xx 重试、token/成本/延迟归一化；缺失密钥返回 `MODEL_SECRET_MISSING`，禁用返回 `MODEL_DISABLED`。
@@ -100,7 +106,6 @@
   - 测试：`tests/test_model_gateway.py` 12 项、`tests/test_agent_service_pg.py` 9 项、`tests/test_api_agent.py` 3 项；全量 `make check` **444 passed**，ruff/mypy/schema 通过。
   - 验收：演示库迁移到 `0015` 且 `alembic check` 无差异；制造业演示项目通过 HTTP 创建线程并查询 Customer/WorkOrder，返回 300/20000 条对象、可点引用与 usage；配置 ETag 更新/恢复成功。
   - 限制：本任务为 v1——非流式输出；无 RAG/embedding；prompt injection 检测由 D6-T4 补齐（PII 仍未覆盖）；无 token 预算硬限制；模型与工具调用在同一 API 请求内完成，异步长任务与流式留待后续。
-
 - **D6-T2 完成：动作 MCP 工具与审批提案**
   - `McpRuntime.list_tools` 在 9 个只读工具之后追加动作工具：仅发布包中 `projections.mcp.enabled: true` 且 `toolName` 非空的动作；与内置工具重名时跳过并记录告警。
   - 动作工具 schema 复用 `ActionContract.parameter_schema`，追加必填 `idempotencyKey`（1–255 字符），参数名保持动作声明的 camelCase；annotations 标记 `readOnlyHint=false`、高风险动作 `destructiveHint=true`、`idempotentHint=true`。
@@ -110,7 +115,6 @@
   - `llms.txt` 与 MCP `initialize.instructions` 更新为读工具 + 动作工具、幂等键与提案语义。
   - 测试：`tests/test_mcp_runtime.py` 16 项（目录、动作 schema、幂等键、动作分发与审计、参数映射、错误映射）、`tests/test_mcp_runtime_pg.py` 8 项（真实发布本体上的目录/查询/对象/动作、`approve_refund` 提案 → 审批 → 写回 → outbox、`mcp.tool_called`、租户隔离）。
   - 限制：API Key/scope/速率限制仍随 D9；审批箱 UI 与高风险自批限制留待后续；动作工具不绕过 `ActionService`。
-
 - **D6-T1 完成：MCP 只读运行时**
   - 工具注册表 `packages/db/odp_db/mcp_runtime.py`：从已发布本体动态生成 9 个只读工具——`list_object_types`、`describe_object_type`、`query_objects`、`get_object`、`list_links`、`list_actions`、`describe_action`、`get_action_execution`、`list_audit_events`；工具 schema 使用 camelCase，动作/对象投影中的 `toolName` 一并返回。
   - 复用现有 `OntologyService`/`ObjectService`/`ActionService`，不新增业务逻辑；领域错误统一映射为 `code/message/details` 结构化工具失败，非法参数（未知字段、类型、limit）返回 `INVALID_ARGUMENTS`。
@@ -119,14 +123,12 @@
   - 发现：`GET /api/v1/projects/{id}/mcp/tools`（API 服务）与 `GET /llms.txt`（MCP 服务）；工具描述包含当前项目的对象/动作类型。
   - 测试：`tests/test_mcp.py` 21 项（协议协商、批量/通知、错误码、项目头、发现、`llms.txt`）、`tests/test_mcp_runtime.py` 13 项（T2 扩展至 16）、`tests/test_mcp_runtime_pg.py` 6 项（T2 扩展至 8）。
   - 限制：本任务只读，暂不写 `mcp.tool_called` 审计；动作执行工具、API Key/scope/速率限制、审计采样、模型网关、Agent、RAG 与评测在后续 D6 任务实现。
-
 - **D5-T8 完成：性能基线**
   - 基准脚本 `scripts/benchmark_d5.py`：在隔离租户中确定性生成 10 万 `Operation` 对象，预热后重复测量对象列表、筛选列表、深分页、分组聚合、主键/属性搜索与分面，输出 p50/p95/max 并以退出码守护阈值。
   - 结果（100,000 对象，30 次，连续两轮）：列表首页 p95 **41.8–42.8ms**（阈值 300ms）、分组聚合 p95 **254–418ms**（阈值 1s）；筛选列表 53–56ms、深分页 212–214ms、搜索 529–690ms、分面 142–189ms。
   - `make bench` 一键运行；`--json` 输出机器可读结果；`--keep` 可保留基准数据。基准租户默认自动清理，清理时绕过逐对象外键扫描，避免 10 万行级联删除退化。
   - 限制：本机 PostgreSQL 缺少 `pg_trgm` contrib，标题/主键索引回退为 btree，因此 10 万对象模糊搜索约 600ms；生产启用 pg_trgm 或后续 tsvector 搜索 v2 后再复测。列表与聚合阈值已满足。
   - 测试：`tests/test_benchmark_helpers.py` 5 项（百分位、参数校验、确定性记录、批次边界、阈值判定）。
-
 - **D5-T7 完成：运营指标（KPI 视图）**
   - 目录：内置 5 个制造业指标——订单按时交付率、OEE、质量缺陷率、库存可用率、供应商订单满足率；每项带公式、目标、方向、数据来源与样本量。
   - 计算：只读、项目隔离的静态 SQL（绑定 `project_id`），排除软删除对象；OEE 由可用率 × 绩效 × 质量合格率组成并返回分解值。
@@ -135,7 +137,6 @@
   - Web：新增「指标」导航与指标页，展示 KPI 卡片、目标进度、OEE 分解和口径表，并可下钻到来源对象列表。
   - 测试：`tests/test_kpi_service_pg.py` 6 项（目录、数值、单指标、未知指标、未发布本体、归档/项目隔离、无数据）与 `tests/test_api_kpis.py` 3 项（列表、详情、OpenAPI）。
   - 限制：OTIF/OEE/库存使用演示近似口径；正式口径需补充实际交付、设备节拍、成本等字段；指标暂不支持时间窗口与趋势。
-
 - **D5-T6 完成：对象分面（facets）**
   - 范围：对最多 3 个标量属性返回分面值计数；派生、敏感、共享引用与复杂类型属性明确拒绝。
   - 一致性：复用对象列表的 `query` 与 `filters`，分面结果与列表/搜索使用同一 project/type/软删除边界；空值桶省略。
@@ -144,7 +145,6 @@
   - Web：对象数据列表页对枚举/布尔字段（最多 3 个、每项 Top 5）显示分面面板，点击分面值自动追加 `property:eq:value` 筛选，可一键清除该属性筛选。
   - 测试：`tests/test_object_facets_pg.py` 14 项（计数、空值省略、筛选/搜索复用、稳定排序、上限、归档排除、项目隔离、非法属性/类型/limit）与 `tests/test_api_object_facets.py` 3 项（参数转发、400 校验、OpenAPI）。
   - 限制：分面只覆盖标量属性；未实现多值属性、区间分面、跨对象类型分面与分面权限裁剪。
-
 - **D5-T5 完成：对象搜索 v2（属性级全文匹配 + 相关度排序）**
   - 搜索范围：标题、主键，以及所有持久化的文本类属性（string/enum/objectRef/duration），包含共享属性解析后的文本类型；派生属性、敏感属性、数值/日期/布尔/复杂类型不参与搜索。
   - 匹配：大小写不敏感的包含匹配；`%`、`_`、`\` 按字面量转义，避免通配符注入；空/纯空白查询退回普通列表。
@@ -154,7 +154,6 @@
   - Web：对象列表搜索框文案更新为「搜索标题、主键或属性」。
   - 测试：`tests/test_object_search_pg.py` 9 项（属性匹配、大小写、枚举、相关度顺序、显式排序覆盖、数值排除、通配符转义、归档排除、项目隔离、空查询）。
   - 限制：属性值仍走 JSONB 文本扫描，未建立逐属性 tsvector；分面聚合与中文分词留待后续。
-
 - **D5-T4 完成：保存对象集（Object Set）**
   - 数据：新增 `object_sets` 表与迁移 `0013_object_sets`；字段含 `api_name`、`display_name`、`description`、`object_type`、`definition`（JSONB：query/filters/sorts/columns）、`revision`、创建/更新人；项目内 `api_name` 唯一，项目删除级联。
   - 服务：`ObjectSetService` 提供列表（可按对象类型过滤）、详情、创建、更新、删除与运行；查看要求成员角色，写操作要求 builder 角色；项目维度隔离，跨项目 ID 一律 `OBJECT_SET_NOT_FOUND`。
@@ -166,7 +165,6 @@
   - 测试：`tests/test_object_set_pg.py` 19 项（CRUD、运行、查询、分页、过滤、重复名、revision 冲突、非法对象/属性/操作符/列、派生属性拒绝、项目隔离）与 `tests/test_api_object_sets.py` 9 项（转发、ETag/If-Match、204、OpenAPI）。
   - 验证：迁移已应用到测试库和演示库，`alembic check` 无差异；演示库创建 WorkOrder「暂停工单」视图并运行成功（total 488，按 completedQuantity 倒序），Web 页面显示已保存视图。
   - 限制：对象集只支持单一对象类型；跨对象集合、视图分享/权限与检索留待后续。
-
 - **D3-T3 完成：映射 YAML、一键导入、演示项目 seed 与 `make demo-seed`**
   - 新增 `schema/examples/discrete-manufacturing.demo-mapping.yaml`：31 张源表、269 个属性映射、48 条关系；按 `syncOrder` 先同步被引用对象（技能、班次、员工、客户、供应商、物料、产品、工作中心等），再同步订单、工单、批次、质检与缺陷。
   - 共享结构属性（Money/Address/Quantity/ContactInfo/DateRange）共 17 个映射使用 `transform: {kind: json}`；集成服务现在会解析 CSV 中的 JSON 字符串，而不是把字符串直接写入结构字段。
@@ -523,30 +521,30 @@ npm run build
 
 ### 3.1 新顺序
 
-| 阶段 | 内容                               | 状态         |
-| -- | -------------------------------- | ---------- |
-| E0 | M0 骨架、CI、Compose、迁移、健康检查         | 完成         |
-| E1 | 本体建模核心：pack、草稿、校验、diff、发布、版本、设计器 | 完成并验收      |
-| E2 | 对象数据核心：对象/关系实例、手工录入、CSV、对象浏览器    | 完成并验收      |
-| E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等  | 完成并验收      |
-| D0 | 差距盘点、演示定义、路线图                    | 完成         |
-| D1 | 本体数据绑定：数据集、字段映射、同步骨架             | 完成并验收     |
-| D2 | 集成中心 v1：连接器、调度、数据质量、血缘            | 完成并验收（PostgreSQL/REST/CSV、调度/重试、质量指标、血缘） |
-| D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 完成并验收（T1 本体包、T2 四源确定性数据、T3 映射与一键导入） |
-| D4 | 写回与 outbox 投递、重试/DLQ、补偿             | 完成并验收（T1 投递、T2 执行详情/重放、T3 PostgreSQL 写回绑定、T4 补偿执行、T5 投递响应与外部确认） |
-| D5 | 运行时 v2：查询函数、对象集、派生属性、检索           | 完成（T1 Query Type、T2 聚合、T3 派生属性、T4 保存对象集、T5 对象搜索、T6 分面、T7 运营指标、T8 性能基线） |
-| D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测     | 进行中（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent、T4 护栏/评测完成；RAG 待后续） |
-| D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot   | 进行中（T1 运营控制塔、T2 订单 360、T3 质量调查、T4 供应链风险板、T5 Copilot 侧栏完成） |
-| D8 | 演示硬化、脚本、打包                          | 待开始        |
-| D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）    | 延后         |
-| —  | 审批箱 UI、API Key、Helm/监控/备份/压测        | 产品化后       |
+| 阶段 | 内容                                   | 状态                                                                     |
+| -- | ------------------------------------ | ---------------------------------------------------------------------- |
+| E0 | M0 骨架、CI、Compose、迁移、健康检查             | 完成                                                                     |
+| E1 | 本体建模核心：pack、草稿、校验、diff、发布、版本、设计器     | 完成并验收                                                                  |
+| E2 | 对象数据核心：对象/关系实例、手工录入、CSV、对象浏览器        | 完成并验收                                                                  |
+| E3 | 动作运行时核心：系统动作、声明式规则、审计、outbox、幂等      | 完成并验收                                                                  |
+| D0 | 差距盘点、演示定义、路线图                        | 完成                                                                     |
+| D1 | 本体数据绑定：数据集、字段映射、同步骨架                 | 完成并验收                                                                  |
+| D2 | 集成中心 v1：连接器、调度、数据质量、血缘               | 完成并验收（PostgreSQL/REST/CSV、调度/重试、质量指标、血缘）                               |
+| D3 | 制造业本体包 + ERP/MES/CRM/HRM 模拟系统 + 演示数据 | 完成并验收（T1 本体包、T2 四源确定性数据、T3 映射与一键导入）                                    |
+| D4 | 写回与 outbox 投递、重试/DLQ、补偿              | 完成并验收（T1 投递、T2 执行详情/重放、T3 PostgreSQL 写回绑定、T4 补偿执行、T5 投递响应与外部确认）        |
+| D5 | 运行时 v2：查询函数、对象集、派生属性、检索              | 完成（T1 Query Type、T2 聚合、T3 派生属性、T4 保存对象集、T5 对象搜索、T6 分面、T7 运营指标、T8 性能基线） |
+| D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测      | 进行中（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent、T4 护栏/评测完成；RAG 待后续）                |
+| D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot     | 进行中（T1 运营控制塔、T2 订单 360、T3 质量调查、T4 供应链风险板、T5 Copilot 侧栏完成）              |
+| D8 | 演示硬化、脚本、打包                           | 待开始                                                                    |
+| D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）      | 延后                                                                     |
+| —  | 审批箱 UI、API Key、Helm/监控/备份/压测         | 产品化后                                                                   |
 
-D1 已完成并验收（后端 + 映射 UI），D2 已完成并验收（PostgreSQL/REST/CSV 连接器、同步调度/重试、质量指标与血缘视图）。每完成一个任务后暂停复盘，不自动跨里程碑。D0/D1 的完整盘点和制造业案例见
+D1 已完成并验收（后端 + 映射 UI），D2 已完成并验收（PostgreSQL/REST/CSV 连接器、同步调度/重试、质量指标与血缘视图）。每完成一个任务后暂停复盘，不自动跨里程碑。D0/D1 的完整盘点和制造业案例见  
 `docs/palantir-gap-and-demo-roadmap.md`。
 
 ### 3.2 认证与多租户（延后到 D9）
 
-用户决定：多租户/认证当前不重要，放到产品成型后再做。演示阶段继续使用显式 `AUTH_MODE=dev`。
+用户决定：多租户/认证当前不重要，放到产品成型后再做。演示阶段继续使用显式 `AUTH_MODE=dev`。  
 详细任务保留在第 8 节，启动时间改为 D8 演示完成之后。范围对应 PRD 5.1–5.3、7.3：
 
 - `users` / `user_identities` / `sessions` / `auth_tokens` / `invitations`
@@ -1113,7 +1111,7 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 
 ## 8. E4 认证、租户、成员、组、Onboarding（延后，D9）
 
-> 状态：**延后**。用户决定先把产品做到可完整演示（D1–D8），再启动认证/多租户。
+> 状态：**延后**。用户决定先把产品做到可完整演示（D1–D8），再启动认证/多租户。  
 > 演示阶段继续使用 `AUTH_MODE=dev`；以下任务清单保留，届时按 D9 执行。
 
 PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/projects 端点）、11.2。
@@ -1211,7 +1209,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 
 ## 9. Demo 路线 D1–D8（当前重点）
 
-> 完整盘点、两套建设方法、制造业案例与演示脚本见
+> 完整盘点、两套建设方法、制造业案例与演示脚本见  
 > `docs/palantir-gap-and-demo-roadmap.md`。本节只保留执行顺序和门禁。
 
 ### 9.1 目标
@@ -1225,18 +1223,18 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 
 ### 9.2 里程碑
 
-| 阶段 | 内容 | 验收 |
-|---|---|---|
-| D0 | 差距盘点、演示定义、路线图 | 本文档 + 路线图评审通过 |
-| D1 | 本体数据绑定：`connections`/`datasets`/`object_mappings`/`property_mappings`/`sync_runs`；映射校验；对象同步；设计器 Mapping 页 | `WorkOrder` 从模拟 MES 同步 1,000 行，重复同步幂等 |
-| D2 | 集成中心 v1：PostgreSQL/REST/CSV 连接器、剖析、增量同步、调度、质量、血缘 | 两个模拟 schema 增量同步；失败重试；血缘可查 |
-| D3 | 制造业 pack + 4 个模拟系统 + 确定性数据 + 映射配置 | `make demo-seed` 后订单→工单→设备→缺陷→人员可追溯 |
-| D4 | outbox 投递 + 写回适配器 + 重试/DLQ + 补偿 | 动作同时写本体和 MES/ERP；重试不重复；DLQ 可重放 |
-| D5 | Query Type、派生属性、对象集/聚合、全文/语义检索、KPI | 10 万对象列表 p95 < 300ms；聚合 < 1s |
-| D6 | 模型网关、工具注册、Agent、RAG、MCP、护栏、评测 | 5 个 golden 问题正确引用；提案→审批→写回；注入被拒（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent、T4 护栏/5 golden 评测完成；RAG/流式待后续） |
-| D7 | 控制塔、订单 360、质量调查台、供应链风险板、Copilot、血缘页 | 业务用户不打开设计器完成 3 条任务流 |
-| D8 | 固定数据、一键 reset、20 分钟脚本、失败场景、性能基线、Compose demo profile | 连续 3 次彩排无手工修数据 |
-| D9 | 认证/多租户/成员/组/Onboarding（原 E4） | 见第 8 节 |
+| 阶段 | 内容                                                                                                        | 验收                                                                                             |
+| -- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| D0 | 差距盘点、演示定义、路线图                                                                                             | 本文档 + 路线图评审通过                                                                                  |
+| D1 | 本体数据绑定：`connections`/`datasets`/`object_mappings`/`property_mappings`/`sync_runs`；映射校验；对象同步；设计器 Mapping 页 | `WorkOrder` 从模拟 MES 同步 1,000 行，重复同步幂等                                                          |
+| D2 | 集成中心 v1：PostgreSQL/REST/CSV 连接器、剖析、增量同步、调度、质量、血缘                                                          | 两个模拟 schema 增量同步；失败重试；血缘可查                                                                     |
+| D3 | 制造业 pack + 4 个模拟系统 + 确定性数据 + 映射配置                                                                         | `make demo-seed` 后订单→工单→设备→缺陷→人员可追溯                                                            |
+| D4 | outbox 投递 + 写回适配器 + 重试/DLQ + 补偿                                                                           | 动作同时写本体和 MES/ERP；重试不重复；DLQ 可重放                                                                 |
+| D5 | Query Type、派生属性、对象集/聚合、全文/语义检索、KPI                                                                        | 10 万对象列表 p95 < 300ms；聚合 < 1s                                                                   |
+| D6 | 模型网关、工具注册、Agent、RAG、MCP、护栏、评测                                                                             | 5 个 golden 问题正确引用；提案→审批→写回；注入被拒（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent、T4 护栏/5 golden 评测完成；RAG/流式待后续） |
+| D7 | 控制塔、订单 360、质量调查台、供应链风险板、Copilot、血缘页                                                                       | 业务用户不打开设计器完成 3 条任务流                                                                            |
+| D8 | 固定数据、一键 reset、20 分钟脚本、失败场景、性能基线、Compose demo profile                                                      | 连续 3 次彩排无手工修数据                                                                                 |
+| D9 | 认证/多租户/成员/组/Onboarding（原 E4）                                                                              | 见第 8 节                                                                                         |
 
 ### 9.3 顺序理由
 
@@ -1511,6 +1509,18 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 已知限制：本机 PostgreSQL 构建不包含 `pg_trgm`，标题/主键索引回退为 btree，10 万对象搜索约 600ms；这正是已列出的“搜索 v2（tsvector/中文分词）”增强项，不在 D5-T8 阈值内。生产环境应启用 pg_trgm 并复测。
 - 辅助测试：`tests/test_benchmark_helpers.py` 5 项，覆盖百分位算法、非法参数、确定性记录、批次边界与阈值判定。
 
+### 9.27 D6-T5 交付记录：语义对象检索（RAG v1）（2026-11-07 / 2026-11-08）
+
+- 数据：迁移 `0016_semantic_search` 建 `pgvector` 扩展与 `object_embeddings` 表（JSONB 存向量 + `dimensions` 校验列，查询时 `replace(embedding::text,' ','')::vector` cast）；行按 project/type/主键/provider/model 唯一。`docker-compose.yml` Postgres 镜像换为 `pgvector/pgvector:pg16`。
+- 服务：`SemanticSearchService.reindex_object_type`（builder 角色、整体重建、批 128、上限 5 万）、`stats`（覆盖率）、`search`（member 角色、cosine、`minScore`、limit≤100、软删排除、跨项目隔离、维度不一致返回 `EMBEDDING_DIMENSION_MISMATCH` 409 提示重建）。
+- Provider：`mock`（hash-384，词/字/二元组 signed feature hashing，离线确定性）与 `openai`（httpx，`ODP_EMBEDDING_*` 配置，密钥仅经环境变量引用）。
+- REST：`GET /projects/{id}/semantic-index/{type}`（stats）、`POST .../reindex`（builder）、`POST .../search`（member）；错误码 `EMBEDDING_DIMENSION_MISMATCH`、`INVALID_SEMANTIC_QUERY`、`EMBEDDING_SECRET_MISSING`、`EMBEDDING_PROVIDER_ERROR`。
+- MCP/Agent：第 10 个只读工具 `semantic_search`；Agent citations 支持语义结果；mock 网关在消息含“语义/相似/类似/模糊/相关”时路由 `semantic_search`，并归纳检索结果为自然语言摘要。
+- 评测：`agent-eval.discrete-manufacturing.yaml` 新增 `semantic-defects` 案例；`make agent-eval` **6/6 passed**（含 5 条 `DEF-` 引用），零售 `--project retail-supply-chain` **5/5 passed**。
+- 验证：演示库 reindex PurchaseOrder（800）与 Defect（5,983）各约 3 秒；中文查询检索簇正确（“表面划伤的缺陷” top-3 命中 score≈0.6-0.6、“电气接线故障” score≈0.58）；Web 质量调查 Copilot 建议含语义检索示例。
+- 测试：`tests/test_embedding_service.py` 14 项、`tests/test_semantic_search_pg.py` 12 项、`tests/test_api_semantic.py` 6 项、`tests/test_mcp_runtime{,_pg}.py` 扩展至 16/11 项、`tests/test_agent_service_pg.py` 12 项；全量 `make check`（`ODP_TEST_DATABASE_URL` 指向 `/tmp` socket）**526 passed**，ruff/mypy/schema 通过，`alembic check` 无漂移。
+- 限制：对象写入/本体发布不自动重建索引（手动 reindex，或后续挂到 worker/事件）；mock embedding 是词面 hash，近似不换说法；“焊接不良的问题”vs“焊缝存在气孔”这类转述仍会漏检；未对真实模型 provider 做端到端评测；流式输出（SSE）尚未开始。
+
 ## 10. 环境恢复提示
 
 ### Python
@@ -1668,6 +1678,7 @@ npm run build
   - [x] T3 模型网关与 Agent 运行时
   - [x] T4 确定性护栏与 golden 评测（注入/raw SQL/自批、工具输出隔离、`make agent-eval`）
   - [ ] T5 RAG/检索、流式输出与评测扩展
+    - [x] 语义检索：pgvector、embedding 服务、`semantic_search` MCP 工具、REST API、Agent 引用与 mock 路由（流式输出与真实 provider 评测仍待做）
 - [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot
   - [x] T1 运营控制塔：KPI + 生产/质量/设备/供应商/库存面板 + 风险清单下钻
   - [x] T2 订单 360：销售订单 → BOM/库存/采购 → 生产工单/质量 → 跨系统时间线 + 风险清单下钻

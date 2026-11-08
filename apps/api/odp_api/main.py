@@ -25,6 +25,7 @@ from odp_api.routers import (
     ontology,
     outbox,
     queries,
+    semantic,
 )
 from odp_core.logging import configure_logging
 from odp_core.settings import get_settings
@@ -68,6 +69,7 @@ def create_app() -> FastAPI:
     app.include_router(integrations.router)
     app.include_router(outbox.router)
     app.include_router(queries.router)
+    app.include_router(semantic.router)
     app.include_router(mcp.router)
     app.include_router(agent.router)
     app.include_router(dev.router)
