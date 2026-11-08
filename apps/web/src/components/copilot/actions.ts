@@ -4,6 +4,7 @@ import {
   createAgentThread,
   fetchAgentThread,
   fetchAgentThreads,
+  fetchAgentTurn,
   fetchCopilotModelConfig,
   sendAgentMessage,
 } from "@/lib/copilot";
@@ -28,7 +29,13 @@ type CopilotContext = { tenant: string; project: string };
 
 export async function copilotBootstrapAction(
   input: CopilotContext,
-): Promise<ActionRequestResult<{ modelConfig: CopilotModelConfig | null; threads: CopilotThread[] }>> {
+): Promise<
+  ActionRequestResult<{
+    projectId: string;
+    modelConfig: CopilotModelConfig | null;
+    threads: CopilotThread[];
+  }>
+> {
   try {
     const context = await getDevContext(input.tenant, input.project);
     const [config, threads] = await Promise.all([
@@ -40,6 +47,7 @@ export async function copilotBootstrapAction(
     return {
       ok: true,
       data: {
+        projectId: context.project.id,
         modelConfig: config
           ? {
               provider: config.provider,
@@ -88,6 +96,22 @@ export async function copilotSendMessageAction(
   try {
     const context = await getDevContext(input.tenant, input.project);
     const turn = await sendAgentMessage(context.project.id, input.threadId, input.content);
+    return { ok: true, data: turn };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/**
+ * Rebuild a finished streamed turn from persistence so the rendered chat is
+ * identical to the synchronous turn path. `runId` comes from the SSE frames.
+ */
+export async function copilotLoadTurnAction(
+  input: CopilotContext & { threadId: string; runId: string },
+): Promise<ActionRequestResult<CopilotTurn>> {
+  try {
+    const context = await getDevContext(input.tenant, input.project);
+    const turn = await fetchAgentTurn(context.project.id, input.threadId, input.runId);
     return { ok: true, data: turn };
   } catch (error) {
     return failure(error);

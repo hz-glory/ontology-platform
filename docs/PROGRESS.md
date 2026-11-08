@@ -10,7 +10,7 @@
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 当前分支    | `main`                                                                                                                                           |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime`                                                                                                   |
-| 当前里程碑   | D6 进行中：T1–T4 完成，T5 语义检索（pgvector/`semantic_search`）与 Agent 流式输出（SSE turn 级事件）已完成；D7 演示应用 T1–T5（控制塔、订单 360、质量调查、供应链风险板、Copilot 侧栏）已完成；下一步 D6-T5 token 级流式/异步长任务（可选），然后 D8 演示硬化 |
+| 当前里程碑   | D6 T1–T5 完成（语义检索 + Agent SSE 流式，token 级流式/异步长任务为可选增强）；D7 演示应用 T1–T5 完成（含 Copilot 接入 SSE 流式）；下一步 D8 演示硬化 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                                                                                                                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                                                                                                                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                                                                                                                         |
@@ -21,10 +21,15 @@
 
 ### 本轮已完成
 
+- **D6-T5 收口：Web Copilot 接入 SSE 流式（下一轮起进入 D8 演示硬化）**
+  - `apps/web/src/lib/copilot.ts`：新增 `streamAgentMessage`（浏览器 fetch 直连 API SSE 端点，逐帧解析 `event:/data:`，非 200 的结构化 JSON 错误转为 `ApiRequestError`）与 `fetchAgentTurn`（用 run 详情 + 线程详情在持久化层重建与非流式 turn 一致的完整响应）。事件类型 `CopilotStreamEvent` 与后端 payload 对齐。
+  - `apps/web/src/components/copilot/{actions,CopilotDock}.tsx`：bootstrap 返回 `projectId`；`send()` 在有 projectId 时走流式路径——用户气泡即显、step/token 进度、逐个工具结果 chip、assistant 文本实时渲染；`run_failed`/`error` 帧转为失败提示。流结束后用 `copilotLoadTurnAction` 从库内重建权威记录（完整 trace arguments/latency、引用标题、提案链接），失败/断流也尝试重载，保证 run 总以持久化状态呈现。原同步 turn 路径保留为无 projectId 时的回退。
+  - 验证：web lint/typecheck/build 通过；Node 模拟浏览器路径（带 `Origin: localhost:3000`）实测 CORS `access-control-allow-origin` 放行、7 帧序完整、assistant 流式内容与库内消息一致、`copilotLoadTurnAction` 所依赖的 run/threads 接口可用；冒烟线程已清理。
+
 - **D6-T5（进行中）：Agent 流式输出（SSE turn 级事件）已完成，token 级流式/异步长任务待做**
   - 服务层：`AgentService.send_message` 增加可选 `event_sink` 回调，逐事件上报 turn 进展：`run_started` → `step_started` → `tool_result`（含 status/latency/proposal/error）→ `citations` → `assistant_message` → `run_completed`；护栏拦截与失败路径上报 `run_failed`（含错误码）。事件为副作用通道，turn 持久化结果与原来完全一致（测试断言事件序列 + 库内消息序列不变）。
   - API：新增 `POST /api/v1/projects/{id}/agent/threads/{tid}/messages/stream`，`text/event-stream` 响应，每事件一帧 `event: <type>\ndata: <json>`；鉴权/线程/模型禁用/护栏在开流前fail-fast为结构化 JSON 错误；turn 在 worker 线程中执行，客户端断开也会跑完并落库（run 不会停留在 running）。`prepare_send` 提供无副作用预校验。
-  - 限制：v1 是 turn 级事件流，不含 token 增量（网关 complete() 仍为整段响应，需网关流式 API 才可 token 级）；Web Copilot 尚未接入 SSE（下一轮）；异步长任务未开始；事件含 arguments 摘要，工具原始 payload 不在流中回放。
+  - 限制：v1 是 turn 级事件流，不含 token 增量（网关 complete() 仍为整段响应，需网关流式 API 才可 token 级）；Web Copilot 接入在本轮收口（见上条）；异步长任务未开始；事件含 arguments 摘要，工具原始 payload 不在流中回放。
   - 测试：`tests/test_api_agent_stream.py` 4 项（事件顺序、错误帧、失败前置 JSON 错误、OpenAPI）与 `tests/test_agent_service_pg.py` 2 项扩展（真实 mock turn 的事件序列、护栏 run_failed）；全量 make check 见验收记录。
 - **D6-T5（进行中）：语义检索（RAG 检索层）已完成**
   - 数据模型：迁移 `0016_semantic_search` 新增 `object_embeddings` 表，embedding 以 JSON 数组存储、查询时 cast 为 pgvector `vector`，同一表可服务不同维度/模型的 provider；行按 project/object type/provider/model/dimensions 唯一。`docker-compose.yml` 的 Postgres 镜像换为 `pgvector/pgvector:pg16`；本机 `/tmp` 独立 PG 已安装 pgvector 扩展。
@@ -1533,7 +1538,15 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 语义：事件是纯副作用通道，持久化与非流式完全一致；原 `POST .../messages` 端点不变，仍是默认同步接口。
 - 测试：`tests/test_api_agent_stream.py` 4 项（事件顺序、错误帧、开流前校验 JSON 错误、OpenAPI 发布）；`tests/test_agent_service_pg.py` 扩至 14 项（新增真实 mock turn 的 7 事件序列 + 持久化不变断言、护栏块 `run_failed`/`PROMPT_INJECTION_DETECTED`）。
 - 验证：全量 `make check`（`ODP_TEST_DATABASE_URL` 指向 `/tmp` socket）**532 passed**（526+6），ruff/mypy/schema 通过，`alembic check` 无漂移；live 冒烟（演示项目，mock provider）创建线程后 POST stream 端点，返回精确 7 帧序列（`run_started → step_started → tool_result → citations → step_started → assistant_message → run_completed`），`run_completed` status=succeeded、steps=2、citations=5，线程详情消息序列 user/tool/assistant 与非流式一致；冒烟线程已清理。
-- 限制：v1 为 turn 级事件，非 token 级（网关 `complete()` 仍是整段响应）；Web Copilot 未接 SSE（下一轮）；异步长任务未开始；mock 网关查询类型匹配是“类型名出现在消息中”，未命中时回退列表首个类型（既有行为，流式未改变）。
+- 限制：v1 为 turn 级事件，非 token 级（网关 `complete()` 仍是整段响应）；Web Copilot 接入见 §9.29；异步长任务未开始；mock 网关查询类型匹配是“类型名出现在消息中”，未命中时回退列表首个类型（既有行为，流式未改变）。
+
+### 9.29 D6-T5 收口交付记录：Web Copilot 接入 SSE 流式（2026-11-08）
+
+- `apps/web/src/lib/copilot.ts`：`CopilotStreamEvent` 类型与后端 payload 对齐（含终端 `error` 帧）；`streamAgentMessage` 浏览器直接 POST API 的 `.../messages/stream`，`ReadableStream` 逐块解析 `event:/data:`（与 API `_sse_frame` 契约一致），HTTP 非 200（开流前 fail-fast 的鉴权/线程/模型/护栏错误）转 `ApiRequestError` 结构化错误；`fetchAgentTurn(projectId, threadId, runId)` 用 `GET .../agent/runs/{runId}`（完整 trace/citations/proposals）+ 线程详情重建与同步 turn 相同形状的 `CopilotTurn`。
+- `actions.ts`：bootstrap 返回 `projectId`（供浏览器直连）；新增 `copilotLoadTurnAction`（服务端组装）。
+- `CopilotDock.tsx`：有 projectId 时 `send()` 走流式——乐观用户气泡、`step_started`→进度行、`tool_result`→工具 chip（成功/失败/提案色与状态标签）、`assistant_message`→气泡实时文本；`run_failed`/`error` 帧转 FailureNotice；流结束后（无论成败/异常/断流）调 `copilotLoadTurnAction` 重载权威记录（乐观气泡被库内记录替换），runId 缺失则回退线程详情重载。无 projectId 时保留原同步 server action 路径作为回退。
+- 验证：`npm run lint|typecheck|build` 通过（Next 15）；Node 模拟浏览器请求（`Origin: localhost:3000`）实测 CORS `access-control-allow-origin` 放行、`text/event-stream` 7 帧完整、assistant 流式内容、持久化消息序列 user/tool/assistant；演示库残留冒烟线程经 `DELETE threads/{id}` 清理。
+- 限制：turn 结束后的权威记录来自重载，流中工具 chip 不含 arguments/result 展开（展开详情在记录重建后由 TraceNode 提供）；仍为 turn 级事件流（token 级需模型网关流式 API）；未做真实浏览器人工交互验证（构建与协议级模拟已过，建议演示前手工点一次 UI）。
 
 ## 10. 环境恢复提示
 
@@ -1691,9 +1704,9 @@ npm run build
   - [x] T2 动作 MCP 工具与提案（幂等键、审批、审计）
   - [x] T3 模型网关与 Agent 运行时
   - [x] T4 确定性护栏与 golden 评测（注入/raw SQL/自批、工具输出隔离、`make agent-eval`）
-  - [ ] T5 RAG/检索、流式输出与评测扩展
+  - [x] T5 RAG/检索、流式输出与评测扩展
     - [x] 语义检索：pgvector、embedding 服务、`semantic_search` MCP 工具、REST API、Agent 引用与 mock 路由（真实 provider 评测仍待做）
-    - [x] 流式输出 v1：SSE turn 级事件端点 + 服务层 event_sink（token 级流式与异步长任务仍待做）
+    - [x] 流式输出 v1：SSE turn 级事件端点 + 服务层 event_sink + Web Copilot 接入（token 级流式与异步长任务仍待做）
 - [ ] D7 演示应用：控制塔、订单 360、质量调查、风险板、Copilot
   - [x] T1 运营控制塔：KPI + 生产/质量/设备/供应商/库存面板 + 风险清单下钻
   - [x] T2 订单 360：销售订单 → BOM/库存/采购 → 生产工单/质量 → 跨系统时间线 + 风险清单下钻

@@ -6,18 +6,24 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   copilotBootstrapAction,
   copilotLoadThreadAction,
+  copilotLoadTurnAction,
   copilotNewThreadAction,
   copilotSendMessageAction,
 } from "@/components/copilot/actions";
+import {
+  streamAgentMessage,
+} from "@/lib/copilot";
 import type {
   CopilotCitation,
   CopilotModelConfig,
   CopilotProposal,
+  CopilotStreamEvent,
   CopilotThread,
   CopilotThreadDetail,
   CopilotToolTrace,
   CopilotTurn,
 } from "@/lib/copilot";
+import { ApiRequestError } from "@/lib/api";
 import type { ActionRequestResult } from "@/lib/action-data";
 
 type ChatRecord =
@@ -30,6 +36,14 @@ type ChatRecord =
       citations: CopilotCitation[];
       proposals: CopilotProposal[];
     };
+
+/** Progressive activity of the turn currently streaming in. */
+type LiveTurn = {
+  step: number;
+  tools: Array<{ key: string; tool: string; status: string }>;
+  citations: number;
+  assistant: string | null;
+};
 
 type CopilotDockProps = {
   tenant: string;
@@ -54,11 +68,13 @@ export function CopilotDock({
   const [open, setOpen] = useState(false);
   const [booted, setBooted] = useState(false);
   const [modelConfig, setModelConfig] = useState<CopilotModelConfig | null>(null);
+  const [projectId, setProjectId] = useState<string | null>(null);
   const [threads, setThreads] = useState<CopilotThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [history, setHistory] = useState<ChatRecord[]>([]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [live, setLive] = useState<LiveTurn | null>(null);
   const [failure, setFailure] = useState<CopilotFailure | null>(null);
   const [bootFailure, setBootFailure] = useState<CopilotFailure | null>(null);
   const [expandedTrace, setExpandedTrace] = useState<string | null>(null);
@@ -96,6 +112,7 @@ export function CopilotDock({
       }
       setModelConfig(result.data.modelConfig);
       setThreads(result.data.threads);
+      setProjectId(result.data.projectId);
       const [latest] = result.data.threads;
       if (latest) {
         void selectThread(latest.id);
@@ -156,36 +173,141 @@ export function CopilotDock({
     setDraft("");
     setSending(true);
     setExpandedTrace(null);
+    setLive({ step: 0, tools: [], citations: 0, assistant: null });
+    const turnRef: { runId: string | null } = { runId: null };
+
     try {
-      const result = await copilotSendMessageAction({
-        tenant,
-        project,
-        threadId,
-        content: message,
-      });
-      if (!result.ok) {
-        setFailure(result);
-        return;
+      if (projectId) {
+        const streamFailure = await runStreamTurn(
+          projectId,
+          threadId,
+          message,
+          turnRef,
+        );
+        if (streamFailure) {
+          setFailure(streamFailure);
+        }
+        await refreshTurnFromPersistence(threadId, turnRef.runId, optimisticId);
+      } else {
+        const result = await copilotSendMessageAction({
+          tenant,
+          project,
+          threadId,
+          content: message,
+        });
+        if (!result.ok) {
+          setFailure(result);
+          return;
+        }
+        appendTurnRecords(result.data as CopilotTurn, optimisticId);
       }
-      const turn = result.data as CopilotTurn;
-      const next: ChatRecord[] = [];
-      turn.run.toolCalls.forEach((trace, index) => {
-        next.push({ kind: "tool", id: `trace-${trace.step}-${index}`, trace });
-      });
-      next.push({
-        kind: "assistant",
-        id: turn.assistantMessage.id,
-        content: turn.assistantMessage.content ?? "",
-        citations: turn.citations,
-        proposals: turn.proposals,
-      });
-      setHistory((current) => [
-        ...current.filter((item) => item.id !== optimisticId),
-        ...next,
-      ]);
+    } catch (error) {
+      setFailure(failureFromError(error));
+      // The run always finishes server-side; show whatever persisted.
+      await refreshTurnFromPersistence(threadId, turnRef.runId, optimisticId);
     } finally {
+      setLive(null);
       setSending(false);
     }
+  }
+
+  /**
+   * Stream one turn via the API's SSE endpoint, feeding progressive state into
+   * `live`. Returns a failure built from `run_failed`/`error` frames if the
+   * turn itself failed server-side.
+   */
+  async function runStreamTurn(
+    streamProjectId: string,
+    threadId: string,
+    content: string,
+    turnRef: { runId: string | null },
+  ): Promise<CopilotFailure | null> {
+    let turnFailure: CopilotFailure | null = null;
+    await streamAgentMessage(
+      streamProjectId,
+      threadId,
+      content,
+      (event: CopilotStreamEvent) => {
+        switch (event.type) {
+          case "run_started":
+            turnRef.runId = event.runId;
+            break;
+          case "step_started":
+            setLive((current) => (current ? { ...current, step: event.step } : current));
+            break;
+          case "tool_result":
+            setLive((current) =>
+              current
+                ? {
+                    ...current,
+                    tools: [
+                      ...current.tools,
+                      {
+                        key: `${event.step}-${current.tools.length}`,
+                        tool: event.tool,
+                        status: event.status,
+                      },
+                    ],
+                  }
+                : current,
+            );
+            break;
+          case "citations":
+            setLive((current) => (current ? { ...current, citations: event.items.length } : current));
+            break;
+          case "assistant_message":
+            setLive((current) => (current ? { ...current, assistant: event.content } : current));
+            break;
+          case "run_completed":
+            turnRef.runId = turnRef.runId ?? event.runId;
+            break;
+          case "run_failed":
+          case "error":
+            turnFailure = {
+              ok: false,
+              code: event.errorCode,
+              message: event.message,
+              details: [],
+            } as CopilotFailure;
+            break;
+        }
+      },
+      AbortSignal.timeout(150_000),
+    );
+    return turnFailure;
+  }
+
+  /**
+   * Replace optimistic history with the persisted canonical records after a
+   * streamed (or failed-stream) turn. The optimistic bubble is always dropped
+   * in favour of whatever the server persisted.
+   */
+  async function refreshTurnFromPersistence(
+    threadId: string,
+    runId: string | null,
+    optimisticId: string,
+  ): Promise<void> {
+    if (runId) {
+      const turnResult = await copilotLoadTurnAction({ tenant, project, threadId, runId });
+      if (turnResult.ok) {
+        appendTurnRecords(turnResult.data as CopilotTurn, optimisticId);
+        return;
+      }
+    }
+    const detail = await copilotLoadThreadAction({ tenant, project, threadId });
+    if (detail.ok) {
+      setHistory((current) => [
+        ...current.filter((item) => item.id !== optimisticId),
+        ...chatHistoryFromMessages(detail.data as CopilotThreadDetail),
+      ]);
+    }
+  }
+
+  function appendTurnRecords(turn: CopilotTurn, optimisticId: string): void {
+    setHistory((current) => [
+      ...current.filter((item) => item.id !== optimisticId),
+      ...chatRecordsFromTurn(turn),
+    ]);
   }
 
   const modelDisabled = modelConfig !== null && !modelConfig.enabled;
@@ -295,10 +417,41 @@ export function CopilotDock({
               ),
             )}
 
-            {sending ? (
-              <p className="px-1 text-xs text-ink/40">
-                Copilot 执行中（受治理工具调用，最多 {modelConfig?.maxSteps ?? 6} 步）…
-              </p>
+            {sending && live ? (
+              <div className="space-y-2">
+                {live.tools.map((toolEntry) => (
+                  <div
+                    key={toolEntry.key}
+                    className="inline-flex items-center gap-2 rounded-xl border border-ink/10 bg-white px-3 py-1.5 text-xs text-ink/55"
+                  >
+                    <span className="font-mono font-semibold">{toolEntry.tool}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                        toolEntry.status === "failed"
+                          ? "bg-rose-50 text-rose-600"
+                          : toolEntry.status === "proposal"
+                            ? "bg-amber-50 text-amber-700"
+                            : "bg-ink/5 text-ink/60"
+                      }`}
+                    >
+                      {traceStatusLabel(toolEntry.status)}
+                    </span>
+                    {toolEntry.status === "proposal" ? <span className="text-amber-700">待审批 →</span> : null}
+                  </div>
+                ))}
+                {live.assistant !== null ? (
+                  <div className="max-w-[92%] whitespace-pre-wrap rounded-2xl rounded-bl-sm border border-ink/10 bg-white px-3.5 py-2.5 text-sm leading-6 text-ink/85">
+                    {live.assistant}
+                  </div>
+                ) : null}
+                <p className="px-1 text-xs text-ink/40">
+                  {live.assistant !== null
+                    ? "收尾中（记录落库）…"
+                    : live.step > 0
+                      ? `执行中（step ${live.step}/${modelConfig?.maxSteps ?? 6}，受治理工具调用）${live.citations > 0 ? ` · 已引用 ${live.citations} 个对象` : ""}…`
+                      : "正在启动运行…"}
+                </p>
+              </div>
             ) : null}
 
             {failure ? (
@@ -524,6 +677,17 @@ function citationTitleLabel(citation: CopilotCitation): string {
   return title ?? `${citation.objectType} · ${citation.primaryKey}`;
 }
 
+function traceStatusLabel(status: string): string {
+  switch (status) {
+    case "failed":
+      return "失败";
+    case "proposal":
+      return "提案";
+    default:
+      return "成功";
+  }
+}
+
 /**
  * Live-run traces carry status, arguments, latency and errors from the turn
  * response. Historical tool messages only carry the tool name and result, so
@@ -647,4 +811,60 @@ function chatHistoryFromMessages(detail: CopilotThreadDetail): ChatRecord[] {
     });
   }
   return records;
+}
+
+/**
+ * Canonical records for one finished turn: live tool traces (facts include
+ * arguments, latency, proposals) plus the assistant record carrying the turn
+ * citations and approval proposals.
+ */
+function chatRecordsFromTurn(turn: CopilotTurn): ChatRecord[] {
+  const records: ChatRecord[] = [];
+  turn.run.toolCalls.forEach((trace, index) => {
+    records.push({ kind: "tool", id: `trace-${trace.step}-${index}`, trace });
+  });
+  records.push({
+    kind: "assistant",
+    id: turn.assistantMessage.id,
+    content: turn.assistantMessage.content ?? "",
+    citations: turn.citations,
+    proposals: turn.proposals,
+  });
+  return records;
+}
+
+/**
+ * Client-side mirror of the server action `failure()` helper: converts a
+ * thrown error (typically `ApiRequestError` from the SSE stream) into the
+ * failure shape the FailureNotice component renders.
+ */
+function failureFromError(error: unknown): CopilotFailure {
+  if (error instanceof ApiRequestError) {
+    const details = error.details.slice(0, 8).map((detail) => {
+      const record = typeof detail === "object" && detail !== null ? (detail as Record<string, unknown>) : {};
+      return {
+        path: typeof record.path === "string" ? record.path : undefined,
+        code: typeof record.code === "string" ? record.code : undefined,
+        message:
+          typeof record.message === "string"
+            ? record.message
+            : typeof detail === "string"
+              ? detail
+              : undefined,
+      };
+    });
+    return {
+      ok: false,
+      code: error.code,
+      message: error.message,
+      details,
+      requestId: error.requestId,
+    } as CopilotFailure;
+  }
+  return {
+    ok: false,
+    code: "COPILOT_ERROR",
+    message: error instanceof Error ? error.message : "Copilot request failed",
+    details: [],
+  } as CopilotFailure;
 }
