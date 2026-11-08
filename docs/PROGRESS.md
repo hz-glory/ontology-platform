@@ -1546,7 +1546,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - `actions.ts`：bootstrap 返回 `projectId`（供浏览器直连）；新增 `copilotLoadTurnAction`（服务端组装）。
 - `CopilotDock.tsx`：有 projectId 时 `send()` 走流式——乐观用户气泡、`step_started`→进度行、`tool_result`→工具 chip（成功/失败/提案色与状态标签）、`assistant_message`→气泡实时文本；`run_failed`/`error` 帧转 FailureNotice；流结束后（无论成败/异常/断流）调 `copilotLoadTurnAction` 重载权威记录（乐观气泡被库内记录替换），runId 缺失则回退线程详情重载。无 projectId 时保留原同步 server action 路径作为回退。
 - 验证：`npm run lint|typecheck|build` 通过（Next 15）；Node 模拟浏览器请求（`Origin: localhost:3000`）实测 CORS `access-control-allow-origin` 放行、`text/event-stream` 7 帧完整、assistant 流式内容、持久化消息序列 user/tool/assistant；演示库残留冒烟线程经 `DELETE threads/{id}` 清理。
-- 限制：turn 结束后的权威记录来自重载，流中工具 chip 不含 arguments/result 展开（展开详情在记录重建后由 TraceNode 提供）；仍为 turn 级事件流（token 级需模型网关流式 API）；未做真实浏览器人工交互验证（构建与协议级模拟已过，建议演示前手工点一次 UI）。
+- 限制：turn 结束后的权威记录来自重载，流中工具 chip 不含 arguments/result 展开（展开详情在记录重建后由 TraceNode 提供）；仍为 turn 级事件流（token 级需模型网关流式 API）；未做真实浏览器人工交互验证（构建与协议级模拟已过，真机验收步骤见 `docs/copilot-sse-manual-verification.md`）。
 
 ## 10. 环境恢复提示
 
