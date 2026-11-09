@@ -384,7 +384,7 @@ D9 认证/多租户/产品化（原 E4）
 #### D8：演示硬化与脚本
 
 - [x] 固定演示数据 + 一键 reset（<2 分钟，实测 13.5s 快照恢复；`make demo-reset`，无匹配快照自动回退全量重建 ~9 分钟；reset 重建项目 UUID，脚本/集成必须用 slug 引用）。
-- [ ] 20 分钟脚本、失败场景（同步失败、写回失败、审批拒绝）。
+- [x] 20 分钟脚本 + 失败场景（同步失败、写回失败、审批拒绝）：`docs/demo-walkthrough.md` 20 分钟时间轴与彩排协议（每轮之间 `make demo-reset`）；`make demo-scenarios args=sync-fail|sync-fix|writeback-fail|writeback-fix|approval-reject|status`（同步失败 basePath 注入、写回失败 dead-letter + UI replay、审批拒绝走 API 流程——Web 审批按钮未接入，列入 T4 候选）。
 - [ ] 性能回归（`make bench`）、错误页、空状态。
 - [ ] Docker Compose demo profile；README/演示手册。
 - [ ] 验收：连续 3 次完整彩排无手工修数据；断网/重启后状态一致。

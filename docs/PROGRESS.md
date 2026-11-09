@@ -10,7 +10,7 @@
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 当前分支    | `main`                                                                                                                                           |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime`                                                                                                   |
-| 当前里程碑   | D6 T1–T5 完成（语义检索 + Agent SSE 流式）；D7 演示应用 T1–T5 完成（含 Copilot 接入 SSE 流式）；D8 进行中：T1 固定数据 + 一键 reset（快照恢复 13.5s，目标 <2 分钟）已完成；下一步 D8-T2 演示脚本与失败场景 |
+| 当前里程碑   | D6 T1–T5 完成（语义检索 + Agent SSE 流式）；D7 演示应用 T1–T5 完成（含 Copilot 接入 SSE 流式）；D8 进行中：T1 一键 reset、T2 20 分钟脚本 + 失败场景完成；下一步 D8-T3 性能回归/错误页/空状态 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                                                                                                                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                                                                                                                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                                                                                                                         |
@@ -21,8 +21,14 @@
 
 ### 本轮已完成
 
-- **D8-T1 完成：固定演示数据 + 一键 reset（快照恢复 13.5s，远低于 <2 分钟目标）**
-  - 实测基线：全量重建（truncate + 确定性数据生成 + 零售/制造 seed + 语义索引）**544s**，manufacturing seed（210,474 对象 + 逐对象审计/outbox）占 527.7s——不满足 <2 分钟，因此主路径用物理快照。
+- **D8-T2 完成：20 分钟演示脚本 + 三个失败场景可一键注入/恢复**
+  - `scripts/demo_scenarios.py`（+ `make demo-scenarios args=<scenario>`；`sync-fail | sync-fix | writeback-fail | writeback-fix | approval-reject | status`，同步子命令支持 `--trigger`当场驱动、`--json` 机器可读）：项目按 **slug** 解析（绝不硬编码 reset 后会变的 UUID），OWNER dev principal 主导，无交互输入。
+    - **同步失败**：把 MES demo source 的连接 `basePath` 改到不存在目录（`__demo_source_offline__` 标记后缀，break/restore 为纯函数可还原）→ UI 点同步或 `--trigger` 进程内 `IntegrationService.sync_mapping` 立即失败（`SyncRun.status=failed` + error 落库 + `SyncFailed` 异常）；restore 后 `--trigger` 验证成功。
+    - **写回失败**：`ALTER TABLE writeback.erp_production_order_release RENAME TO ...__demo_offline` 模拟 ERP 端故障 → 审批后的 outbox 投递 `NoSuchTableError`（重试不可采用）→ 事件 **dead**（attempts=1，last_error 可见，execution 详情页 outbox 区块可一键重放）；restore + replay → `succeeded`，写回表 upsert 新行（幂等）。
+    - **审批拒绝**：无需注入——`ApprovePurchaseOrder`(pack 内 `requiresHumanApproval` 的高风险动作) 请求者提交 → `pending_approval` → 另一主体（dev owner 属 MANAGER_ROLES 可满足 admin 角色）`reject_execution`（comment 必填）→ `rejected`，零业务写入；agent 不能自批（`_forbid_self_approval`）已由平台保证。**发现**：Web 端尚无 approve/reject 按钮（只读展示），拒绝演示走 documented API curl，UI 闭环列为 D8-T4 候选。
+  - `docs/demo-walkthrough.md`：20 分钟时间轴（0–3 控制塔 → 3–8 交付承诺(SO-00851+Copilot 引用) → 8–12 质量根因(语义检索) → 12–15 供应链风险 → 15–17 同步失败 → 17–18.5 写回失败死信+重放 → 18.5–20 审批拒绝），每步含页面路径、口播要点与精确 prompt；彩排协议（每轮之间只跑 `make demo-reset`、三轮无手工修数据、断网/重启恢复演练）。
+  - 验证：真实演示库上四个场景命令 + 一次完整注入→失败→恢复→重放链路实测通过；`status` 报告故障点/recent runs/dead 计数；`make demo-reset` 18.2s 恢复干净基线，agent-eval 6/6；单测 `tests/test_demo_scenarios_helpers.py` 9 项（basePath break/restore/roundtrip、写回 rename 语句、常量契约）。
+- **D8-T1 完成：固定演示数据 + 一键 reset（快照恢复 13.5s，远低于 <2 分钟目标）**  - 实测基线：全量重建（truncate + 确定性数据生成 + 零售/制造 seed + 语义索引）**544s**，manufacturing seed（210,474 对象 + 逐对象审计/outbox）占 527.7s——不满足 <2 分钟，因此主路径用物理快照。
   - `scripts/demo_reset.py` + `make demo-reset | demo-rebuild | demo-snapshot`：reset 先 TRUNCATE 全部 public 数据表（保留 alembic_version 与扩展；审计表 append-only 触发器用 `session_replication_role=replica` 绕过，与 benchmark 清理同法）并 DROP `writeback` schema；存在且元信息（记录 alembic revision）与目标库迁移头一致时走 `pg_restore --clean --jobs 4` 快照恢复（**实测 13.2s**），否则回退全量重建。`--snapshot-only` 把当前已验证状态 dump 到 `artifacts/demo-snapshot.dump`（40MB，6.2s，已加 .gitignore）。
   - 快照保护：sidecar `demo-snapshot.json` 校验 alembic 头不一致即回退 rebuild，避免 schema 漂移后误用快照；从 no-PATH 环境自动定位 pgserver 提供的 pg_dump/pg_restore。
   - 验证：快照恢复后 `verify` objects=210,474 / threads=0 / pending_outbox=0 / semantic=6,783 全正确；`make agent-eval` **6/6 passed**（证明恢复库与重建库功能等价）；live SSE 冒烟 7 帧序 + 5 演示页面 200；restored 库上 unit 6 项过、ruff/mypy 干净。
@@ -552,7 +558,7 @@ npm run build
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索              | 完成（T1 Query Type、T2 聚合、T3 派生属性、T4 保存对象集、T5 对象搜索、T6 分面、T7 运营指标、T8 性能基线） |
 | D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测      | 进行中（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent、T4 护栏/评测完成；RAG 待后续）                |
 | D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot     | 进行中（T1 运营控制塔、T2 订单 360、T3 质量调查、T4 供应链风险板、T5 Copilot 侧栏完成）              |
-| D8 | 演示硬化、脚本、打包                           | 进行中（T1 一键 reset：快照恢复 13.5s 完成）                                          |
+| D8 | 演示硬化、脚本、打包                           | 进行中（T1 一键 reset：快照恢复 13.5s；T2 20 分钟脚本 + 失败场景完成）                   |
 | D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）      | 延后                                                                     |
 | —  | 审批箱 UI、API Key、Helm/监控/备份/压测         | 产品化后                                                                   |
 
@@ -1250,7 +1256,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 | D5 | Query Type、派生属性、对象集/聚合、全文/语义检索、KPI                                                                        | 10 万对象列表 p95 < 300ms；聚合 < 1s                                                                   |
 | D6 | 模型网关、工具注册、Agent、RAG、MCP、护栏、评测                                                                             | 5 个 golden 问题正确引用；提案→审批→写回；注入被拒（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent、T4 护栏/5 golden 评测完成；RAG/流式待后续） |
 | D7 | 控制塔、订单 360、质量调查台、供应链风险板、Copilot、血缘页                                                                       | 业务用户不打开设计器完成 3 条任务流                                                                            |
-| D8 | 固定数据、一键 reset、20 分钟脚本、失败场景、性能基线、Compose demo profile                                                      | 进行中（T1 reset 快照恢复 13.5s 完成）                                                     |
+| D8 | 固定数据、一键 reset、20 分钟脚本、失败场景、性能基线、Compose demo profile                                                      | 进行中（T1 reset 快照恢复 13.5s；T2 脚本 + 失败场景完成）                                  |
 | D9 | 认证/多租户/成员/组/Onboarding（原 E4）                                                                              | 见第 8 节                                                                                         |
 
 ### 9.3 顺序理由
@@ -1556,6 +1562,17 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 限制：turn 结束后的权威记录来自重载，流中工具 chip 不含 arguments/result 展开（展开详情在记录重建后由 TraceNode 提供）；仍为 turn 级事件流（token 级需模型网关流式 API）；未做真实浏览器人工交互验证（构建与协议级模拟已过，真机验收步骤见 `docs/copilot-sse-manual-verification.md`）。
 - 修正（2026-11-09）：§9.29 所写"残留冒烟线程经 `DELETE threads/{id}` 清理"不成立——agent 线程无 REST 删除端点，该 DELETE 实为 405 穿透；实际残留线程已于 D8-T1 用 ORM 删除，并沉淀清理脚本于 `docs/copilot-sse-manual-verification.md` §5。
 
+### 9.31 D8-T2 交付记录：20 分钟脚本 + 失败场景（2026-11-09）
+
+- 目标（roadmap §3.1）：失败可见、可重复、AI 安全写路径三条 all-green。素材确定：
+  - 同步失败机制：`integration_service._csv_base_path` 在 `basePath` 不存在/非目录时抛 `_ConnectorError` → `sync_mapping` 失败处理器把 `SyncRun(status=failed, error=...)` 落库并抛 `SyncFailed`（API 422）——UI 点同步按钮即同步调用（无 worker/队列依赖），失败立现。
+  - 写回失败机制：动作 side effects 经 outbox；`_deliver_postgres` 用 autoload 解析目标表，表缺失 → `NoSuchTableError` → `OutboxDeliveryError(retryable=False)` → `deliver_due` 置 `status=dead`（attempts=1、last_error、delivery_response=None）；UI execution 详情页有 dead 徽章 + `OutboxReplayButton` → `POST .../outbox-events/{id}/replay`（置 pending）→ worker 正常投递幂等 upsert。
+  - 审批拒绝机制：`governance.autonomy.requiresHumanApproval`（pack 中 ApprovePurchaseOrder/QuarantineBatch）→ `begin_execution` 置 `pending_approval`；`reject_execution` 要求 comment 非空、调用方属 MANAGER_ROLES/指定角色、且 `_forbid_self_approval`（高风险 + 同 subject 拒绝）——agent 天然不能自批。
+- `scripts/demo_scenarios.py` 子命令与注入细节如 PROGRESS 顶部本轮记录所述；纯函数（`target_base_path/is_broken_config/break_base_path/restore_base_path/offline_table_name/writeback_rename_statement`）与 DB 解耦，单测 9 项。
+- 实测（真实演示库）：sync-fail(--trigger) 失败 run 带原因、status 报 syncFaultActive=True；sync-fix(--trigger) succeeded；writeback-fail 后执行 ReleaseProductionOrder (PRO-00019) → outbox dead → writeback-fix + replay → delivered、写回表行数 +1（幂等重投）；ApprovePurchaseOrder (PO-00005) 拒绝链 pending_approval → rejected；收尾 `make demo-reset` 18.2s + agent-eval 6/6。
+- 发现与遗留：①Web 无 approve/reject 按钮（只读徽章）——拒绝演示走 API；演示员可要求在 D8-T4 补 UI。②ReleaseProductionOrder 风险 tier=high 但**未** requiresHumanApproval——presentation 里"审批拒绝"要选 ApprovePurchaseOrder，walkthrough 已写明。③写回 dead 的 outbox 事件在执行 succeeded 的 execution 下呈现（本体侧成功、外部投递失败拆开展示）——正好是"outbox 解耦"的讲解点。
+- 范围：仅制造演示涉及；roadmap 的"审批拒绝"在该语境下由人工 API 拒绝实现；CORS/basePath 漂移不影响（ERP 连接未动）。
+
 ### 9.30 D8-T1 交付记录：固定演示数据 + 一键 reset（2026-11-09）
 
 - 问题：`make demo-seed` 幂等但不清库——演示期间的 agent 线程、审批提案/执行、写回、保存对象集等都会残留，无法满足"连续 3 次彩排无手工修数据"。全量重建实测 544s（manufacturing seed 210,474 对象 + 逐对象审计/outbox 占 527.7s），远超 <2 分钟目标。
@@ -1736,6 +1753,7 @@ npm run build
   - [x] T5 Copilot 侧栏：对话、工具轨迹、引用与动作提案
 - [ ] D8 演示硬化、脚本、打包
   - [x] T1 固定演示数据 + 一键 reset：`make demo-reset`（快照恢复实测 13.5s，目标 <2 分钟；无匹配快照自动回退全量重建）；`make demo-rebuild`/`demo-snapshot` 维护快照；验证含 agent-eval 6/6 与页面冒烟
+  - [x] T2 20 分钟脚本 + 失败场景：`docs/demo-walkthrough.md`（时间轴/页面/prompt/彩排协议）；`make demo-scenarios args=` 注入/恢复同步失败、写回失败（dead-letter + UI replay）、审批拒绝（API 流程；Web 审批按钮列为 D8-T4 候选）
 
 ### 延后（不是取消）
 
