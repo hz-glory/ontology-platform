@@ -385,7 +385,7 @@ D9 认证/多租户/产品化（原 E4）
 
 - [x] 固定演示数据 + 一键 reset（<2 分钟，实测 13.5s 快照恢复；`make demo-reset`，无匹配快照自动回退全量重建 ~9 分钟；reset 重建项目 UUID，脚本/集成必须用 slug 引用）。
 - [x] 20 分钟脚本 + 失败场景（同步失败、写回失败、审批拒绝）：`docs/demo-walkthrough.md` 20 分钟时间轴与彩排协议（每轮之间 `make demo-reset`）；`make demo-scenarios args=sync-fail|sync-fix|writeback-fail|writeback-fix|approval-reject|status`（同步失败 basePath 注入、写回失败 dead-letter + UI replay、审批拒绝走 API 流程——Web 审批按钮未接入，列入 T4 候选）。
-- [ ] 性能回归（`make bench`）、错误页、空状态。
+- [x] 性能回归（`make bench` 阈值门禁全过：list p95=47.8ms < 300，aggregate p95=457.0ms < 1000，其余趋势项见 PROGRESS §9.32）、错误页（项目级 error.tsx + 品牌化 404 live 验证）、空状态（D7 页面已内置 {`emptyObjects`/`EmptyState`/partial-failure} 模式，无需补齐）。
 - [ ] Docker Compose demo profile；README/演示手册。
 - [ ] 验收：连续 3 次完整彩排无手工修数据；断网/重启后状态一致。
 

@@ -10,7 +10,7 @@
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 当前分支    | `main`                                                                                                                                           |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime`                                                                                                   |
-| 当前里程碑   | D6 T1–T5 完成（语义检索 + Agent SSE 流式）；D7 演示应用 T1–T5 完成（含 Copilot 接入 SSE 流式）；D8 进行中：T1 一键 reset、T2 20 分钟脚本 + 失败场景完成；下一步 D8-T3 性能回归/错误页/空状态 |
+| 当前里程碑   | D6 T1–T5 完成（语义检索 + Agent SSE 流式）；D7 演示应用 T1–T5 完成（含 Copilot 接入 SSE 流式）；D8 进行中：T1 一键 reset、T2 20 分钟脚本 + 失败场景、T3 性能回归 + 错误页/404 完成；下一步 D8-T4 README/演示手册、Compose demo profile |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                                                                                                                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                                                                                                                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                                                                                                                         |
@@ -21,6 +21,10 @@
 
 ### 本轮已完成
 
+- **D8-T3 完成：性能回归 `make bench` 通过 + 项目级错误页 / 404 页**
+  - `make bench`（D5 100k 对象基线，阈值门禁：对象列表 p95<300ms、聚合 p95<1000ms）全过并记录：list-first-page p95=47.8ms、list-filtered 76.8ms、list-deep-page 415.6ms、aggregate-group-by 457.0ms、search-primary-key 1537.4ms、search-property 1285.3ms、facets 258.5ms（后四项现为可见趋势项，未设门禁）。基准把一次性 100k 项目 seed 进演示库后清理，与 D8-T1 reset 复位路径兼容（顺手 `make demo-reset` 即恢复演示态）。
+  - Web：新增 `app/w/[tenant]/p/[project]/error.tsx`（项目分区级错误边界：错误信息 + digest + 重试/返回首页，样式沿用 ontology/error.tsx；ontology 分区级错误页保留其专属文案）与 `not-found.tsx`（品牌化 404：对象不存在说明 + 演示重置行为提示；覆盖 orders/[orderKey]、ontology/data/*、runs/、executions/ 共 7 处 `notFound()` 调用）。live 验证：`/orders/NO-SUCH-ORDER` → 404 + 新文案；正常页面 200 不受影响；`npm run lint|typecheck|build` 通过。
+  - 空状态盘点结论：D7 页面（control-tower/orders/quality/supply-risk）已在实现时内置 `emptyObjects`/`EmptyState` 与 partial-failure banner，无需补齐——本轮差距确认为错误页/404 缺失。
 - **D8-T2 完成：20 分钟演示脚本 + 三个失败场景可一键注入/恢复**
   - `scripts/demo_scenarios.py`（+ `make demo-scenarios args=<scenario>`；`sync-fail | sync-fix | writeback-fail | writeback-fix | approval-reject | status`，同步子命令支持 `--trigger`当场驱动、`--json` 机器可读）：项目按 **slug** 解析（绝不硬编码 reset 后会变的 UUID），OWNER dev principal 主导，无交互输入。
     - **同步失败**：把 MES demo source 的连接 `basePath` 改到不存在目录（`__demo_source_offline__` 标记后缀，break/restore 为纯函数可还原）→ UI 点同步或 `--trigger` 进程内 `IntegrationService.sync_mapping` 立即失败（`SyncRun.status=failed` + error 落库 + `SyncFailed` 异常）；restore 后 `--trigger` 验证成功。
@@ -558,7 +562,7 @@ npm run build
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索              | 完成（T1 Query Type、T2 聚合、T3 派生属性、T4 保存对象集、T5 对象搜索、T6 分面、T7 运营指标、T8 性能基线） |
 | D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测      | 进行中（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent、T4 护栏/评测完成；RAG 待后续）                |
 | D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot     | 进行中（T1 运营控制塔、T2 订单 360、T3 质量调查、T4 供应链风险板、T5 Copilot 侧栏完成）              |
-| D8 | 演示硬化、脚本、打包                           | 进行中（T1 一键 reset：快照恢复 13.5s；T2 20 分钟脚本 + 失败场景完成）                   |
+| D8 | 演示硬化、脚本、打包                           | 进行中（T1/T2/T3 完成：reset 13.5s、脚本+失败场景、bench 通过 + 错误页）                |
 | D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）      | 延后                                                                     |
 | —  | 审批箱 UI、API Key、Helm/监控/备份/压测         | 产品化后                                                                   |
 
@@ -1256,7 +1260,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 | D5 | Query Type、派生属性、对象集/聚合、全文/语义检索、KPI                                                                        | 10 万对象列表 p95 < 300ms；聚合 < 1s                                                                   |
 | D6 | 模型网关、工具注册、Agent、RAG、MCP、护栏、评测                                                                             | 5 个 golden 问题正确引用；提案→审批→写回；注入被拒（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent、T4 护栏/5 golden 评测完成；RAG/流式待后续） |
 | D7 | 控制塔、订单 360、质量调查台、供应链风险板、Copilot、血缘页                                                                       | 业务用户不打开设计器完成 3 条任务流                                                                            |
-| D8 | 固定数据、一键 reset、20 分钟脚本、失败场景、性能基线、Compose demo profile                                                      | 进行中（T1 reset 快照恢复 13.5s；T2 脚本 + 失败场景完成）                                  |
+| D8 | 固定数据、一键 reset、20 分钟脚本、失败场景、性能基线、Compose demo profile                                                      | 进行中（T1/T2/T3 完成；剩余 Compose demo profile、README/演示手册）                        |
 | D9 | 认证/多租户/成员/组/Onboarding（原 E4）                                                                              | 见第 8 节                                                                                         |
 
 ### 9.3 顺序理由
@@ -1573,6 +1577,13 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 发现与遗留：①Web 无 approve/reject 按钮（只读徽章）——拒绝演示走 API；演示员可要求在 D8-T4 补 UI。②ReleaseProductionOrder 风险 tier=high 但**未** requiresHumanApproval——presentation 里"审批拒绝"要选 ApprovePurchaseOrder，walkthrough 已写明。③写回 dead 的 outbox 事件在执行 succeeded 的 execution 下呈现（本体侧成功、外部投递失败拆开展示）——正好是"outbox 解耦"的讲解点。
 - 范围：仅制造演示涉及；roadmap 的"审批拒绝"在该语境下由人工 API 拒绝实现；CORS/basePath 漂移不影响（ERP 连接未动）。
 
+### 9.32 D8-T3 交付记录：性能回归 + 错误页/404（2026-11-09）
+
+- `make bench` 全过（阈值门禁内置）：阈值项 list-first-page p95=47.8ms（<300）、aggregate-group-by p95=457.0ms（<1000）；趋势项 list-filtered 76.8 / list-deep-page 415.6 / search-primary-key 1537.4 / search-property 1285.3 / facets 258.5 ms。基准自 seed self-cleaning 10 万对象项目，不用演示租户；数字录入 roadmap 备查。
+- Web 错误面：`app/w/[tenant]/p/[project]/error.tsx` + `not-found.tsx`（本轮新增）。此前仅 ontology 分区有 error.tsx，业务页面（control-tower/orders/quality/supply-risk 与详情页）throw 时呈现 Next 默认错误；`notFound()` 共 7 处调用也无品牌化 404。验证：`/orders/NO-SUCH-ORDER` 返回 404 且文案来自新页面；其他路由 200 回归；lint/typecheck/build 通过。
+- 空态结论：D7 页面建站时即采用 `emptyObjects`/`EmptyState` 与 partial-failure degradation 模式（`load(fetch, empty)`），无缺口——本轮不重复添加组件。
+- Web 运维注意：`next.config` output=standalone，`npm run start` 有 warning 且在本轮实际退出；正确启动为 `node apps/web/.next/standalone/server.js`（或 dev 用 `scripts/dev.sh` 的 `npm run dev`）。本地演示服务本轮已切换到 standalone 启动方式并验证。
+
 ### 9.30 D8-T1 交付记录：固定演示数据 + 一键 reset（2026-11-09）
 
 - 问题：`make demo-seed` 幂等但不清库——演示期间的 agent 线程、审批提案/执行、写回、保存对象集等都会残留，无法满足"连续 3 次彩排无手工修数据"。全量重建实测 544s（manufacturing seed 210,474 对象 + 逐对象审计/outbox 占 527.7s），远超 <2 分钟目标。
@@ -1754,6 +1765,7 @@ npm run build
 - [ ] D8 演示硬化、脚本、打包
   - [x] T1 固定演示数据 + 一键 reset：`make demo-reset`（快照恢复实测 13.5s，目标 <2 分钟；无匹配快照自动回退全量重建）；`make demo-rebuild`/`demo-snapshot` 维护快照；验证含 agent-eval 6/6 与页面冒烟
   - [x] T2 20 分钟脚本 + 失败场景：`docs/demo-walkthrough.md`（时间轴/页面/prompt/彩排协议）；`make demo-scenarios args=` 注入/恢复同步失败、写回失败（dead-letter + UI replay）、审批拒绝（API 流程；Web 审批按钮列为 D8-T4 候选）
+  - [x] T3 性能回归 + 错误页/空状态：`make bench` 阈值门禁全过（list p95 47.8ms、aggregate p95 457.0ms，全量数字见 §9.32）；项目级 `error.tsx`/`not-found.tsx`（404 live 验证，7 处 notFound() 覆盖）；D7 空态已内置无需补齐
 
 ### 延后（不是取消）
 
