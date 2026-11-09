@@ -387,7 +387,7 @@ D9 认证/多租户/产品化（原 E4）
 - [x] 20 分钟脚本 + 失败场景（同步失败、写回失败、审批拒绝）：`docs/demo-walkthrough.md` 20 分钟时间轴与彩排协议（每轮之间 `make demo-reset`）；`make demo-scenarios args=sync-fail|sync-fix|writeback-fail|writeback-fix|approval-reject|status`（同步失败 basePath 注入、写回失败 dead-letter + UI replay、审批拒绝走 API 流程——Web 审批按钮未接入，列入 T4 候选）。
 - [x] 性能回归（`make bench` 阈值门禁全过：list p95=47.8ms < 300，aggregate p95=457.0ms < 1000，其余趋势项见 PROGRESS §9.32）、错误页（项目级 error.tsx + 品牌化 404 live 验证）、空状态（D7 页面已内置 {`emptyObjects`/`EmptyState`/partial-failure} 模式，无需补齐）。
 - [x] Docker Compose demo profile（`--profile demo` 的 `demo-seed` one-shot + 平台栈；普通 `up` 行为不变）；README 增补演示手册入口（命令表、slug 规则、compose 一键、彩排规则），配合 `docs/demo-walkthrough.md`。
-- [ ] 验收：连续 3 次完整彩排无手工修数据；断网/重启后状态一致。（唯一剩余项，作为 D8 收口轮执行）
+- [x] 验收：连续 3 次完整彩排无手工修数据；断网/重启后状态一致。`scripts/demo_rehearsal.py`（`make demo-rehearsal`）3 轮 --json 全绿（25+23+23 项检查，存档 `artifacts/d8-rehearsal-3-rounds.json`）；额外做驱动外四服务重启后重跑一轮彩排全绿。**D8 里程碑完成。**
 
 #### D9：产品化（原 E4 及以后）
 

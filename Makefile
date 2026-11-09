@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 PYTHON_SOURCES := packages apps/api apps/worker apps/mcp tests scripts
 
-.PHONY: help install web-install web-check infra dev api worker mcp web migrate migrate-down migration-check revision seed demo-data demo-seed demo-reset demo-rebuild demo-snapshot demo-scenarios bench agent-eval test lint fmt check schema smoke docker-up docker-down clean
+.PHONY: help install web-install web-check infra dev api worker mcp web migrate migrate-down migration-check revision seed demo-data demo-seed demo-reset demo-rebuild demo-snapshot demo-scenarios demo-rehearsal bench agent-eval test lint fmt check schema smoke docker-up docker-down clean
 
 help:
 	@awk 'BEGIN {FS = ":.*##"; printf "ODP Core\n\n"} /^[a-zA-Z_-]+:.*?##/ {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -71,6 +71,9 @@ demo-snapshot: ## Capture the current verified demo state as a pg_dump snapshot 
 
 demo-scenarios: ## Run a demo failure scenario: args=sync-fail|sync-fix|writeback-fail|writeback-fix|approval-reject|status
 	uv run python scripts/demo_scenarios.py $(args)
+
+demo-rehearsal: ## D8 acceptance gate: 3 full rehearsal rounds (reset -> pages -> agent goldens -> SSE -> drills); services must be running
+	uv run python scripts/demo_rehearsal.py
 
 bench: ## Run the D5 100k-object performance baseline
 	uv run python scripts/benchmark_d5.py

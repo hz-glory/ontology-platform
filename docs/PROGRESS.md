@@ -10,7 +10,7 @@
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 当前分支    | `main`                                                                                                                                           |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime`                                                                                                   |
-| 当前里程碑   | D6 T1–T5、D7 T1–T5、D8 T1–T4 完成（reset/脚本+失败场景/bench+错误页/README+Compose demo profile）；下一步 D8 收口：连续 3 次彩排与断网/重启一致性验收 |
+| 当前里程碑   | D6 T1–T5、D7 T1–T5、**D8 完成（T1–T4 + 验收）**：一键 reset、20 分钟脚本+失败场景、bench 门禁+错误页、README/Compose demo profile、连续 3 轮彩排与断网/重启一致性验收全过。下一步 D9：认证/多租户（发布门禁） |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                                                                                                                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                                                                                                                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                                                                                                                         |
@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **D8 验收完成：连续 3 次完整彩排无手工修数据 + 断网/重启一致性（`scripts/demo_rehearsal.py`）**
+  - 收口项以自动化驱动 `scripts/demo_rehearsal.py` 落地（`make demo-rehearsal`）：每轮 = `demo_reset`（快照恢复 ~13.5–18.4s）→ 7 个演示页面 + api/mcp healthz → agent golden 6/6（JSON `"failed": 0` 门禁）→ 一次真实 Copilot SSE 流回合（断言 `run_started→step_started→tool_result→citations→step_started→assistant_message→run_completed` 帧序 + 引用数，回合线程按标题清理）→ `sync-fail/sync-fix` 演练 → in-process writeback 演练（`ReleaseProductionOrder` 真实执行 → 表改名期间投递 → outbox `dead`（retryable=False）→ `writeback-fix` → `replay_event` → `succeeded` 且写回表 exactly-once=1 行）→ 审批演练（`ApprovePurchaseOrder` 以 dev requester 执行 → `pending_approval` → 另一 dev subject 拒绝(要求 comment) → `rejected` 零写）→ 干净态断言（dead outbox events: 0）→ 轮末复位。任何一项失败退出码非零（`--rounds`/`--json`/`--outage-exclusion`）。
+  - 断网/重启演练（首轮一次）：SIGSTOP 全部 odp_worker 进程 → 执行写回动作 → 观察 5s 确认 outbox 保持 `pending`（暂停的 poller 无法投递）→ SIGCONT 恢复 → 等待 `succeeded` 且写回表 exactly-once=1 行；SIGSTOP(SIGCONT) 进程恢复正常。
+  - 验收实测：`--rounds 3 --json` 全绿（round1 25 项 + round2/3 各 23 项，无失败；round1 ~2.5min 含断网演练，round2/3 ~1.3min），JSON 存档 `artifacts/d8-rehearsal-3-rounds.json`（gitignored）。另做驱动外重启一致性：杀掉 api/mcp/worker/web 四服务并按原命令重启 → healthz/页面即恢复 → 再跑完整一轮彩排全绿（13.5s reset，全部演练通过）。
+  - 纯 helper 单测 `tests/test_demo_rehearsal_helpers.py`（importlib loader，无服务依赖）：SSE 帧序校验（合法序/缺尾帧/错起帧/run_failed/缺 payload 五例）、slug 路径常量（禁 UUID）、driver 常量、dataclass 形状。
 - **D8-T4 完成：README/演示手册 + Docker Compose demo profile（静态验证）**
   - README：Status 更新为 D1–D8 完成（D6 AI runtime、D7 演示应用、D8 演示硬化一句话概述）；新增 **`## Manufacturing demo (演示手册入口)`** 一节——演示命令全表（demo-seed/reset/rebuild/snapshot、scenarios、agent-eval、bench + 耗时与快照回退前提）、`/w/acme/p/manufacturing-demo/control-tower` 入口、slug 引用规则、Docker demo profile 启动方式、彩排规则；Next milestone 段改写为"D 轨道完成、D9 认证/多租户是发布门禁、生产拒绝 AUTH_MODE=dev"。
   - Compose demo profile：`demo-seed` one-shot 服务（`profiles: ["demo"]`，restart=no，依赖 postgres healthy + migrate 完成）运行 `scripts/seed.py && scripts/demo_seed.py && scripts/demo_reindex.py --json`——`docker compose --profile demo up` 一次得到含演示数据的完整栈；普通 `docker compose up` 行为不变（核心服务不设 profile，测试锁定）。配套：`scripts/demo_reindex.py`（薄壳重导 `demo_reset.rebuild_semantic_indexes`，live 实测 Defect 5,983 / PurchaseOrder 800 索引重建 3.3s）；`infra/docker/python.Dockerfile` 两阶段补 `COPY scripts` 并为 `/app/demo-data` 预建可写目录（容器以非 root odp 用户运行）。embedding 默认离线 mock provider（无密钥开箱即用；文档说明 OPENAI 切换）。
@@ -566,7 +571,7 @@ npm run build
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索              | 完成（T1 Query Type、T2 聚合、T3 派生属性、T4 保存对象集、T5 对象搜索、T6 分面、T7 运营指标、T8 性能基线） |
 | D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测      | 进行中（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent、T4 护栏/评测完成；RAG 待后续）                |
 | D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot     | 进行中（T1 运营控制塔、T2 订单 360、T3 质量调查、T4 供应链风险板、T5 Copilot 侧栏完成）              |
-| D8 | 演示硬化、脚本、打包                           | 进行中（T1–T4 完成；剩余彩排/重启一致性验收）                                            |
+| D8 | 演示硬化、脚本、打包                           | 完成（T1–T4 + 验收：连续 3 轮彩排与断网/重启一致性全过，见 §9.34）                                     |
 | D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）      | 延后                                                                     |
 | —  | 审批箱 UI、API Key、Helm/监控/备份/压测         | 产品化后                                                                   |
 
@@ -1264,7 +1269,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 | D5 | Query Type、派生属性、对象集/聚合、全文/语义检索、KPI                                                                        | 10 万对象列表 p95 < 300ms；聚合 < 1s                                                                   |
 | D6 | 模型网关、工具注册、Agent、RAG、MCP、护栏、评测                                                                             | 5 个 golden 问题正确引用；提案→审批→写回；注入被拒（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent、T4 护栏/5 golden 评测完成；RAG/流式待后续） |
 | D7 | 控制塔、订单 360、质量调查台、供应链风险板、Copilot、血缘页                                                                       | 业务用户不打开设计器完成 3 条任务流                                                                            |
-| D8 | 固定数据、一键 reset、20 分钟脚本、失败场景、性能基线、Compose demo profile                                                      | 进行中（T1–T4 完成；剩余彩排/重启一致性验收）                                              |
+| D8 | 固定数据、一键 reset、20 分钟脚本、失败场景、性能基线、Compose demo profile、彩排验收                                                      | 完成（T1–T4 + 验收：连续 3 轮彩排与断网/重启一致性全过，见 §9.34）                                               |
 | D9 | 认证/多租户/成员/组/Onboarding（原 E4）                                                                              | 见第 8 节                                                                                         |
 
 ### 9.3 顺序理由
@@ -1596,7 +1601,18 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - embedding 默认 provider=mock（`ODP_EMBEDDING_PROVIDER` 未设时），容器内无需密钥即可重建语义索引；真向量需 openai + env key——写进 README。
   - 静态门禁 `tests/test_docker_demo_profile.py`（4 项，yaml 解析不需 Docker CLI）：锁定 demo-seed 形状、核心服务不带 profiles（普通 up 行为不变）、Dockerfile 两阶段 scripts COPY 与 demo-data 目录、compose 服务面。
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
-- 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行。
+- 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——下一节 §9.34 完成。
+
+### 9.34 D8 收口交付记录：彩排验收驱动 + 3 轮全绿 + 断网/重启一致性（2026-11-09）
+
+- `scripts/demo_rehearsal.py`（`make demo-rehearsal`）：`docs/demo-walkthrough.md` 的自动化等价物，一命令完成 D8 验收。每轮 = `demo_reset --yes --json` → 7 页面 + api/mcp healthz → `agent_eval.py --json`（`"failed": 0` 子串门禁）→ 真实 Copilot SSE 回合（POST 建线程 titled `d8-rehearsal` → stream turn `查询最近5个 WorkOrder` → `valid_copilot_frame_order` 断言帧序 + run_completed citations≥1 → ORM 按标题清理线程）→ `demo_scenarios.py sync-fail/--trigger`（期望 "sync failed as intended"）→ `sync-fix`（"status=succeeded"）→ writeback 演练（in-process：`ActionService.execute ReleaseProductionOrder` 打头 `status='planned'` 工单，`idempotency_key=d8-rehearsal-<hex8>`；writeback 表 `writeback.erp_production_order_release` 演绎改名 → 最新 `postgres.erp_production_order_release` outbox 事件轮询到 `dead` → restore → `OutboxService.replay_event` → `pending` → `succeeded` 且目标表按 PK count==1）→ 审批演练（`ApprovePurchaseOrder` requester=dev 主体 → `pending_approval`；reviewer=另一 dev 主体 `reject_execution(comment=...)` → `rejected`）→ `demo_scenarios.py status`（"dead outbox events: 0"）→ 轮末 `demo_reset`。断网演练仅轮 1：`pgrep -f odp_worker` 全体 SIGSTOP → 真执行 → sleep 5 观察保持 `pending` → finally SIGCONT → `succeeded` + count==1。
+- 关键实现点：slug（acme/manufacturing-demo）全程解析 tenant/project，无 UUID 硬编码（reset 后 UUID 会变）；`_context()` 为 contextmanager 工厂（yield session/project/tenant，finally close）；`http_status` 对 HTTPError 返回码、URLError/timeout 回 None（页面检查不炸）；`run_step` 子进程 420s 上限，尾部 500 字符作失败 detail；exit 非零当任一 check 失败。
+- 调试发现的唯一 race：writeback 演练初版等待集合包含 `pending`，worker 投递周期未到即误判失败——收窄为只等 `dead|succeeded|failed`（worker 首次投递即 NoSuchTable → retryable=False → dead，秒级）。
+- 验收实测（`--rounds 3 --json`，`artifacts/d8-rehearsal-3-rounds.json`）：round1 25 检查（含断网演练，~2.5min）+ round2/round3 各 23 检查（~1.3min/轮），全部 PASS、`ok: true`。每轮 reset 13.5–18.4s；agent-eval 3.2–4.5s；SSE smoke citations=5。
+- 驱动外重启一致性：杀 api/mcp/worker/web 四服务（kill 原进程，含 web `next-server` standalone）→ 按 D8-T4 之前的原命令重启（worker env `SERVICE_NAME/AUTH_MODE/DATABASE_URL`；web `node apps/web/.next/standalone/server.js`）→ healthz/页面即时恢复 → 重跑一轮彩排全绿（reset 13.5s）。结论：重启后状态一致，无需手工修数据。
+- 单测 `tests/test_demo_rehearsal_helpers.py`（5 项，importlib 装载 `scripts/demo_rehearsal.py`，无 DB/服务依赖）：帧序合法、五类非法帧序、SMOKE_PAGES slug 无 UUID、常量（tenant/project slug、thread 标题、prompt 中文、超时下限）、Check dataclass。
+- 门禁：全量 pytest（555 = 550+5）、ruff/mypy、alembic check；`demo-rehearsal` 载入 Makefile `.PHONY`。
+- 结论：D8 验收行勾掉，**D8 里程碑完成**；下一步 D9（认证/多租户）为新的里程碑决策点。
 
 ### 9.30 D8-T1 交付记录：固定演示数据 + 一键 reset（2026-11-09）
 
