@@ -10,7 +10,7 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**E1–E3 complete and accepted; D1 integration data binding, D2 integration center, D3 manufacturing pack and demo import, D4 writeback/outbox, and D5 runtime v2 complete** —
+**E1–E3 complete and accepted; D1 data binding, D2 integration center, D3 manufacturing pack and demo import, D4 writeback/outbox, D5 runtime v2, D6 AI runtime (MCP tools, RAG, SSE streaming agent), D7 demo applications, and D8 demo hardening (one-command reset, 20-minute walkthrough script, failure scenarios, bench baseline, error pages) complete** —
 repository, local runtime, migrations, health checks, and CI are in place. The
 ontology core includes validation, diff, versioned drafts, publish/rollback,
 template install, seed data, the REST API, Web pages for objects, links, actions,
@@ -173,6 +173,55 @@ Services:
 `make dev` starts the four application processes. The web app needs
 `apps/web/node_modules`; run `npm --prefix apps/web install` once.
 
+## Manufacturing demo (演示手册入口)
+
+The customer demo is the discrete-manufacturing project: deterministic
+ERP/MES/CRM/HRM data synced into one ontology, three AI scenarios, and
+reversible failure drills. The 20-minute presenter script lives in
+[`docs/demo-walkthrough.md`](./docs/demo-walkthrough.md).
+
+### Local development flow
+
+```bash
+make demo-seed        # generate + import the manufacturing demo (~9 min; semantic indexes rebuilt)
+make demo-reset       # reset to the clean demo state (~15s with a snapshot; falls back to a full ~9 min rebuild when artifacts/demo-snapshot.dump is absent or stale)
+make demo-snapshot    # capture the current state after migrations/generators changed
+make demo-rebuild     # full ~9 min rebuild, ignoring any snapshot
+make demo-scenarios args=status      # failure-scenario fault report
+make agent-eval                      # 6 golden agent conversations (also a demo smoke)
+make bench                           # 100k-object performance gate (thresholds enforced)
+```
+
+Demo shortcuts for the walkthrough: project URL
+`/w/acme/p/manufacturing-demo/control-tower`; failure drills
+`make demo-scenarios args=sync-fail|sync-fix|writeback-fail|writeback-fix|approval-reject`.
+Reset rebuilds internal tenant/project UUIDs — always reference the project by
+slug, never by UUID.
+
+### One-shot Docker demo profile
+
+On a machine with Docker:
+
+```bash
+docker compose --profile demo up --build
+# demo-seed (one-shot) imports the demo after migrations, including semantic indexes.
+```
+
+The profile adds a one-shot `demo-seed` service on top of the platform stack
+(`postgres`, `migrate`, `api`, `worker`, `mcp`, `web`). Plain
+`docker compose up` keeps the original behavior without demo data. Embeddings
+use the offline mock provider by default; set `ODP_EMBEDDING_PROVIDER=openai`
+plus `OPENAI_API_KEY` for real vectors. Compose changes are covered by static
+tests (`tests/test_docker_demo_profile.py`) because this repo's CI runs Docker
+builds as an environment check.
+
+### Rehearsal rules
+
+- Between rehearsals run only `make demo-reset`; no manual SQL.
+- End each rehearsal with a reset so every run starts from the same snapshot.
+- Health after reset: another `make demo-scenarios args=status` shows both
+  faults inactive, no dead outbox events, and all recent sync runs succeeded.
+
 ### MCP
 
 The MCP service exposes a stateless JSON-RPC endpoint at `POST /mcp`. In
@@ -320,6 +369,17 @@ Deliberately not implemented yet:
 
 ## Next milestone
 
+E1–E5 and the demo track are complete: D1–D5 (data binding, integration center,
+manufacturing pack/import, writeback/outbox, runtime v2), D6 (AI runtime:
+deterministic model gateway, MCP tool projection with approval proposals, RAG
+indexing, sampled guardrails, golden agent evaluations, SSE streaming), D7 demo
+applications (control tower, order 360 with Copilot, quality workbench,
+supply-risk board), and D8 demo hardening (snapshot reset in seconds, the
+20-minute walkthrough with reversible sync-fail / writeback-fail / approval
+reject drills, the passing benchmark gate, and project-level error/404 pages).
+Authentication and multi-tenancy move to D9 next; no real customer deployment
+may run `AUTH_MODE=dev`.
+
 E1–E3 are complete and accepted; D1 is complete (backend plus the Web
 integration workbench) and D2 is complete with scheduled sync, retry, lineage,
 PostgreSQL/REST/CSV connectors, and dataset quality metrics. D3-T1 delivered the
@@ -371,14 +431,16 @@ D6-T2 adds action MCP tools: enabled `projections.mcp` actions become write
 tools with a required idempotency key, reuse the existing action runtime for
 validation/approval/rules/writeback/outbox, return `proposal: true` for actions
 awaiting human approval, and write `mcp.tool_called` audit events.
-D5 is complete; the rest of the AI agent layer is next. The goal is a
-repeatable customer demo by D8; authentication and multi-tenancy move to D9.
+D5 is complete; D6/D7/D8 are complete as of the Status section. The demo track
+shipped: a repeatable 20-minute customer demo with a one-command reset; the goal
+was reached at D8 and authentication/multi-tenancy move to D9.
 
 The gap analysis, two build tracks (ontology configuration and business-system
 integration), manufacturing case, and 20-minute demo script are in
 [`docs/palantir-gap-and-demo-roadmap.md`](./docs/palantir-gap-and-demo-roadmap.md).
 
 Docker image builds remain a CI/environment check because this machine has no
-Docker CLI/daemon. Authentication remains a release gate and must be completed
-before any real customer deployment. See `docs/PROGRESS.md` for the current
-order.
+Docker CLI/daemon (compose config correctness is covered by static tests in
+`tests/test_docker_demo_profile.py`). Authentication remains a release gate and
+must be completed before any real customer deployment. See `docs/PROGRESS.md`
+for the current order.

@@ -10,7 +10,7 @@
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 当前分支    | `main`                                                                                                                                           |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime`                                                                                                   |
-| 当前里程碑   | D6 T1–T5 完成（语义检索 + Agent SSE 流式）；D7 演示应用 T1–T5 完成（含 Copilot 接入 SSE 流式）；D8 进行中：T1 一键 reset、T2 20 分钟脚本 + 失败场景、T3 性能回归 + 错误页/404 完成；下一步 D8-T4 README/演示手册、Compose demo profile |
+| 当前里程碑   | D6 T1–T5、D7 T1–T5、D8 T1–T4 完成（reset/脚本+失败场景/bench+错误页/README+Compose demo profile）；下一步 D8 收口：连续 3 次彩排与断网/重启一致性验收 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                                                                                                                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                                                                                                                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                                                                                                                         |
@@ -21,6 +21,10 @@
 
 ### 本轮已完成
 
+- **D8-T4 完成：README/演示手册 + Docker Compose demo profile（静态验证）**
+  - README：Status 更新为 D1–D8 完成（D6 AI runtime、D7 演示应用、D8 演示硬化一句话概述）；新增 **`## Manufacturing demo (演示手册入口)`** 一节——演示命令全表（demo-seed/reset/rebuild/snapshot、scenarios、agent-eval、bench + 耗时与快照回退前提）、`/w/acme/p/manufacturing-demo/control-tower` 入口、slug 引用规则、Docker demo profile 启动方式、彩排规则；Next milestone 段改写为"D 轨道完成、D9 认证/多租户是发布门禁、生产拒绝 AUTH_MODE=dev"。
+  - Compose demo profile：`demo-seed` one-shot 服务（`profiles: ["demo"]`，restart=no，依赖 postgres healthy + migrate 完成）运行 `scripts/seed.py && scripts/demo_seed.py && scripts/demo_reindex.py --json`——`docker compose --profile demo up` 一次得到含演示数据的完整栈；普通 `docker compose up` 行为不变（核心服务不设 profile，测试锁定）。配套：`scripts/demo_reindex.py`（薄壳重导 `demo_reset.rebuild_semantic_indexes`，live 实测 Defect 5,983 / PurchaseOrder 800 索引重建 3.3s）；`infra/docker/python.Dockerfile` 两阶段补 `COPY scripts` 并为 `/app/demo-data` 预建可写目录（容器以非 root odp 用户运行）。embedding 默认离线 mock provider（无密钥开箱即用；文档说明 OPENAI 切换）。
+  - 静态验证（无 Docker CLI）：`tests/test_docker_demo_profile.py` 4 项——demo-seed 形状（profile/restart/cmd/depends_on）、核心服务禁设 profile（保持原行为）、Dockerfile COPY scripts ×2 与 demo-data 目录、compose 服务面完整；`make compose` 类前端无改动。web/api 静态面未动。
 - **D8-T3 完成：性能回归 `make bench` 通过 + 项目级错误页 / 404 页**
   - `make bench`（D5 100k 对象基线，阈值门禁：对象列表 p95<300ms、聚合 p95<1000ms）全过并记录：list-first-page p95=47.8ms、list-filtered 76.8ms、list-deep-page 415.6ms、aggregate-group-by 457.0ms、search-primary-key 1537.4ms、search-property 1285.3ms、facets 258.5ms（后四项现为可见趋势项，未设门禁）。基准把一次性 100k 项目 seed 进演示库后清理，与 D8-T1 reset 复位路径兼容（顺手 `make demo-reset` 即恢复演示态）。
   - Web：新增 `app/w/[tenant]/p/[project]/error.tsx`（项目分区级错误边界：错误信息 + digest + 重试/返回首页，样式沿用 ontology/error.tsx；ontology 分区级错误页保留其专属文案）与 `not-found.tsx`（品牌化 404：对象不存在说明 + 演示重置行为提示；覆盖 orders/[orderKey]、ontology/data/*、runs/、executions/ 共 7 处 `notFound()` 调用）。live 验证：`/orders/NO-SUCH-ORDER` → 404 + 新文案；正常页面 200 不受影响；`npm run lint|typecheck|build` 通过。
@@ -562,7 +566,7 @@ npm run build
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索              | 完成（T1 Query Type、T2 聚合、T3 派生属性、T4 保存对象集、T5 对象搜索、T6 分面、T7 运营指标、T8 性能基线） |
 | D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测      | 进行中（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent、T4 护栏/评测完成；RAG 待后续）                |
 | D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot     | 进行中（T1 运营控制塔、T2 订单 360、T3 质量调查、T4 供应链风险板、T5 Copilot 侧栏完成）              |
-| D8 | 演示硬化、脚本、打包                           | 进行中（T1/T2/T3 完成：reset 13.5s、脚本+失败场景、bench 通过 + 错误页）                |
+| D8 | 演示硬化、脚本、打包                           | 进行中（T1–T4 完成；剩余彩排/重启一致性验收）                                            |
 | D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）      | 延后                                                                     |
 | —  | 审批箱 UI、API Key、Helm/监控/备份/压测         | 产品化后                                                                   |
 
@@ -1260,7 +1264,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 | D5 | Query Type、派生属性、对象集/聚合、全文/语义检索、KPI                                                                        | 10 万对象列表 p95 < 300ms；聚合 < 1s                                                                   |
 | D6 | 模型网关、工具注册、Agent、RAG、MCP、护栏、评测                                                                             | 5 个 golden 问题正确引用；提案→审批→写回；注入被拒（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent、T4 护栏/5 golden 评测完成；RAG/流式待后续） |
 | D7 | 控制塔、订单 360、质量调查台、供应链风险板、Copilot、血缘页                                                                       | 业务用户不打开设计器完成 3 条任务流                                                                            |
-| D8 | 固定数据、一键 reset、20 分钟脚本、失败场景、性能基线、Compose demo profile                                                      | 进行中（T1/T2/T3 完成；剩余 Compose demo profile、README/演示手册）                        |
+| D8 | 固定数据、一键 reset、20 分钟脚本、失败场景、性能基线、Compose demo profile                                                      | 进行中（T1–T4 完成；剩余彩排/重启一致性验收）                                              |
 | D9 | 认证/多租户/成员/组/Onboarding（原 E4）                                                                              | 见第 8 节                                                                                         |
 
 ### 9.3 顺序理由
@@ -1584,6 +1588,16 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 空态结论：D7 页面建站时即采用 `emptyObjects`/`EmptyState` 与 partial-failure degradation 模式（`load(fetch, empty)`），无缺口——本轮不重复添加组件。
 - Web 运维注意：`next.config` output=standalone，`npm run start` 有 warning 且在本轮实际退出；正确启动为 `node apps/web/.next/standalone/server.js`（或 dev 用 `scripts/dev.sh` 的 `npm run dev`）。本地演示服务本轮已切换到 standalone 启动方式并验证。
 
+### 9.33 D8-T4 交付记录：README/演示手册 + Compose demo profile（2026-11-09）
+
+- README 为演示手册入口：Demo 一节覆盖命令表（含各命令真实耗时与快照前提）、演示入口 URL、slug 规则/UUID 不可硬编码、compose 一键演示、彩排规则；Status/Next milestone 改为 D8 完成 + D9 认证门禁。`docs/demo-walkthrough.md`（D8-T2）是 20 分钟脚本本体，两者组成"README 手册入口 + walkthrough 脚本"文档对。
+- Compose：`demo-seed` one-shot（profiles demo、restart no、migrate 后跑 retail seed + manufacturing seed + reindex）。要点：
+  - `python.Dockerfile` 需带 `scripts/`（此前未 COPY）且 `/app/demo-data` 需预建并 chown odpp（容器 USER odp 不可写 /app）；`demo_manufacturing --clean` 在容器内经 `odp_db.demo_manufacturing` 直调（cwd=/app，DEFAULT_DATA_DIR 相对路径落在 /app/demo-data）。
+  - embedding 默认 provider=mock（`ODP_EMBEDDING_PROVIDER` 未设时），容器内无需密钥即可重建语义索引；真向量需 openai + env key——写进 README。
+  - 静态门禁 `tests/test_docker_demo_profile.py`（4 项，yaml 解析不需 Docker CLI）：锁定 demo-seed 形状、核心服务不带 profiles（普通 up 行为不变）、Dockerfile 两阶段 scripts COPY 与 demo-data 目录、compose 服务面。
+- 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
+- 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行。
+
 ### 9.30 D8-T1 交付记录：固定演示数据 + 一键 reset（2026-11-09）
 
 - 问题：`make demo-seed` 幂等但不清库——演示期间的 agent 线程、审批提案/执行、写回、保存对象集等都会残留，无法满足"连续 3 次彩排无手工修数据"。全量重建实测 544s（manufacturing seed 210,474 对象 + 逐对象审计/outbox 占 527.7s），远超 <2 分钟目标。
@@ -1766,6 +1780,7 @@ npm run build
   - [x] T1 固定演示数据 + 一键 reset：`make demo-reset`（快照恢复实测 13.5s，目标 <2 分钟；无匹配快照自动回退全量重建）；`make demo-rebuild`/`demo-snapshot` 维护快照；验证含 agent-eval 6/6 与页面冒烟
   - [x] T2 20 分钟脚本 + 失败场景：`docs/demo-walkthrough.md`（时间轴/页面/prompt/彩排协议）；`make demo-scenarios args=` 注入/恢复同步失败、写回失败（dead-letter + UI replay）、审批拒绝（API 流程；Web 审批按钮列为 D8-T4 候选）
   - [x] T3 性能回归 + 错误页/空状态：`make bench` 阈值门禁全过（list p95 47.8ms、aggregate p95 457.0ms，全量数字见 §9.32）；项目级 `error.tsx`/`not-found.tsx`（404 live 验证，7 处 notFound() 覆盖）；D7 空态已内置无需补齐
+  - [x] T4 README/演示手册 + Compose demo profile：README `## Manufacturing demo` 手册入口（命令表/compose 一键/slug 规则/彩排规则）+ Status/D-next 更新；`demo-seed` one-shot 服务（profiles demo）+ `scripts/demo_reindex.py` + Dockerfile scripts/demo-data 修补 + `tests/test_docker_demo_profile.py` 静态门禁 4 项
 
 ### 延后（不是取消）
 

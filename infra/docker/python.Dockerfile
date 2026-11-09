@@ -16,6 +16,7 @@ COPY packages ./packages
 COPY apps/api ./apps/api
 COPY apps/worker ./apps/worker
 COPY apps/mcp ./apps/mcp
+COPY scripts ./scripts
 
 RUN uv sync --frozen --no-dev
 
@@ -35,11 +36,16 @@ RUN apt-get update \
 
 WORKDIR /app
 
+# The demo seeds generate deterministic CSV sources under /app/demo-data.
+RUN mkdir -p /app/demo-data \
+    && chown -R odp:odp /app/demo-data
+
 COPY --from=builder /app/.venv /app/.venv
 COPY --from=builder /app/packages ./packages
 COPY --from=builder /app/apps/api ./apps/api
 COPY --from=builder /app/apps/worker ./apps/worker
 COPY --from=builder /app/apps/mcp ./apps/mcp
+COPY --from=builder /app/scripts ./scripts
 COPY schema ./schema
 COPY pyproject.toml uv.lock ./
 
