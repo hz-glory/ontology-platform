@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-08
+> 最后更新：2026-11-09
 
 ## 1. 当前状态
 
@@ -10,7 +10,7 @@
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 当前分支    | `main`                                                                                                                                           |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime`                                                                                                   |
-| 当前里程碑   | D6 T1–T5 完成（语义检索 + Agent SSE 流式，token 级流式/异步长任务为可选增强）；D7 演示应用 T1–T5 完成（含 Copilot 接入 SSE 流式）；下一步 D8 演示硬化 |
+| 当前里程碑   | D6 T1–T5 完成（语义检索 + Agent SSE 流式）；D7 演示应用 T1–T5 完成（含 Copilot 接入 SSE 流式）；D8 进行中：T1 固定数据 + 一键 reset（快照恢复 13.5s，目标 <2 分钟）已完成；下一步 D8-T2 演示脚本与失败场景 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                                                                                                                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                                                                                                                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                                                                                                                         |
@@ -21,7 +21,14 @@
 
 ### 本轮已完成
 
-- **D6-T5 收口：Web Copilot 接入 SSE 流式（下一轮起进入 D8 演示硬化）**
+- **D8-T1 完成：固定演示数据 + 一键 reset（快照恢复 13.5s，远低于 <2 分钟目标）**
+  - 实测基线：全量重建（truncate + 确定性数据生成 + 零售/制造 seed + 语义索引）**544s**，manufacturing seed（210,474 对象 + 逐对象审计/outbox）占 527.7s——不满足 <2 分钟，因此主路径用物理快照。
+  - `scripts/demo_reset.py` + `make demo-reset | demo-rebuild | demo-snapshot`：reset 先 TRUNCATE 全部 public 数据表（保留 alembic_version 与扩展；审计表 append-only 触发器用 `session_replication_role=replica` 绕过，与 benchmark 清理同法）并 DROP `writeback` schema；存在且元信息（记录 alembic revision）与目标库迁移头一致时走 `pg_restore --clean --jobs 4` 快照恢复（**实测 13.2s**），否则回退全量重建。`--snapshot-only` 把当前已验证状态 dump 到 `artifacts/demo-snapshot.dump`（40MB，6.2s，已加 .gitignore）。
+  - 快照保护：sidecar `demo-snapshot.json` 校验 alembic 头不一致即回退 rebuild，避免 schema 漂移后误用快照；从 no-PATH 环境自动定位 pgserver 提供的 pg_dump/pg_restore。
+  - 验证：快照恢复后 `verify` objects=210,474 / threads=0 / pending_outbox=0 / semantic=6,783 全正确；`make agent-eval` **6/6 passed**（证明恢复库与重建库功能等价）；live SSE 冒烟 7 帧序 + 5 演示页面 200；restored 库上 unit 6 项过、ruff/mypy 干净。
+  - 注意点：**reset 会重建 tenant/project 的 UUID**（行内业务主键 SO-00851 等是确定性的，但库内 ULID 每次随机）——演示脚本/外部集成必须用 slug 引用项目，禁止硬编码项目 UUID。
+  - 测试：`tests/test_demo_reset_helpers.py` 6 项（truncate 语句构建、确定性排序、快照元信息校验）。
+- **D6-T5 收口：Web Copilot 接入 SSE 流式（已提交 cb0f0fb；真机验收 SOP 见 `docs/copilot-sse-manual-verification.md`）**
   - `apps/web/src/lib/copilot.ts`：新增 `streamAgentMessage`（浏览器 fetch 直连 API SSE 端点，逐帧解析 `event:/data:`，非 200 的结构化 JSON 错误转为 `ApiRequestError`）与 `fetchAgentTurn`（用 run 详情 + 线程详情在持久化层重建与非流式 turn 一致的完整响应）。事件类型 `CopilotStreamEvent` 与后端 payload 对齐。
   - `apps/web/src/components/copilot/{actions,CopilotDock}.tsx`：bootstrap 返回 `projectId`；`send()` 在有 projectId 时走流式路径——用户气泡即显、step/token 进度、逐个工具结果 chip、assistant 文本实时渲染；`run_failed`/`error` 帧转为失败提示。流结束后用 `copilotLoadTurnAction` 从库内重建权威记录（完整 trace arguments/latency、引用标题、提案链接），失败/断流也尝试重载，保证 run 总以持久化状态呈现。原同步 turn 路径保留为无 projectId 时的回退。
   - 验证：web lint/typecheck/build 通过；Node 模拟浏览器路径（带 `Origin: localhost:3000`）实测 CORS `access-control-allow-origin` 放行、7 帧序完整、assistant 流式内容与库内消息一致、`copilotLoadTurnAction` 所依赖的 run/threads 接口可用；冒烟线程已清理。
@@ -545,7 +552,7 @@ npm run build
 | D5 | 运行时 v2：查询函数、对象集、派生属性、检索              | 完成（T1 Query Type、T2 聚合、T3 派生属性、T4 保存对象集、T5 对象搜索、T6 分面、T7 运营指标、T8 性能基线） |
 | D6 | AI 运行时：模型网关、Agent、MCP、RAG、护栏/评测      | 进行中（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent、T4 护栏/评测完成；RAG 待后续）                |
 | D7 | 演示应用：控制塔、订单 360、质量调查、风险板、Copilot     | 进行中（T1 运营控制塔、T2 订单 360、T3 质量调查、T4 供应链风险板、T5 Copilot 侧栏完成）              |
-| D8 | 演示硬化、脚本、打包                           | 待开始                                                                    |
+| D8 | 演示硬化、脚本、打包                           | 进行中（T1 一键 reset：快照恢复 13.5s 完成）                                          |
 | D9 | 产品化：认证、租户、成员/组、Onboarding（原 E4）      | 延后                                                                     |
 | —  | 审批箱 UI、API Key、Helm/监控/备份/压测         | 产品化后                                                                   |
 
@@ -1243,7 +1250,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 | D5 | Query Type、派生属性、对象集/聚合、全文/语义检索、KPI                                                                        | 10 万对象列表 p95 < 300ms；聚合 < 1s                                                                   |
 | D6 | 模型网关、工具注册、Agent、RAG、MCP、护栏、评测                                                                             | 5 个 golden 问题正确引用；提案→审批→写回；注入被拒（T1 MCP 只读、T2 动作工具、T3 模型网关/Agent、T4 护栏/5 golden 评测完成；RAG/流式待后续） |
 | D7 | 控制塔、订单 360、质量调查台、供应链风险板、Copilot、血缘页                                                                       | 业务用户不打开设计器完成 3 条任务流                                                                            |
-| D8 | 固定数据、一键 reset、20 分钟脚本、失败场景、性能基线、Compose demo profile                                                      | 连续 3 次彩排无手工修数据                                                                                 |
+| D8 | 固定数据、一键 reset、20 分钟脚本、失败场景、性能基线、Compose demo profile                                                      | 进行中（T1 reset 快照恢复 13.5s 完成）                                                     |
 | D9 | 认证/多租户/成员/组/Onboarding（原 E4）                                                                              | 见第 8 节                                                                                         |
 
 ### 9.3 顺序理由
@@ -1547,6 +1554,20 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - `CopilotDock.tsx`：有 projectId 时 `send()` 走流式——乐观用户气泡、`step_started`→进度行、`tool_result`→工具 chip（成功/失败/提案色与状态标签）、`assistant_message`→气泡实时文本；`run_failed`/`error` 帧转 FailureNotice；流结束后（无论成败/异常/断流）调 `copilotLoadTurnAction` 重载权威记录（乐观气泡被库内记录替换），runId 缺失则回退线程详情重载。无 projectId 时保留原同步 server action 路径作为回退。
 - 验证：`npm run lint|typecheck|build` 通过（Next 15）；Node 模拟浏览器请求（`Origin: localhost:3000`）实测 CORS `access-control-allow-origin` 放行、`text/event-stream` 7 帧完整、assistant 流式内容、持久化消息序列 user/tool/assistant；演示库残留冒烟线程经 `DELETE threads/{id}` 清理。
 - 限制：turn 结束后的权威记录来自重载，流中工具 chip 不含 arguments/result 展开（展开详情在记录重建后由 TraceNode 提供）；仍为 turn 级事件流（token 级需模型网关流式 API）；未做真实浏览器人工交互验证（构建与协议级模拟已过，真机验收步骤见 `docs/copilot-sse-manual-verification.md`）。
+- 修正（2026-11-09）：§9.29 所写"残留冒烟线程经 `DELETE threads/{id}` 清理"不成立——agent 线程无 REST 删除端点，该 DELETE 实为 405 穿透；实际残留线程已于 D8-T1 用 ORM 删除，并沉淀清理脚本于 `docs/copilot-sse-manual-verification.md` §5。
+
+### 9.30 D8-T1 交付记录：固定演示数据 + 一键 reset（2026-11-09）
+
+- 问题：`make demo-seed` 幂等但不清库——演示期间的 agent 线程、审批提案/执行、写回、保存对象集等都会残留，无法满足"连续 3 次彩排无手工修数据"。全量重建实测 544s（manufacturing seed 210,474 对象 + 逐对象审计/outbox 占 527.7s），远超 <2 分钟目标。
+- `scripts/demo_reset.py`（+ `make demo-reset | demo-rebuild | demo-snapshot`）：
+  - TRUNCATE 全部 public 数据表（单语句 `RESTART IDENTITY CASCADE`，排除 `alembic_version`），审计 append-only 触发器以 `session_replication_role=replica` 事务内绕过（同 `scripts/benchmark_d5.py` 既有模式）；DROP `writeback` schema（seed 会重建）。
+  - 快照恢复主路径：`pg_dump -Fc`（40MB，6.2s）+ `pg_restore --clean --if-exists --no-owner --no-privileges --jobs 4`（13.2s）；sidecar `artifacts/demo-snapshot.json` 记录 alembic revision，目标库迁移头不一致即回退 rebuild（防 schema 漂移误用）；pg_dump/pg_restore 从 PATH 或 uv pgserver 安装目录自动定位。
+  - 回退路径（rebuild）：TRUNCATE → `demo_manufacturing --clean` 重新生成确定性四源 CSV → `scripts/seed.py`（零售）→ `scripts/demo_seed.py`（制造 + 语义索引重建 Defect/PurchaseOrder）。
+  - 端到端 verify：objects/threads/connections/semantic/pending_outbox 计数断言（对象 <10k 或线程非零即失败退出）。
+- 验证：`--mode restore` 实测 total **13.5s**（truncate 0.24s + restore 13.18s），verify 全对；恢复库上 `agent_eval` 6/6（与重建库功能等价）、live SSE 冒烟 7 帧序成功、control-tower/quality/supply-risk/ontology/对象数据 5 页 200；`make agent-eval` 后线程自动清零。
+- 注意点：rebuild 重建 tenant/project 的库内 UUID（业务行主键 SO-00851 等确定、UUID 随机）——任何演示脚本或外部集成必须用 slug 引用项目，禁止硬编码项目 UUID（已同步写入 roadmap）。
+- 测试：`tests/test_demo_reset_helpers.py` 6 项（TRUNCATE 语句构建/确定性排序/空输入 None/快照 meta 校验）；ruff/mypy 干净。
+- 限制：快照是物理产物，不含库外状态（CSV 源在 rebuild 才重新生成；restore 路径复用快照中的数据，确定性不受影响）；跨机器迁移快照要求同一 PostgreSQL 大版本与同 schema；`make demo-reset` 前建议停 worker（避免消费半重置状态）；reset 期间已有浏览器会话需刷新。
 
 ## 10. 环境恢复提示
 
@@ -1714,6 +1735,7 @@ npm run build
   - [x] T4 供应链风险板：供应商延迟 → PO → 生产订单 → 客户订单影响链
   - [x] T5 Copilot 侧栏：对话、工具轨迹、引用与动作提案
 - [ ] D8 演示硬化、脚本、打包
+  - [x] T1 固定演示数据 + 一键 reset：`make demo-reset`（快照恢复实测 13.5s，目标 <2 分钟；无匹配快照自动回退全量重建）；`make demo-rebuild`/`demo-snapshot` 维护快照；验证含 agent-eval 6/6 与页面冒烟
 
 ### 延后（不是取消）
 

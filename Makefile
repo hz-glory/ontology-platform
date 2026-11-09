@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 PYTHON_SOURCES := packages apps/api apps/worker apps/mcp tests scripts
 
-.PHONY: help install web-install web-check infra dev api worker mcp web migrate migrate-down migration-check revision seed demo-data demo-seed bench agent-eval test lint fmt check schema smoke docker-up docker-down clean
+.PHONY: help install web-install web-check infra dev api worker mcp web migrate migrate-down migration-check revision seed demo-data demo-seed demo-reset demo-rebuild demo-snapshot bench agent-eval test lint fmt check schema smoke docker-up docker-down clean
 
 help:
 	@awk 'BEGIN {FS = ":.*##"; printf "ODP Core\n\n"} /^[a-zA-Z_-]+:.*?##/ {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -59,6 +59,15 @@ demo-data: ## Generate deterministic ERP/MES/CRM/HRM demo CSV sources
 
 demo-seed: demo-data ## Generate sources and import the manufacturing demo project
 	uv run python scripts/demo_seed.py
+
+demo-reset: ## Reset demo DB: truncate, then prefer fast snapshot restore (falls back to full rebuild when snapshot is absent/stale)
+	uv run python scripts/demo_reset.py --yes
+
+demo-rebuild: ## Full demo rebuild from generated sources (~9 min; required after migrations/generators change)
+	uv run python scripts/demo_reset.py --mode rebuild --yes
+
+demo-snapshot: ## Capture the current verified demo state as a pg_dump snapshot for fast resets
+	uv run python scripts/demo_reset.py --snapshot-only --yes --json | tail -1
 
 bench: ## Run the D5 100k-object performance baseline
 	uv run python scripts/benchmark_d5.py

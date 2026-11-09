@@ -35,6 +35,7 @@ postgres-data/
 minio-data/
 var/
 demo-data/
+artifacts/
 
 # TypeScript incremental build
 *.tsbuildinfo
