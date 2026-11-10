@@ -10,16 +10,24 @@
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 当前分支    | `main`                                                                                                                                           |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime`                                                                                                   |
-| 当前里程碑   | D8 完成（T1–T4 + 验收）。**D9 进行中**：E4-T1 数据模型、T2 密码认证、T3 邮件令牌、T4 认证边界 完成 |
+| 当前里程碑   | D8 完成（T1–T4 + 验收）。**D9 进行中**：E4-T1 数据模型、T2 密码认证、T3 邮件令牌、T4 认证边界、T5 租户/成员 API 完成 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                                                                                                                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                                                                                                                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                                                                                                                         |
 | Demo 路线 | D0 完成；D1 完成；D2 完成；D3 完成（T1 本体包、T2 确定性四源数据、T3 映射/一键导入/`make demo-seed`）；D4–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md`                     |
-| 产品化     | 原 E4（认证/多租户/成员/组/Onboarding）= D9，T1–T3 已完成，见第 8 节                                                                                             |
+| 产品化     | 原 E4（认证/多租户/成员/组/Onboarding）= D9，T1–T5 已完成，见第 8 节                                                                                             |
 | 工作区     | 本文件提交后应保持 clean                                                                                                                                  |
 
 
 ### 本轮已完成
+
+- **D9-T5（E4-T5）租户与成员 API 完成**
+  - 6 端点上线：`GET /tenants`、`GET/PATCH /tenants/{id}`、`GET /tenants/{id}/members`、`POST …/members/invite`、`PATCH/DELETE …/members/{user_id}`；全部走 `PrincipalDep`（dev/jwt）+ MANAGER/ MEMBER_ROLES 门禁。
+  - 不变量实现：最后 owner 不可移除/降级（409 `LAST_OWNER`）、owner 不能移除自己（409 `CANNOT_REMOVE_SELF`）、非成员/不存在租户统一 404 `TENANT_NOT_FOUND`（不泄露存在性）。
+  - 移除成员即撤销其在本租户的全部会话（其他租户会话保留，实测）、清理租户组内的 group_members、撤销该邮箱 pending 邀请；`tenant.updated`/`member.role_changed`/`member.removed` 落审计。
+  - 角色变更立即生效（roles 每请求读）；invite 返回 raw token + `inviteUrl`，admin UI 可直接「复制邀请链接」。
+  - `get_auth_service` 修正为经 `get_runtime_settings` 注入（否则 accept-invite 签发的 token 用全局缓存 settings 的 jwt_secret，runtime override 下解码失败）。
+  - 测试：`tests/test_tenant_members_pg.py` 7 项（service 5 + API 2）。全量 598 全绿。
 
 - **D9-T4（E4-T4）API 认证边界与租户隔离 完成**
   - `AUTH_MODE` 增加 `jwt`；**生产仅允许 `jwt`**（`validate_production_secrets`：production + 非 jwt 直接拒绝，同时覆盖原 `dev` 拒绝语义）；`none`/`dev` 仅开发测试。
@@ -1181,7 +1189,7 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 
 ## 8. E4 认证、租户、成员、组、Onboarding（延后，D9）
 
-> 状态：**进行中（T1–T4 完成，2026-11-10）**。以下任务清单逐项执行。  
+> 状态：**进行中（T1–T5 完成，2026-11-10）**。以下任务清单逐项执行。  
 
 PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/projects 端点）、11.2。
 
@@ -1216,7 +1224,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - 依赖统一：缺失/过期/类型错误 → 401 `AUTH_REQUIRED`/`TOKEN_EXPIRED`；无租户成员关系 → 404，不泄露资源存在性；被测服务继续使用同一 `require_role`。
   - `/api/v1/dev/context` 仅 `AUTH_MODE=dev` 可用；真实模式下 Web 改用会话上下文。
   - 审计事件记录真实 `user` actor（`actor_id`/subject），不回填旧事件。
-- [ ] **E4-T5：租户与成员 API**
+- [x] **E4-T5：租户与成员 API**（2026-11-10 完成，见 §9.39/本轮记录）
   - 端点：`GET /tenants`、`GET/PATCH /tenants/{id}`、`GET T/members`、`POST T/members/invite`、`PATCH T/members/{user_id}`、`DELETE T/members/{user_id}`。
   - 租户更新限 owner/admin；成员列表含角色、状态、最后活跃时间；邀请写 `invitations` 并发送邮件。
   - 不变量：至少一个 owner；owner 不能移除自己、不能把自己降级为唯一 owner 之外的状态；最后 owner 的移除/降级返回 409。
@@ -1635,6 +1643,15 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - 静态门禁 `tests/test_docker_demo_profile.py`（4 项，yaml 解析不需 Docker CLI）：锁定 demo-seed 形状、核心服务不带 profiles（普通 up 行为不变）、Dockerfile 两阶段 scripts COPY 与 demo-data 目录、compose 服务面。
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
+
+### 9.39 D9-T5（E4-T5）交付记录：租户与成员 API（2026-11-10）
+
+- 新文件：`packages/db/odp_db/tenant_service.py`（TenantService + TenantView/MemberView/InvitationView/InviteIssued 视图）；`apps/api/odp_api/tenant_schemas.py`（6 个 camelCase 模型）；`apps/api/odp_api/routers/tenants.py`（prefix `/api/v1/tenants`，6 端点）。
+- 端点：`GET /tenants`（呼应 membership 的 role 附属）、`GET/PATCH /tenants/{id}`、`GET /tenants/{id}/members`（角色/状态/joined_at + last_seen 聚合自 AuthSession）、`POST /tenants/{id}/members/invite`（复用 `AuthService.create_invitation`；再发即撤销旧 pending 令牌）、`PATCH/DELETE /tenants/{id}/members/{user_id}`。
+- 错误码：`TENANT_NOT_FOUND` 404（非成员/不存在统一，不泄露存在性）、`MEMBER_NOT_FOUND` 404、`LAST_OWNER` 409（最后 owner 不可移除/降级）、`CANNOT_REMOVE_SELF` 409（owner 不能移除自己；dev principal 豁免）。所有写路径 MANAGER_ROLES（owner/admin）门禁，角色每请求从 memberships 读。
+- 移除成员 = 删 membership 行 + 撤销该租户下 ACTIVE 会话（**其他租户会话不动**，实测）+ 清除其在租户组内的 group_members + 撤销该邮箱的 pending invitations + 写 `member.removed` 审计；`tenant.updated`/`member.role_changed` 同样落审计。invite 返回 raw token + `inviteUrl`（供 admin UI「复制邀请链接」）。
+- 顺手修正：`get_auth_service` 改经 `get_runtime_settings` 注入（原 `get_settings()` 会让 accept-invite 签发的 token 与 runtime override 的 jwt_secret 不一致——测试暴露；生产语义不变）。
+- 测试：`tests/test_tenant_members_pg.py` 7 项（service 5 + API 2，沿用 T4 边界测试 override/清理模式）。全量 pytest 598 全绿；ruff/mypy/alembic check 全绿。本地 `.env` 仍 `AUTH_MODE=dev`（T8 切）。
 
 ### 9.38 D9-T4（E4-T4）交付记录：API 认证边界与租户隔离（2026-11-10）
 
