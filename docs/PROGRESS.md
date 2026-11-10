@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-09
+> 最后更新：2026-11-10
 
 ## 1. 当前状态
 
@@ -10,16 +10,24 @@
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 当前分支    | `main`                                                                                                                                           |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime`                                                                                                   |
-| 当前里程碑   | D8 完成（T1–T4 + 验收）。**D9 进行中**：E4-T1 认证与租户数据模型 + 迁移 0017 完成 |
+| 当前里程碑   | D8 完成（T1–T4 + 验收）。**D9 进行中**：E4-T1 认证数据模型 + E4-T2 密码认证端点完成 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                                                                                                                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                                                                                                                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                                                                                                                         |
 | Demo 路线 | D0 完成；D1 完成；D2 完成；D3 完成（T1 本体包、T2 确定性四源数据、T3 映射/一键导入/`make demo-seed`）；D4–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md`                     |
-| 产品化     | 原 E4（认证/多租户/成员/组/Onboarding）= D9，T1 已完成，见第 8 节                                                                                             |
+| 产品化     | 原 E4（认证/多租户/成员/组/Onboarding）= D9，T1、T2 已完成，见第 8 节                                                                                             |
 | 工作区     | 本文件提交后应保持 clean                                                                                                                                  |
 
 
 ### 本轮已完成
+
+- **D9-T2（E4-T2）密码注册/登录/刷新/登出/会话管理 完成**
+  - 服务层 `packages/db/odp_db/auth_service.py`：`register`（邮箱归一+服务层唯一、弱密码/坏邮箱/重名 slug 校验，一键创建 user + tenant + main 项目 + owner membership）、`login`（DB 限流：`login_attempts` 按邮箱+IP 窗口计数，超限 429 RATE_LIMITED；失败统一文案 `email or password is incorrect` 不泄露枚举）、`refresh` 旋转（不透明随机令牌,DB 只存 SHA-256；刷新即撤销旧会话并签发新会话行，旧 access 因 SESSION_REVOKED 立即失效）、`logout`（幂等）、`resolve_access_token`/`require_bearer_principal`（JWT HS256 仅承载身份 sub/sid/tid/typ=access，15min；角色每次从 memberships 读，不进 token）。
+  - API `odp_api/routers/auth.py`（8 端点，prefix /api/v1/auth）+ `auth_schemas.py`；`/me` 系端点只收 Bearer access（拒绝 dev principal → USER_REQUIRED 401）；`AuthServiceError` 浮动 handler 在 `errors.py` 统一转错误包络，路由保持薄。
+  - 限流/审计：Settings 新增 `password_min_length`、`login_rate_limit_attempts`（默认 10）、`login_rate_limit_window_seconds`（默认 60s）；审计词表落地 `user.registered`/`tenant.created`/`session.started`/`session.ended`（register 也写 session.started）。
+  - 测试：`tests/test_auth_service_pg.py` 8 项（注册形状+审计、重邮箱/弱密码/坏邮箱/重 slug、登录+token 往返、统一失败文案+限流、禁用账号、刷新旋转+登出幂等+重放拒绝、篡改/过期 token(TOKEN_EXPIRED)）；`tests/test_api_auth.py` 5 项（register→me→patch→sessions→refresh→旧 access SESSION_REVOKED 闭环、login/logout 幂等循环、会话撤销端点、错误码、me 守卫。真实 PG，`ODP_TEST_DATABASE_URL`）。总计 13 项新测试全绿。
+  - 调试记录：①Bearer 双重剥离 bug——路由先 `_bearer_token()` 剥前缀再传 `require_bearer_principal`（内部又查 startswith("Bearer ")）→ /me 恒 401 AUTH_REQUIRED；修复为路由传原始 header。②测试卡死根因——API 测试对 `get_session`（生成器依赖）用普通函数 override，每请求泄漏未关闭 Session；GET /me 内 `resolve_access_token` UPDATE sessions.last_seen_at 未提交持行锁，PATCH /me 再 UPDATE 同一行 → 死等。override 改为生成器 + finally close 后全过。
+  - 门禁：全量 pytest、ruff/mypy（31 文件无问题）全绿；演示环境 `demo-reset` 后 `demo_scenarios status` 复核正常。
 
 - **D9 启动：E4-T1 认证与租户数据模型 + 迁移 `0017_auth_tenancy` 完成**
   - 模型（`packages/db/odp_db/models.py` 新增 "Authentication & tenancy" 段，`test_models.py` 表断言 + 8 组关系断言 + 表形状测试）：`users`（全局,邮箱唯一索引、Argon2 存 password_hash、status、email_verified_at、profile）、`user_identities`（OIDC issuer/subject 唯一）、`sessions`（refresh token **哈希**唯一索引、status/expires_at/last_seen/ip/UA；tenant_id CASCADE）、`auth_tokens`（token_hash 唯一,单次消费,TTL 字段型）、`invitations`（tenant+email 索引,token_hash 唯一,status）、`memberships`（tenant+user 唯一、role Check 约束沿用 6 角色）、`groups`（tenant+name 唯一）、`group_members`（group+user 唯一）、`login_attempts`（email+ip+时间窗口索引,限流来源）。
@@ -1155,7 +1163,7 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 
 ## 8. E4 认证、租户、成员、组、Onboarding（延后，D9）
 
-> 状态：**进行中（T1 完成，2026-11-10）**。以下任务清单逐项执行。  
+> 状态：**进行中（T1、T2 完成，2026-11-10）**。以下任务清单逐项执行。  
 
 PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/projects 端点）、11.2。
 
@@ -1172,7 +1180,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - `tenants` 增加 `timezone`、`locale`；`projects` 增加 `description`、`template_source`。
   - 枚举补全 `MembershipStatus`、`SessionStatus`、`InvitationStatus`、`AuthTokenType.INVITATION`；审计事件类型补 `user.*`、`tenant.*`、`member.*`、`group.*`、`project.*`、`session.*`。
   - 迁移需可升可降，`alembic check` 无漂移；模型关系与索引（邮箱大小写归一化唯一、tenant+slug、tenant+user、token hash 唯一）。
-- [ ] **E4-T2：密码注册/登录/刷新/登出/会话管理**
+- [x] **E4-T2：密码注册/登录/刷新/登出/会话管理**（2026-11-10 完成，见 §9.36/本轮记录）
   - 端点：`POST /auth/register`、`POST /auth/login`、`POST /auth/refresh`、`POST /auth/logout`、`GET /me`、`PATCH /me`、`GET /me/sessions`、`DELETE /me/sessions/{id}`。
   - 注册创建 user + tenant（slug 唯一）+ 默认项目 + owner membership；密码 ≥12 位、Argon2id；重复邮箱 `EMAIL_ALREADY_EXISTS`。
   - access JWT（15 分钟，含 `sub`、`sid`、`tid`、`typ=access`、iss/aud）；refresh 为不透明随机令牌，DB 只存 SHA-256，刷新即旋转并撤销旧令牌；登出撤销当前会话。
@@ -1609,6 +1617,21 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - 静态门禁 `tests/test_docker_demo_profile.py`（4 项，yaml 解析不需 Docker CLI）：锁定 demo-seed 形状、核心服务不带 profiles（普通 up 行为不变）、Dockerfile 两阶段 scripts COPY 与 demo-data 目录、compose 服务面。
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
+
+### 9.36 D9-T2（E4-T2）交付记录：密码注册/登录/刷新/登出/会话管理（2026-11-10）
+
+- 范围：`packages/db/odp_db/auth_service.py`（服务层）+ `apps/api/odp_api/{routers/auth.py,auth_schemas.py}` + `dependencies.py get_auth_service` + `errors.py AuthServiceError handler` + `main.py` 挂载 + Settings 三项（password_min_length=12、login_rate_limit_attempts=10、login_rate_limit_window_seconds=60）。
+- 关键决策：
+  - JWT 只承载身份（`sub`/`sid`/`tid`/`typ=access`，15min，iss/aud 校验）；**角色不进 token**，`roles_for_tenant` 每次从 memberships 读。
+  - refresh 为不透明随机令牌；DB 只存 SHA-256；**刷新即旋转**：撤销被消费的会话行并签发新会话（新 sid），旧 access 因 SESSION_REVOKED 立即失效——简单且强于仅旋转 token 的方案。
+  - logout 幂等（token 不存在直接 204）；refresh 失败统一 REFRESH_TOKEN_INVALID（不区分 revoked/expired/invalid，防枚举）；登录失败统一 INVALID_CREDENTIALS 文案。
+  - `/me` 系端点只接受 Bearer（服务层 `require_bearer_principal`）；dev principal 无 user 记录 → 401 USER_REQUIRED；跨租户/非本人会话按隶属校验（revoke 非本会话 404/400）。
+  - 注册即建租户主干（user+tenant+main project+owner membership），`session.started` 审计在 register/login/refresh 都写；`session.ended` 在 logout 写。
+- 两个调试坑（记录防复发）：
+  - **Bearer 双重剥离**：路由 helper `_bearer_token` 剥掉 `Bearer ` 后再传给 `require_bearer_principal`，而服务层内部再检查 `startswith("Bearer ")` → 恒 401 AUTH_REQUIRED。修复：路由直接传原始 Authorization header，helper 删除。
+  - **FastAPI 依赖 override 泄漏 → 行锁死等**：API 测试把生成器依赖 `get_session` override 成普通函数，每请求 Session 不 close；GET /me 中 `resolve_access_token` 顺手 UPDATE sessions.last_seen_at 未提交持行锁，后续 PATCH /me 再 UPDATE 同一行即死等（pytest 栈定位 httpx `_send_single_request`）。override 必须与原依赖同形（生成器 + finally close）。
+  - 另：测试清理沿用 `ALTER TABLE audit_events DISABLE TRIGGER USER` 环绕 DELETE；fixture teardown 前 `request.addfinalizer` 且 session 已有隐式事务时不能 `db.begin()`。
+- 验证：服务级 `tests/test_auth_service_pg.py` 8/8 + API 级 `tests/test_api_auth.py` 5/5（真实 PG）；全量 pytest、ruff/mypy 全绿。
 
 ### 9.35 D9-T1（E4-T1）交付记录：认证与租户数据模型 + 迁移（2026-11-10）
 

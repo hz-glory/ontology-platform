@@ -11,6 +11,7 @@ from odp_api.errors import ApiError
 from odp_core.auth import Principal, current_principal
 from odp_db.action_service import ActionService
 from odp_db.agent_service import AgentService
+from odp_db.auth_service import AuthService
 from odp_db.embedding_service import SemanticSearchService
 from odp_db.import_service import ImportService
 from odp_db.integration_service import IntegrationService
@@ -76,6 +77,12 @@ def get_object_set_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> ObjectSetService:
     return ObjectSetService(session)
+
+
+def get_auth_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> AuthService:
+    return AuthService(session)
 
 
 def get_kpi_service(

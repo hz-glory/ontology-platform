@@ -1,0 +1,68 @@
+"""Request/response models for the password authentication endpoints."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from pydantic import Field
+
+from odp_api.schemas import ApiModel
+
+
+class RegisterRequest(ApiModel):
+    email: str = Field(min_length=5, max_length=255)
+    password: str = Field(min_length=1, max_length=255)
+    tenant_name: str = Field(min_length=1, max_length=255)
+    tenant_slug: str | None = Field(default=None, min_length=1, max_length=63)
+    display_name: str | None = Field(default=None, min_length=1, max_length=255)
+
+
+class LoginRequest(ApiModel):
+    email: str = Field(min_length=5, max_length=255)
+    password: str = Field(min_length=1, max_length=255)
+
+
+class RefreshRequest(ApiModel):
+    refresh_token: str = Field(min_length=16, max_length=512)
+
+
+class LogoutRequest(ApiModel):
+    refresh_token: str = Field(min_length=16, max_length=512)
+
+
+class TokenResponse(ApiModel):
+    access_token: str
+    refresh_token: str
+    access_expires_in: int
+    session_id: uuid.UUID
+    user_id: uuid.UUID
+    tenant_id: uuid.UUID | None
+    roles: list[str]
+
+
+class MeResponse(ApiModel):
+    id: uuid.UUID
+    email: str
+    display_name: str | None
+    status: str
+    tenant_id: uuid.UUID | None
+    email_verified_at: datetime | None
+    profile: dict[str, Any] = Field(default_factory=dict)
+
+
+class UpdateMeRequest(ApiModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=255)
+    profile: dict[str, Any] | None = None
+
+
+class SessionResponse(ApiModel):
+    id: uuid.UUID
+    tenant_id: uuid.UUID | None
+    status: str
+    created_at: datetime
+    last_seen_at: datetime | None
+    last_ip: str | None
+    user_agent: str | None
+    expires_at: datetime
