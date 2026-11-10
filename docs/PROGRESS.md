@@ -1649,6 +1649,14 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.41 运维收口记录：Web `/w/**` ChunkLoadError 根因与正确启动方式（2026-11-10）
+
+- **用户报障**：浏览器控制台 `ChunkLoadError: Loading chunk 961 failed`，`/_next/static/chunks/app/w/[tenant]/p/[project]/…` 多个 chunk 404。
+- **根因**：本地 web 进程从 `.next/standalone` 目录跑 `server.js`（Docker 布局），但 standalone 目录里没有 `.next/static` 与 `public`（Dockerfile 在 runner 阶段显式 `COPY`，本地从不拷贝）→ 整个 `/_next/static` 404，页面壳还能开、chunk 全炸。
+- **两个铁律**：① `next.config.ts` 有 `output: "standalone"` 时 `next start` 不可用（Next 官方警告，且动态路由匹配异常）；本地生产态唯一正确姿势是 `node apps/web/.next/standalone/server.js` 并先执行 `cp -R apps/web/.next/static apps/web/.next/standalone/.next/ && cp -R apps/web/public apps/web/.next/standalone/`。② 路由真身是 `/w/[tenant]/p/[project]/...`——**`p` 是字面静态段**，正确 URL 形如 `/w/acme/p/manufacturing-demo/ontology/objects`（不带 `p` 的 404 是正确行为，本轮排查初期曾因此误判「路由系统坏了」）。
+- **排查教训**：Dev 探针页面测完全部清理（本轮曾临时铺 8 个探针已删净，`git status -- apps/web` 无残留）；且 dev 运行会覆盖 `.next` 为 dev 状态，切回生产态前需重新 `npm run build` + 拷贝 static。
+- **修复后验证**：`/`、`/healthz`、`/w/acme/p/manufacturing-demo/ontology/objects`、`control-tower` 全 200；用户报障的两个 chunk（`error-e8adfdb9c48dec8b.js`、`ontology/objects/page-*.js`）与 `webpack-*.js`、css 全 200；页面真实渲染对象类型内容（非 404 壳）。api :8000 / mcp :8001 / worker / web :3000 单实例全部健康。
+
 ### 9.40 D9-T6（E4-T6）交付记录：组 API + 动作组权限生效（2026-11-10）
 
 - 新文件：`apps/api/odp_api/routers/groups.py`（prefix `/api/v1`，6 端点）；`tenant_service.py` 增组管理段（GroupNotFound 404 / GroupNameTaken 409，管理 MANAGER_ROLES、读 MEMBER_ROLES）；`tenant_schemas.py` 增 Group/GroupMembers 模型。
