@@ -16,14 +16,19 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, Path, Response
 
 from odp_api.auth_schemas import (
+    AcceptInviteRequest,
+    AcceptInviteResponse,
+    EmailOnlyRequest,
     LoginRequest,
     LogoutRequest,
     MeResponse,
     RefreshRequest,
     RegisterRequest,
+    ResetPasswordRequest,
     SessionResponse,
     TokenResponse,
     UpdateMeRequest,
+    VerifyEmailRequest,
 )
 from odp_api.dependencies import get_auth_service
 from odp_api.errors import ERROR_RESPONSES
@@ -92,6 +97,71 @@ def logout(
     service.logout(payload.refresh_token)
     service.session.commit()
     return Response(status_code=204)
+
+
+@router.post("/verify-email", status_code=204, responses=ERROR_RESPONSES)
+def verify_email(
+    payload: VerifyEmailRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> Response:
+    service.verify_email(payload.token)
+    service.session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/resend-verification", status_code=204, responses=ERROR_RESPONSES)
+def resend_verification(
+    payload: EmailOnlyRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> Response:
+    service.resend_verification(payload.email)
+    service.session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/forgot-password", status_code=204, responses=ERROR_RESPONSES)
+def forgot_password(
+    payload: EmailOnlyRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> Response:
+    service.request_password_reset(payload.email)
+    service.session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/reset-password", status_code=204, responses=ERROR_RESPONSES)
+def reset_password(
+    payload: ResetPasswordRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> Response:
+    service.reset_password(payload.token, payload.new_password)
+    service.session.commit()
+    return Response(status_code=204)
+
+
+@router.post(
+    "/accept-invite",
+    response_model=AcceptInviteResponse,
+    status_code=200,
+    responses=ERROR_RESPONSES,
+)
+def accept_invite(
+    payload: AcceptInviteRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> AcceptInviteResponse:
+    result = service.accept_invitation(
+        payload.token,
+        password=payload.password,
+        display_name=payload.display_name,
+    )
+    service.session.commit()
+    return AcceptInviteResponse(
+        user_id=result.user_id,
+        tenant_id=result.tenant_id,
+        tenant_slug=result.tenant_slug,
+        created_user=result.created_user,
+        session=_token_response(result.session) if result.session is not None else None,
+    )
 
 
 @router.get("/me", response_model=MeResponse, responses=ERROR_RESPONSES)

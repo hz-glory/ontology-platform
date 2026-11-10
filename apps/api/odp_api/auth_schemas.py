@@ -57,6 +57,33 @@ class UpdateMeRequest(ApiModel):
     profile: dict[str, Any] | None = None
 
 
+class VerifyEmailRequest(ApiModel):
+    token: str = Field(min_length=16, max_length=512)
+
+
+class EmailOnlyRequest(ApiModel):
+    email: str = Field(min_length=5, max_length=255)
+
+
+class ResetPasswordRequest(ApiModel):
+    token: str = Field(min_length=16, max_length=512)
+    new_password: str = Field(min_length=1, max_length=255)
+
+
+class AcceptInviteRequest(ApiModel):
+    token: str = Field(min_length=16, max_length=512)
+    password: str | None = Field(default=None, min_length=1, max_length=255)
+    display_name: str | None = Field(default=None, min_length=1, max_length=255)
+
+
+class AcceptInviteResponse(ApiModel):
+    user_id: uuid.UUID
+    tenant_id: uuid.UUID
+    tenant_slug: str
+    created_user: bool
+    session: TokenResponse | None = None
+
+
 class SessionResponse(ApiModel):
     id: uuid.UUID
     tenant_id: uuid.UUID | None

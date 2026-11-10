@@ -21,13 +21,24 @@ import jwt as pyjwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from email_validator import EmailNotValidError, validate_email
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 
 from odp_core.auth import AuthenticationError, Principal
-from odp_core.enums import ActorType, MembershipStatus, Role, SessionStatus, UserStatus
+from odp_core.enums import (
+    ActorType,
+    AuthTokenType,
+    InvitationStatus,
+    MembershipStatus,
+    Role,
+    SessionStatus,
+    UserStatus,
+)
 from odp_core.settings import Settings, get_settings
+from odp_db.email_service import EmailSender
 from odp_db.models import (
     AuthSession,
+    AuthToken,
+    Invitation,
     LoginAttempt,
     Membership,
     Project,
@@ -96,6 +107,27 @@ class InvalidRefreshToken(AuthServiceError):
         super().__init__("refresh token is invalid, expired, or revoked")  # unified wording
 
 
+class InvalidToken(AuthServiceError):
+    """Verify/reset/invite tokens: one code covers invalid, expired, used."""
+
+    code = "TOKEN_INVALID"
+    status_code = 400
+
+    def __init__(self) -> None:
+        super().__init__("token is invalid, expired, or already used")
+
+
+@dataclass(frozen=True, slots=True)
+class AcceptInvitationResult:
+    """Outcome of ``accept_invitation``; a session is issued to new users only."""
+
+    user_id: uuid.UUID
+    tenant_id: uuid.UUID
+    tenant_slug: str
+    created_user: bool
+    session: SessionIssued | None
+
+
 @dataclass(frozen=True, slots=True)
 class SessionIssued:
     """A freshly minted session: tokens plus resolved tenant context."""
@@ -129,6 +161,7 @@ class AuthService:
     def __init__(self, session: Any, settings: Settings | None = None) -> None:
         self.session = session
         self.settings = settings or get_settings()
+        self.sender = EmailSender(self.settings)
 
     # -- registration ---------------------------------------------------------
 
@@ -179,6 +212,7 @@ class AuthService:
             resource_id=str(tenant.id),
             after={"slug": tenant.slug},
         )
+        self.send_verification_email(user)
         return issued
 
     def _normalize_email(self, email: str) -> str:
@@ -447,6 +481,230 @@ class AuthService:
             raise AuthenticationError("authentication required", code="AUTH_REQUIRED")
         return self.resolve_access_token(authorization[len("Bearer ") :].strip())
 
+    # -- email verification / password reset / invitations ---------------------
+
+    def send_verification_email(self, user: User) -> str:
+        """Issue a single-use email-verification token and send the mail."""
+
+        raw = self._issue_auth_token(user.id, AuthTokenType.EMAIL_VERIFICATION)
+        self.sender.send(
+            to=user.email,
+            subject="Verify your ODP account",
+            body=(
+                f"Welcome to ODP!\n\n"
+                f"Verify your email address:\n"
+                f"{self.settings.public_web_url}/verify-email?token={raw}\n\n"
+                f"Token: {raw}\n\n"
+                f"This link expires in {self.settings.email_verification_ttl // 3600} hours."
+            ),
+        )
+        return raw
+
+    def resend_verification(self, email: str) -> None:
+        """Resend the verification mail; silently ignores unknown addresses."""
+
+        user = self.session.scalar(select(User).where(User.email == self._normalize_email(email)))
+        if user is None or user.email_verified_at is not None:
+            return  # no enumeration: same 204 for every caller
+        self.send_verification_email(user)
+
+    def verify_email(self, token: str) -> User:
+        row = self._consume_auth_token(token, AuthTokenType.EMAIL_VERIFICATION)
+        user = self.session.get(User, row.user_id)
+        if user is None:
+            raise InvalidToken()
+        if user.email_verified_at is None:
+            user.email_verified_at = datetime.now(UTC)
+        if user.status == UserStatus.PENDING_VERIFICATION.value:
+            user.status = UserStatus.ACTIVE.value
+        self.session.flush()
+        return user
+
+    def request_password_reset(self, email: str) -> str | None:
+        """Issue a reset token when the account exists; always non-enumerating.
+
+        Returns the raw token (for tests and later queue-based delivery); the
+        HTTP layer ignores it and answers a uniform 204.
+        """
+
+        user = self.session.scalar(select(User).where(User.email == self._normalize_email(email)))
+        if user is None or user.password_hash is None:
+            return None
+        raw = self._issue_auth_token(user.id, AuthTokenType.PASSWORD_RESET)
+        self.sender.send(
+            to=user.email,
+            subject="Reset your ODP password",
+            body=(
+                f"A password reset was requested for your account.\n\n"
+                f"Set a new password:\n"
+                f"{self.settings.public_web_url}/reset-password?token={raw}\n\n"
+                f"Token: {raw}\n\n"
+                f"This link expires in {self.settings.password_reset_ttl // 60} minutes."
+            ),
+        )
+        return raw
+
+    def reset_password(self, token: str, new_password: str) -> User:
+        self._validate_password(new_password)
+        row = self._consume_auth_token(token, AuthTokenType.PASSWORD_RESET)
+        user = self.session.get(User, row.user_id)
+        if user is None:
+            raise InvalidToken()
+        user.password_hash = self.hasher.hash(new_password)
+        # Any stolen refresh credential dies with the password change.
+        self.session.execute(
+            update(AuthSession)
+            .where(
+                AuthSession.user_id == user.id,
+                AuthSession.status == SessionStatus.ACTIVE.value,
+            )
+            .values(status=SessionStatus.REVOKED.value, revoked_at=datetime.now(UTC))
+        )
+        self.session.flush()
+        return user
+
+    def create_invitation(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        email: str,
+        role: Role,
+        invited_by: uuid.UUID | None = None,
+        tenant_name: str | None = None,
+    ) -> str:
+        """Invite a new tenant member; resending revokes the previous token."""
+
+        normalized = self._normalize_email(email)
+        # Resending: previous pending invitations for the same seat are revoked.
+        self.session.execute(
+            update(Invitation)
+            .where(
+                Invitation.tenant_id == tenant_id,
+                Invitation.email == normalized,
+                Invitation.status == InvitationStatus.PENDING.value,
+            )
+            .values(status=InvitationStatus.REVOKED.value)
+        )
+        raw = secrets.token_urlsafe(_RAND_TOKEN_BYTES)
+        invitation = Invitation(
+            tenant_id=tenant_id,
+            email=normalized,
+            role=role.value,
+            token_hash=_sha256_hex(raw),
+            status=InvitationStatus.PENDING.value,
+            invited_by=invited_by,
+            expires_at=datetime.now(UTC) + timedelta(seconds=self.settings.invitation_ttl),
+        )
+        self.session.add(invitation)
+        self.session.flush()
+
+        tenant = self.session.get(Tenant, tenant_id)
+        self.sender.send(
+            to=normalized,
+            subject=f"You are invited to {tenant.name if tenant else tenant_name or 'ODP'}",
+            body=(
+                f"You have been invited as {role.value}.\n\n"
+                f"Accept the invitation:\n"
+                f"{self.settings.public_web_url}/accept-invite?token={raw}\n\n"
+                f"Token: {raw}\n\n"
+                f"This link expires in {self.settings.invitation_ttl // 86400} days."
+            ),
+        )
+        self._audit(
+            tenant_id=tenant_id,
+            event_type="member.invited",
+            resource_type="invitation",
+            resource_id=str(invitation.id),
+            after={"email": normalized, "role": role.value},
+        )
+        return raw
+
+    def accept_invitation(
+        self,
+        token: str,
+        *,
+        password: str | None = None,
+        display_name: str | None = None,
+    ) -> AcceptInvitationResult:
+        invitation = self.session.scalar(
+            select(Invitation).where(Invitation.token_hash == _sha256_hex(token))
+        )
+        if (
+            invitation is None
+            or invitation.status != InvitationStatus.PENDING.value
+            or invitation.expires_at <= datetime.now(UTC)
+        ):
+            raise InvalidToken()
+
+        user = self.session.scalar(select(User).where(User.email == invitation.email))
+        created_user = user is None
+        if user is None:
+            if not password:
+                raise AuthServiceError(
+                    "password is required to create the invited account",
+                    details=[{"field": "password"}],
+                )
+            self._validate_password(password)
+            user = User(
+                email=invitation.email,
+                display_name=display_name or invitation.email.split("@")[0],
+                status=UserStatus.PENDING_VERIFICATION.value,
+            )
+            user.password_hash = self.hasher.hash(password)
+            self.session.add(user)
+            self.session.flush()
+        elif display_name:
+            user.display_name = display_name
+        # Accepting proves mailbox ownership of the invitation token.
+        if user.email_verified_at is None:
+            user.email_verified_at = datetime.now(UTC)
+        if user.status == UserStatus.PENDING_VERIFICATION.value:
+            user.status = UserStatus.ACTIVE.value
+
+        membership = self.session.scalar(
+            select(Membership).where(
+                Membership.tenant_id == invitation.tenant_id,
+                Membership.user_id == user.id,
+            )
+        )
+        if membership is None:
+            membership = Membership(
+                tenant_id=invitation.tenant_id,
+                user_id=user.id,
+                role=invitation.role,
+                status=MembershipStatus.ACTIVE.value,
+                joined_at=datetime.now(UTC),
+            )
+            self.session.add(membership)
+        elif membership.status != MembershipStatus.ACTIVE.value:
+            membership.status = MembershipStatus.ACTIVE.value
+            membership.role = invitation.role
+        self.session.flush()
+
+        invitation.status = InvitationStatus.ACCEPTED.value
+        invitation.accepted_at = datetime.now(UTC)
+        self.session.flush()
+
+        tenant = self.session.get(Tenant, invitation.tenant_id)
+        assert tenant is not None
+        self._audit(
+            tenant_id=tenant.id,
+            event_type="member.accepted",
+            resource_type="membership",
+            resource_id=str(membership.id),
+            after={"userId": str(user.id), "role": membership.role},
+        )
+        session_issued: SessionIssued | None = None
+        if created_user:
+            session_issued = self._issue_session(user, tenant_id=tenant.id, audit=True)
+        return AcceptInvitationResult(
+            user_id=user.id,
+            tenant_id=tenant.id,
+            tenant_slug=tenant.slug,
+            created_user=created_user,
+            session=session_issued,
+        )
+
     # -- me / sessions ----------------------------------------------------------
 
     def get_user(self, principal: Principal) -> User:
@@ -492,6 +750,48 @@ class AuthService:
         self.session.flush()
 
     # -- helpers ----------------------------------------------------------------
+
+    def _issue_auth_token(self, user_id: uuid.UUID, type_: AuthTokenType) -> str:
+        """Issue a single-use token; unsent/unused tokens of the type are dropped."""
+
+        self.session.execute(
+            delete(AuthToken).where(
+                AuthToken.user_id == user_id,
+                AuthToken.type == type_.value,
+                AuthToken.consumed_at.is_(None),
+            )
+        )
+        raw = secrets.token_urlsafe(_RAND_TOKEN_BYTES)
+        ttl = {
+            AuthTokenType.EMAIL_VERIFICATION: self.settings.email_verification_ttl,
+            AuthTokenType.PASSWORD_RESET: self.settings.password_reset_ttl,
+            AuthTokenType.INVITATION: self.settings.invitation_ttl,
+        }[type_]
+        self.session.add(
+            AuthToken(
+                user_id=user_id,
+                token_hash=_sha256_hex(raw),
+                type=type_.value,
+                expires_at=datetime.now(UTC) + timedelta(seconds=ttl),
+            )
+        )
+        self.session.flush()
+        return raw
+
+    def _consume_auth_token(self, token: str, type_: AuthTokenType) -> AuthToken:
+        """Single use: consumed/reused/expired/foreign tokens are one error code."""
+
+        row = self.session.scalar(
+            select(AuthToken).where(
+                AuthToken.token_hash == _sha256_hex(token),
+                AuthToken.type == type_.value,
+            )
+        )
+        if row is None or row.consumed_at is not None or row.expires_at <= datetime.now(UTC):
+            raise InvalidToken()
+        row.consumed_at = datetime.now(UTC)
+        self.session.flush()
+        return row
 
     def _user_of(self, principal: Principal) -> User:
         if (

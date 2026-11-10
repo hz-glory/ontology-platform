@@ -10,16 +10,26 @@
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 当前分支    | `main`                                                                                                                                           |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime`                                                                                                   |
-| 当前里程碑   | D8 完成（T1–T4 + 验收）。**D9 进行中**：E4-T1 认证数据模型 + E4-T2 密码认证端点完成 |
+| 当前里程碑   | D8 完成（T1–T4 + 验收）。**D9 进行中**：E4-T1 认证数据模型 + E4-T2 密码认证 + E4-T3 邮件令牌/邀请 完成 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                                                                                                                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                                                                                                                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                                                                                                                         |
 | Demo 路线 | D0 完成；D1 完成；D2 完成；D3 完成（T1 本体包、T2 确定性四源数据、T3 映射/一键导入/`make demo-seed`）；D4–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md`                     |
-| 产品化     | 原 E4（认证/多租户/成员/组/Onboarding）= D9，T1、T2 已完成，见第 8 节                                                                                             |
+| 产品化     | 原 E4（认证/多租户/成员/组/Onboarding）= D9，T1–T3 已完成，见第 8 节                                                                                             |
 | 工作区     | 本文件提交后应保持 clean                                                                                                                                  |
 
 
 ### 本轮已完成
+
+- **D9-T3（E4-T3）邮箱验证、密码重置、邀请令牌与事务邮件 完成**
+  - 邮件发送器 `packages/db/odp_db/email_service.py`：`EMAIL_BACKEND=console|smtp`（console 落日志；SMTP 对接本地 MailHog/中继，可选 STARTTLS/登录）。**投递失败只记 warning 并吞掉**——事务邮件永不阻断用户流程，`forgot-password` 对未知邮箱返回相同 204（不泄露存在性）。
+  - `AuthService` 新增：`send_verification_email`/`resend_verification`（重发丢弃旧未消费令牌→旧令牌立即失效）、`verify_email`（单次消费→`email_verified_at`+status=active）、`request_password_reset`（存在才发、未知邮箱静默、返回值仅供测试/队列）、`reset_password`（弱密码校验→换哈希→**撤销该用户全部 active 会话**）、`create_invitation`（重发撤销同 seat 旧邀请）、`accept_invitation`（token 证明邮箱所有权→新用户建号+发会话；已存在用户仅挂 membership 不发会话；pending 邮箱顺带 verify）。
+  - Token 形状沿用 T1 模型：`auth_tokens`（SHA-256 唯一 + type + expires/consumed）；TTL：验证 24h / 重置 1h / 邀请 7d（Settings 已备）。统一错误码 `TOKEN_INVALID`（覆盖 invalid/expired/consumed，同 refresh 防枚举思路）。
+  - 端点 5 个（prefix /api/v1/auth）：`POST /verify-email`、`/resend-verification`、`/forgot-password`、`/reset-password`（均 204）、`/accept-invite`（200，新用户返 session TokenResponse）。
+  - 注册现在直接发验证邮件（register→token+console 邮件）；审计补 `member.invited`/`member.accepted`（audit tenant_id 非空 → 邮件验证/重置流无租户上下文不审计）。
+  - 测试：`tests/test_auth_tokens_pg.py` 10 项（token 形状/重发旋转/verify 激活+重放/expired/resend 静默、reset 全流程+会话撤销+单次消费+未知邮箱静默、邀请建号+重发撤销+已有用户 linkage+SMTP 故障吞掉不挡注册）；`tests/test_api_auth.py` 增 3 项（verify 端点+TOKEN_INVALID+no enumeration、forgot/reset 端点弱密码 422+旧会话失效、accept-invite 会话+二次 linked 无会话）。共 21 项新测试。
+  - 决策：邀请令牌 hash 直接存 `invitations.token_hash`（不经 auth_tokens 表，invitee 无 user 也可先发起）；accept-invite 对已存在用户**不**发会话（无密码证明），新用户发会话（token 即证明）。
+  - 开发体验：本地 `.env` `EMAIL_BACKEND` 改 `console`（MailHog 本地未运行；compose demo profile 走 smtp）。
 
 - **D9-T2（E4-T2）密码注册/登录/刷新/登出/会话管理 完成**
   - 服务层 `packages/db/odp_db/auth_service.py`：`register`（邮箱归一+服务层唯一、弱密码/坏邮箱/重名 slug 校验，一键创建 user + tenant + main 项目 + owner membership）、`login`（DB 限流：`login_attempts` 按邮箱+IP 窗口计数，超限 429 RATE_LIMITED；失败统一文案 `email or password is incorrect` 不泄露枚举）、`refresh` 旋转（不透明随机令牌,DB 只存 SHA-256；刷新即撤销旧会话并签发新会话行，旧 access 因 SESSION_REVOKED 立即失效）、`logout`（幂等）、`resolve_access_token`/`require_bearer_principal`（JWT HS256 仅承载身份 sub/sid/tid/typ=access，15min；角色每次从 memberships 读，不进 token）。
@@ -1163,7 +1173,7 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 
 ## 8. E4 认证、租户、成员、组、Onboarding（延后，D9）
 
-> 状态：**进行中（T1、T2 完成，2026-11-10）**。以下任务清单逐项执行。  
+> 状态：**进行中（T1–T3 完成，2026-11-10）**。以下任务清单逐项执行。  
 
 PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/projects 端点）、11.2。
 
@@ -1186,7 +1196,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - access JWT（15 分钟，含 `sub`、`sid`、`tid`、`typ=access`、iss/aud）；refresh 为不透明随机令牌，DB 只存 SHA-256，刷新即旋转并撤销旧令牌；登出撤销当前会话。
   - 登录限流（DB 计数，按邮箱+IP 窗口）；失败统一文案；成功/失败/注册/登出写审计。
   - 会话列表显示创建/最近活跃/过期/IP/UA；撤销会话立即拒绝后续 refresh。
-- [ ] **E4-T3：邮箱验证、密码重置、邀请令牌与事务邮件**
+- [x] **E4-T3：邮箱验证、密码重置、邀请令牌与事务邮件**（2026-11-10 完成，见 §9.37/本轮记录）
   - 端点：`POST /auth/verify-email`、`POST /auth/resend-verification`、`POST /auth/forgot-password`、`POST /auth/reset-password`、`POST /auth/accept-invite`。
   - 令牌只存哈希、单次消费、TTL 分别为 24h / 1h / 7 天；重发使旧令牌失效。
   - 邮件适配器：`EMAIL_BACKEND=console|smtp`，SMTP 对接本地 MailHog；模板覆盖验证、重置、邀请；邮件失败不泄露账号是否存在。
@@ -1617,6 +1627,19 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - 静态门禁 `tests/test_docker_demo_profile.py`（4 项，yaml 解析不需 Docker CLI）：锁定 demo-seed 形状、核心服务不带 profiles（普通 up 行为不变）、Dockerfile 两阶段 scripts COPY 与 demo-data 目录、compose 服务面。
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
+
+### 9.37 D9-T3（E4-T3）交付记录：邮箱验证、密码重置、邀请令牌与事务邮件（2026-11-10）
+
+- 新文件：`packages/db/odp_db/email_service.py`（EmailSender：console|smtp 两后端，失败告警并吞掉）；`auth_service.py` 增 token/邀请段（~180 行）+ `auth_schemas.py` 5 个请求模型 + `routers/auth.py` 5 端点。
+- 关键决策：
+  - **单错误码 `TOKEN_INVALID`（400）**：invalid/expired/consumed 一律同码同档文案——与 refresh 的 REFRESH_TOKEN_INVALID 同一防枚举思路；服务层测试用类型/行为区分语义。
+  - **重发即失效**：verification 重发 DELETE 该 user+type 的未消费行（DB 干净）；invitation 重发把同 tenant+email 的 pending 行批量置 REVOKED（审计保留）。旧令牌即成废纸。
+  - **reset_password 撤销全部 active 会话**（UPDATE sessions SET status=revoked WHERE user_id=?）——密码换新后偷到的 refresh/旧 access 全失效。
+  - **accept_invitation 不依赖密码证明已有用户**：已存在用户只挂 membership，响应 `createdUser:false, session:null`；新用户（必须带 password）建号+发会话。invitation 的邮箱即身份依据，token 是秘密凭据。
+  - 邮件体含明文 token（开发自测方便）+ `public_web_url` 深链；生产链接模板在 Web 侧接入时替换。
+  - `forgot-password`/`resend-verification` 未认证调用：未知邮箱返回完全相同的 204，不发邮件；已验证邮箱再 resend 静默。
+- 调试坑：API 测试 override `get_auth_service` 时函数签名必须保持完整 `Annotated[Session, Depends(get_session)]` 注解——裸 `session: Session` 会被 FastAPI 当查询参数生成 schema（Pydantic 报 Session 无法生成 schema）。
+- 测试：`tests/test_auth_tokens_pg.py` 10 + `tests/test_api_auth.py` 5→8（真实 PG）；全量 pytest（582）、ruff/mypy/alembic check 全绿；`demo-reset` 后 demo_scenarios status 复核正常。
 
 ### 9.36 D9-T2（E4-T2）交付记录：密码注册/登录/刷新/登出/会话管理（2026-11-10）
 
