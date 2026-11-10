@@ -10,7 +10,7 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**E1–E3 complete and accepted; D1 data binding, D2 integration center, D3 manufacturing pack and demo import, D4 writeback/outbox, D5 runtime v2, D6 AI runtime (MCP tools, RAG, SSE streaming agent), D7 demo applications, and D8 demo hardening (one-command reset, 20-minute walkthrough script, failure scenarios, bench baseline, error pages) complete** —
+**E1–E3 complete and accepted; D1 data binding, D2 integration center, D3 manufacturing pack and demo import, D4 writeback/outbox, D5 runtime v2, D6 AI runtime (MCP tools, RAG, SSE streaming agent), D7 demo applications, and D8 demo hardening (one-command reset, 20-minute walkthrough script, failure scenarios, bench baseline, error pages) complete; D9 (authentication/multi-tenancy) started — tenancy/auth data model and migration 0017 landed** —
 repository, local runtime, migrations, health checks, and CI are in place. The
 ontology core includes validation, diff, versioned drafts, publish/rollback,
 template install, seed data, the REST API, Web pages for objects, links, actions,

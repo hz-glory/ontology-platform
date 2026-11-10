@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from sqlalchemy.orm import configure_mappers
 
 from odp_core.enums import ActorType, OntologyVersionStatus
@@ -7,9 +9,15 @@ from odp_db.base import Base
 from odp_db.models import (
     ActionTypeIndex,
     AuditEvent,
+    AuthSession,
+    AuthToken,
+    Group,
+    GroupMember,
     IdempotencyKey,
+    Invitation,
     JobQueue,
     LinkTypeIndex,
+    Membership,
     ObjectLink,
     ObjectRecord,
     ObjectTypeIndex,
@@ -17,6 +25,8 @@ from odp_db.models import (
     OutboxEvent,
     Project,
     Tenant,
+    User,
+    UserIdentity,
 )
 
 EXPECTED_TABLES = {
@@ -32,6 +42,15 @@ EXPECTED_TABLES = {
     "object_links",
     "idempotency_keys",
     "outbox_events",
+    "users",
+    "user_identities",
+    "sessions",
+    "auth_tokens",
+    "invitations",
+    "memberships",
+    "groups",
+    "group_members",
+    "login_attempts",
 }
 
 
@@ -52,6 +71,54 @@ def test_mappers_configure() -> None:
     assert OntologyVersion.action_types.property.mapper.class_ is ActionTypeIndex
     assert AuditEvent.tenant.property.mapper.class_ is Tenant
     assert JobQueue.__tablename__ == "job_queue"
+
+    # D9/E4-T1 tenancy & auth model relations
+    assert User.memberships.property.mapper.class_ is Membership
+    assert User.identities.property.mapper.class_ is UserIdentity
+    assert UserIdentity.user.property.mapper.class_ is User
+    assert AuthSession.user.property.mapper.class_ is User
+    assert AuthToken.user.property.mapper.class_ is User
+    assert Invitation.tenant.property.mapper.class_ is Tenant
+    assert Membership.user.property.mapper.class_ is User
+    assert Membership.tenant.property.mapper.class_ is Tenant
+    assert Group.members.property.mapper.class_ is GroupMember
+    assert GroupMember.group.property.mapper.class_ is Group
+    assert GroupMember.user.property.mapper.class_ is User
+
+
+def test_auth_tenancy_table_shapes() -> None:
+    def indexes_of(table: Any) -> set[str]:
+        return {index.name for index in table.indexes}
+
+    users = User.__table__
+    user_email_index = next(iter(users.indexes))
+    assert user_email_index.name == "ix_users_email"
+    assert user_email_index.unique
+    assert users.c.status.server_default.arg == "pending_verification"
+
+    sessions = AuthSession.__table__
+    assert "ix_sessions_refresh_token_hash" in indexes_of(sessions)
+    assert {fk.ondelete for fk in sessions.foreign_keys if fk.parent.name == "tenant_id"} == {
+        "CASCADE"
+    }
+
+    memberships = Membership.__table__
+    assert "uq_memberships_tenant_user" in {
+        constraint.name for constraint in memberships.constraints if constraint.name
+    }
+    assert "ck_memberships_role" in {
+        constraint.name for constraint in memberships.constraints if constraint.name
+    }
+
+    groups = Group.__table__
+    assert "uq_groups_tenant_name" in {
+        constraint.name for constraint in groups.constraints if constraint.name
+    }
+
+    tokens = AuthToken.__table__
+    assert "ix_auth_tokens_token_hash" in indexes_of(tokens)
+    assert Tenant.__table__.c.timezone.server_default.arg == "UTC"
+    assert Project.__table__.c.template_source.nullable
 
 
 def test_ontology_version_constraints_and_defaults() -> None:

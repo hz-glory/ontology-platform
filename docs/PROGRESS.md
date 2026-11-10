@@ -10,17 +10,25 @@
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 当前分支    | `main`                                                                                                                                           |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime`                                                                                                   |
-| 当前里程碑   | D6 T1–T5、D7 T1–T5、**D8 完成（T1–T4 + 验收）**：一键 reset、20 分钟脚本+失败场景、bench 门禁+错误页、README/Compose demo profile、连续 3 轮彩排与断网/重启一致性验收全过。下一步 D9：认证/多租户（发布门禁） |
+| 当前里程碑   | D8 完成（T1–T4 + 验收）。**D9 进行中**：E4-T1 认证与租户数据模型 + 迁移 0017 完成 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                                                                                                                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                                                                                                                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                                                                                                                         |
 | Demo 路线 | D0 完成；D1 完成；D2 完成；D3 完成（T1 本体包、T2 确定性四源数据、T3 映射/一键导入/`make demo-seed`）；D4–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md`                     |
-| 产品化     | 原 E4（认证/多租户/成员/组/Onboarding）延后到 D9                                                                                                               |
+| 产品化     | 原 E4（认证/多租户/成员/组/Onboarding）= D9，T1 已完成，见第 8 节                                                                                             |
 | 工作区     | 本文件提交后应保持 clean                                                                                                                                  |
 
 
 ### 本轮已完成
 
+- **D9 启动：E4-T1 认证与租户数据模型 + 迁移 `0017_auth_tenancy` 完成**
+  - 模型（`packages/db/odp_db/models.py` 新增 "Authentication & tenancy" 段，`test_models.py` 表断言 + 8 组关系断言 + 表形状测试）：`users`（全局,邮箱唯一索引、Argon2 存 password_hash、status、email_verified_at、profile）、`user_identities`（OIDC issuer/subject 唯一）、`sessions`（refresh token **哈希**唯一索引、status/expires_at/last_seen/ip/UA；tenant_id CASCADE）、`auth_tokens`（token_hash 唯一,单次消费,TTL 字段型）、`invitations`（tenant+email 索引,token_hash 唯一,status）、`memberships`（tenant+user 唯一、role Check 约束沿用 6 角色）、`groups`（tenant+name 唯一）、`group_members`（group+user 唯一）、`login_attempts`（email+ip+时间窗口索引,限流来源）。
+  - 迁移 `0017_auth_tenancy`（down 0016）：可升可降，odp 与 odp_test 双库 0016↔0017 往返 + `alembic check` 无漂移；`tenants` 增 timezone/locale，`projects` 增 description/template_source。邮箱大小写归一在服务层做（T2），DB 用普通唯一索引。
+  - 枚举（`odp_core/enums.py`）：`AuthTokenType.INVITATION`、新增 `MembershipStatus`/`SessionStatus`/`InvitationStatus`。审计事件类型仍是自由字符串（event_type String(80)），`user.*`/`tenant.*` 等词表在 T2+ 服务层落地，无模型改动。
+- **运维事故与恢复（记录）：本地 `/tmp` pg 集群数据目录损坏**
+  - `/private/tmp/odp-pgdata`（unix socket + TCP :5432 供 odp/odp_test 的本地 postgres）所有库目录 `PG_VERSION` 被删（推测 /tmp 清理器），连 template1 都无法连接；演示数据随库丢失。
+  - 恢复：kill 死进程 → `initdb` 重建集群（trust + UTF8）→ `createdb odp/odp_test` + `CREATE ROLE odp SUPERUSER` + pgvector `CREATE EXTENSION` → `pg_restore artifacts/demo-snapshot.dump`（40MB 快照,restore ~14s）→ `alembic upgrade head`（0016→0017）→ `make demo-snapshot` 刷新到 0017（210,474 对象）→ 服务自行重连恢复（api/mcp/web 无需重启即恢复正常,worker 重复实例清理为 1）。快照机制（D8-T1）正是为此设计——**快照+HA 前提再次验证**。
+  - 遗留提示：/tmp 数据目录易被系统清理,后续可把 pgserver datadir 移到 ~/.odp/pgdata（D9 后续轮顺手做）。
 - **D8 验收完成：连续 3 次完整彩排无手工修数据 + 断网/重启一致性（`scripts/demo_rehearsal.py`）**
   - 收口项以自动化驱动 `scripts/demo_rehearsal.py` 落地（`make demo-rehearsal`）：每轮 = `demo_reset`（快照恢复 ~13.5–18.4s）→ 7 个演示页面 + api/mcp healthz → agent golden 6/6（JSON `"failed": 0` 门禁）→ 一次真实 Copilot SSE 流回合（断言 `run_started→step_started→tool_result→citations→step_started→assistant_message→run_completed` 帧序 + 引用数，回合线程按标题清理）→ `sync-fail/sync-fix` 演练 → in-process writeback 演练（`ReleaseProductionOrder` 真实执行 → 表改名期间投递 → outbox `dead`（retryable=False）→ `writeback-fix` → `replay_event` → `succeeded` 且写回表 exactly-once=1 行）→ 审批演练（`ApprovePurchaseOrder` 以 dev requester 执行 → `pending_approval` → 另一 dev subject 拒绝(要求 comment) → `rejected` 零写）→ 干净态断言（dead outbox events: 0）→ 轮末复位。任何一项失败退出码非零（`--rounds`/`--json`/`--outage-exclusion`）。
   - 断网/重启演练（首轮一次）：SIGSTOP 全部 odp_worker 进程 → 执行写回动作 → 观察 5s 确认 outbox 保持 `pending`（暂停的 poller 无法投递）→ SIGCONT 恢复 → 等待 `succeeded` 且写回表 exactly-once=1 行；SIGSTOP(SIGCONT) 进程恢复正常。
@@ -1147,8 +1155,7 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 
 ## 8. E4 认证、租户、成员、组、Onboarding（延后，D9）
 
-> 状态：**延后**。用户决定先把产品做到可完整演示（D1–D8），再启动认证/多租户。  
-> 演示阶段继续使用 `AUTH_MODE=dev`；以下任务清单保留，届时按 D9 执行。
+> 状态：**进行中（T1 完成，2026-11-10）**。以下任务清单逐项执行。  
 
 PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/projects 端点）、11.2。
 
@@ -1160,7 +1167,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 
 一次只做一项；每项实现、验证、提交后暂停。
 
-- [ ] **E4-T1：认证与租户数据模型 + 迁移 `0006_auth_tenancy`**
+- [x] **E4-T1：认证与租户数据模型 + 迁移 `0017_auth_tenancy`**（2026-11-10 完成，见 §9.35/本轮记录）
   - 表：`users`（邮箱唯一、Argon2id 密码哈希、status、email_verified_at、profile）、`user_identities`（OIDC issuer/subject 绑定）、`sessions`（refresh token 哈希、user/tenant、过期/撤销、last_seen/ip/UA）、`auth_tokens`（验证/重置/邀请令牌哈希、类型、TTL、消费时间）、`invitations`（tenant、email、role、token、过期、接受状态）、`memberships`（tenant+user 唯一、role、status、joined_at）、`groups`、`group_members`、`login_attempts`（限流窗口）。
   - `tenants` 增加 `timezone`、`locale`；`projects` 增加 `description`、`template_source`。
   - 枚举补全 `MembershipStatus`、`SessionStatus`、`InvitationStatus`、`AuthTokenType.INVITATION`；审计事件类型补 `user.*`、`tenant.*`、`member.*`、`group.*`、`project.*`、`session.*`。
@@ -1601,7 +1608,18 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - embedding 默认 provider=mock（`ODP_EMBEDDING_PROVIDER` 未设时），容器内无需密钥即可重建语义索引；真向量需 openai + env key——写进 README。
   - 静态门禁 `tests/test_docker_demo_profile.py`（4 项，yaml 解析不需 Docker CLI）：锁定 demo-seed 形状、核心服务不带 profiles（普通 up 行为不变）、Dockerfile 两阶段 scripts COPY 与 demo-data 目录、compose 服务面。
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
-- 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——下一节 §9.34 完成。
+- 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
+
+### 9.35 D9-T1（E4-T1）交付记录：认证与租户数据模型 + 迁移（2026-11-10）
+
+- 范围：纯模型/迁移轮（E4 §8.1 T1），不接 API/登录——T2 起再落服务与端点。8 张新表 + 2 列扩展 + 4 个枚举，详见"本轮已完成"。
+- 关键决策：
+  - `sessions` 的 refresh_token_hash 用唯一 **Index**（与模型 unique+index 一致）；email 唯一索引 + 服务层 lower() 归一——不在 DB 里做函数式唯一索引，保证 autogenerate 对齐可维护。
+  - `sessions.tenant_id` 可空（预留无租户会话阶段），ondelete=CASCADE：租户删除即会话消失；移除成员使其会话失效是 T5 的服务层逻辑（按 tenant 撤销 sessions 行）。
+  - `auth_tokens.user_id` 可空——邀请令牌在接收人注册前可能无 user。
+  - 审计 event_type 保持自由字符串；`user.*`/`tenant.*`/`session.*` 等词表约定写在 E4-T2+。
+- 验证：odp 与 odp_test 双库 `upgrade head → downgrade -1 → upgrade head` 往返；`alembic check` 无漂移 ×2；全量 pytest 556（555+1 新表形状测试）、ruff/mypy/alembic check 全绿。
+- 恢复插曲：/tmp 本地 pg 集群损坏（无 Dor 副本可言）——快照 `pg_restore` + alembic 升级 17 分钟内端到端恢复演示环境并复核 `make demo-scenarios args=status` 干净态；`make demo-reset` 18.45s 快路径回到可用。
 
 ### 9.34 D8 收口交付记录：彩排验收驱动 + 3 轮全绿 + 断网/重启一致性（2026-11-09）
 
@@ -1800,6 +1818,7 @@ npm run build
 
 ### 延后（不是取消）
 
-- [ ] D9 认证、租户、成员、组、Onboarding（原 E4）
+- [ ] D9 T1 认证/租户数据模型与迁移（已完成 2026-11-10）；T2 起：会话/注册/登录 API、认证边界、成员/组/项目 API、Web BFF、OIDC、收口
+- [ ] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`
 - [ ] 审批箱 UI / 高风险自批限制
 - [ ] REST OpenAPI / API Key / FDE support / Helm / 监控 / 备份 / 压测
