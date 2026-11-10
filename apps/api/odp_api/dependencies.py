@@ -8,7 +8,8 @@ from fastapi import Depends, Header
 from sqlalchemy.orm import Session
 
 from odp_api.errors import ApiError
-from odp_core.auth import Principal, current_principal
+from odp_core.auth import Principal, current_principal, get_development_principal
+from odp_core.settings import Settings, get_settings
 from odp_db.action_service import ActionService
 from odp_db.agent_service import AgentService
 from odp_db.auth_service import AuthService
@@ -25,10 +26,29 @@ from odp_db.query_service import QueryService
 from odp_db.session import get_session
 
 
-def get_principal() -> Principal:
-    """Resolve the request principal through the auth boundary."""
+def get_runtime_settings() -> Settings:
+    """Settings injection point (tests override this for AUTH_MODE=jwt)."""
 
-    return current_principal()
+    return get_settings()
+
+
+def get_principal(
+    settings: Annotated[Settings, Depends(get_runtime_settings)],
+    session: SessionDep,
+    authorization: Annotated[str | None, Header()] = None,
+) -> Principal:
+    """Resolve the request principal through the auth boundary.
+
+    ``dev`` keeps the explicit development owner; ``jwt`` resolves the caller
+    from the bearer access token via ``AuthService`` (roles are read from
+    memberships on every request). ``none`` fails closed.
+    """
+
+    if settings.auth_mode == "dev":
+        return get_development_principal(settings=settings)
+    if settings.auth_mode == "jwt":
+        return AuthService(session, settings=settings).require_bearer_principal(authorization)
+    return current_principal()  # AUTH_MODE=none fails closed with AUTH_REQUIRED/AUTH_MODE_DISABLED
 
 
 def get_ontology_service(

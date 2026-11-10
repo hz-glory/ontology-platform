@@ -460,7 +460,9 @@ class AuthService:
             raise AuthenticationError("session is no longer active", code="SESSION_REVOKED")
         user = self.session.get(User, uuid.UUID(user_id))
         if user is None or user.status == UserStatus.DISABLED.value:
-            raise AuthenticationError("account is disabled", code="ACCOUNT_DISABLED")
+            error = AuthenticationError("account is disabled", code="ACCOUNT_DISABLED")
+            error.status_code = 403  # authenticated identity, forbidden account
+            raise error
         session.last_seen_at = datetime.now(UTC)
 
         tenant_id = uuid.UUID(tid) if isinstance(tid, str) else None

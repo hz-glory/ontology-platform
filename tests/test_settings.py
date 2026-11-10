@@ -46,6 +46,7 @@ def test_production_accepts_strong_jwt_secret() -> None:
     settings = Settings(
         app_env="production",
         jwt_secret="x" * 32,
+        auth_mode="jwt",
         _env_file=None,
     )
 
@@ -53,13 +54,27 @@ def test_production_accepts_strong_jwt_secret() -> None:
 
 
 def test_production_rejects_development_auth_mode() -> None:
-    with pytest.raises(ValidationError, match="AUTH_MODE=dev"):
+    with pytest.raises(ValidationError, match="AUTH_MODE"):
         Settings(
             app_env="production",
             auth_mode="dev",
             jwt_secret="x" * 32,
             _env_file=None,
         )
+    with pytest.raises(ValidationError, match="AUTH_MODE"):
+        Settings(
+            app_env="production",
+            auth_mode="none",
+            jwt_secret="x" * 32,
+            _env_file=None,
+        )
+    settings = Settings(
+        app_env="production",
+        auth_mode="jwt",
+        jwt_secret="x" * 32,
+        _env_file=None,
+    )
+    assert settings.auth_mode == "jwt"
 
 
 def test_smtp_from_must_be_a_valid_email() -> None:

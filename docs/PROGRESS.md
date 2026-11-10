@@ -10,7 +10,7 @@
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 当前分支    | `main`                                                                                                                                           |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime`                                                                                                   |
-| 当前里程碑   | D8 完成（T1–T4 + 验收）。**D9 进行中**：E4-T1 认证数据模型 + E4-T2 密码认证 + E4-T3 邮件令牌/邀请 完成 |
+| 当前里程碑   | D8 完成（T1–T4 + 验收）。**D9 进行中**：E4-T1 数据模型、T2 密码认证、T3 邮件令牌、T4 认证边界 完成 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                                                                                                                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                                                                                                                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                                                                                                                         |
@@ -21,7 +21,15 @@
 
 ### 本轮已完成
 
-- **D9-T3（E4-T3）邮箱验证、密码重置、邀请令牌与事务邮件 完成**
+- **D9-T4（E4-T4）API 认证边界与租户隔离 完成**
+  - `AUTH_MODE` 增加 `jwt`；**生产仅允许 `jwt`**（`validate_production_secrets`：production + 非 jwt 直接拒绝，同时覆盖原 `dev` 拒绝语义）；`none`/`dev` 仅开发测试。
+  - `dependencies.get_principal` 重写为三模式：`dev` → 显式开发 owner（本地/演示不变）；`jwt` → `AuthService.require_bearer_principal`（新注入点 `get_runtime_settings`，与请求 Session 共享同一事务）；`none` → fail closed `AUTH_MODE_DISABLED`。
+  - 真实 actor 全链贯通：JWT → `Principal(actor_type=user, actor_id, tenant_id=tid)` → `require_role` 用 memberships 每请求读的 roles（**角色变更立即生效**——disable/enable 实测同一 token 403↔200）；审计 `actor_type=user` + 真实 `actor_id`（agent.thread_created 实测）。
+  - 错误面：无/坏 token 401 `AUTH_REQUIRED`、过期 401 `TOKEN_EXPIRED`、会话撤销 401 `SESSION_REVOKED`、账号禁用 403 `ACCOUNT_DISABLED`（resolve 处显式 status 403——已认证身份但账号被禁）、跨租户项目 404 `PROJECT_NOT_FOUND`（不泄露存在性）、`/dev/context` 在 jwt 模式 404 `DEV_CONTEXT_UNAVAILABLE`（沿用 is_development 判定）。
+  - 测试：`tests/test_api_auth_boundary_pg.py` 9 项（无 token/过期/成员读/跨租户 404/成员禁用立即生效/会话撤销/dev context 拒绝/禁用账号 403/审计真实 actor）；`test_settings.py` 补 production `jwt` 允许 + `none`/`dev` 拒绝断言。共 9 项新测试，全量 591。
+  - 本地 `.env` 保持 `AUTH_MODE=dev`（Web 尚未切会话登录；T5 成员 API 后再定切换节奏）。
+
+- **D9-T3（E4-T3)邮箱验证、密码重置、邀请令牌与事务邮件 完成**
   - 邮件发送器 `packages/db/odp_db/email_service.py`：`EMAIL_BACKEND=console|smtp`（console 落日志；SMTP 对接本地 MailHog/中继，可选 STARTTLS/登录）。**投递失败只记 warning 并吞掉**——事务邮件永不阻断用户流程，`forgot-password` 对未知邮箱返回相同 204（不泄露存在性）。
   - `AuthService` 新增：`send_verification_email`/`resend_verification`（重发丢弃旧未消费令牌→旧令牌立即失效）、`verify_email`（单次消费→`email_verified_at`+status=active）、`request_password_reset`（存在才发、未知邮箱静默、返回值仅供测试/队列）、`reset_password`（弱密码校验→换哈希→**撤销该用户全部 active 会话**）、`create_invitation`（重发撤销同 seat 旧邀请）、`accept_invitation`（token 证明邮箱所有权→新用户建号+发会话；已存在用户仅挂 membership 不发会话；pending 邮箱顺带 verify）。
   - Token 形状沿用 T1 模型：`auth_tokens`（SHA-256 唯一 + type + expires/consumed）；TTL：验证 24h / 重置 1h / 邀请 7d（Settings 已备）。统一错误码 `TOKEN_INVALID`（覆盖 invalid/expired/consumed，同 refresh 防枚举思路）。
@@ -1173,7 +1181,7 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 
 ## 8. E4 认证、租户、成员、组、Onboarding（延后，D9）
 
-> 状态：**进行中（T1–T3 完成，2026-11-10）**。以下任务清单逐项执行。  
+> 状态：**进行中（T1–T4 完成，2026-11-10）**。以下任务清单逐项执行。  
 
 PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/projects 端点）、11.2。
 
@@ -1202,7 +1210,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - 邮件适配器：`EMAIL_BACKEND=console|smtp`，SMTP 对接本地 MailHog；模板覆盖验证、重置、邀请；邮件失败不泄露账号是否存在。
   - 未验证用户仅能访问 onboarding 与 auth 自助端点；验证后 `status=active`。
   - 邀请接受要求登录邮箱与邀请邮箱一致，重复接受/过期返回明确错误；接受后创建 membership 并写审计。
-- [ ] **E4-T4：API 认证边界与租户隔离**
+- [x] **E4-T4：API 认证边界与租户隔离**（2026-11-10 完成，见 §9.38/本轮记录）
   - `AUTH_MODE` 增加 `jwt`；`production` 仅允许 `jwt`，继续拒绝 `dev`；`none`/`dev` 仅开发测试。
   - `Principal` 由访问令牌解析：`user_id`、`actor_type=user`、`tenant_id`、`display_name`；**角色与组按请求从 `memberships`/`group_members` 读取**，角色变更立即生效。
   - 依赖统一：缺失/过期/类型错误 → 401 `AUTH_REQUIRED`/`TOKEN_EXPIRED`；无租户成员关系 → 404，不泄露资源存在性；被测服务继续使用同一 `require_role`。
@@ -1627,6 +1635,15 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - 静态门禁 `tests/test_docker_demo_profile.py`（4 项，yaml 解析不需 Docker CLI）：锁定 demo-seed 形状、核心服务不带 profiles（普通 up 行为不变）、Dockerfile 两阶段 scripts COPY 与 demo-data 目录、compose 服务面。
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
+
+### 9.38 D9-T4（E4-T4）交付记录：API 认证边界与租户隔离（2026-11-10）
+
+- 改动面：`odp_core/settings.py`（auth_mode 三模式 + production 仅 jwt）、`odp_api/dependencies.py`（`get_runtime_settings` 注入点 + `get_principal` 三分支，jwt 分支与路由共享同一请求 Session）、`tests/test_api_auth_boundary_pg.py`（9 项）、`tests/test_settings.py`（production 校验 3 例）。
+- 职责边界：JWT 仍只承载身份；**租户隔离靠 tid + 服务层既有 `_project()` 过滤（tenant 不符 → ProjectNotFound 404）**；授权靠 per-request `roles_for_tenant` + 各服务既有 `require_role`——T4 没有写任何新的授权逻辑，只是把 principal 换真。成员被禁用（membership.status=disabled）→ roles 空 → 全部租户路由 403，同一 token 重启用后立刻恢复（实测）。
+- 详情：`AuthenticationError` 默认 401；`resolve_access_token` 对 disabled 账号设 `error.status_code = 403`（与 login 的 AccountDisabled 403 一致）。
+- 测试锚点：审计真实 actor 用 `POST /projects/{id}/agent/threads`（`agent.thread_created` 事件、actor_id=user）——服务自带 commit，测试夹具跨连接可读。
+- 本地 `.env` 保持 `AUTH_MODE=dev`：Web 登录界面尚未接（T5 之后切换），demo/dev principal 流完全不受影响。
+- 全量 pytest 591 全绿；ruff/mypy 全绿。
 
 ### 9.37 D9-T3（E4-T3）交付记录：邮箱验证、密码重置、邀请令牌与事务邮件（2026-11-10）
 

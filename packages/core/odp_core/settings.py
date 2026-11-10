@@ -29,10 +29,10 @@ class Settings(BaseSettings):
     version: str = "0.1.0"
     log_level: str = "INFO"
 
-    # Auth is deferred to E4. ``none`` means no principal is available;
-    # ``dev`` is an explicit local-only development owner. Production rejects
-    # ``dev`` at startup and must use the real auth mode added in E4.
-    auth_mode: Literal["none", "dev"] = "none"
+    # Auth modes: ``none`` fails requests closed; ``dev`` is an explicit
+    # local-only development owner; ``jwt`` resolves the principal from the
+    # bearer access token. Production allows only ``jwt``.
+    auth_mode: Literal["none", "dev", "jwt"] = "none"
 
     database_url: str = "postgresql+psycopg://odp:odp@localhost:5432/odp"
 
@@ -125,8 +125,8 @@ class Settings(BaseSettings):
             raise ValueError(
                 "JWT_SECRET must be at least 32 characters and must not use the development default in production"
             )
-        if self.is_production and self.auth_mode == "dev":
-            raise ValueError("AUTH_MODE=dev is not allowed in production")
+        if self.is_production and self.auth_mode != "jwt":
+            raise ValueError("AUTH_MODE must be 'jwt' in production (only 'none'/'dev' are local)")
         return self
 
     @property
