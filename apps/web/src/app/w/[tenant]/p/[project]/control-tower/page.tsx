@@ -21,6 +21,7 @@ import {
 import { formatDateTime, formatStatus } from "@/lib/format";
 import {
   getDevContext,
+  getKnownObjectTypes,
   ontologyBasePath,
 } from "@/lib/ontology";
 
@@ -100,6 +101,20 @@ export default async function ControlTowerPage({ params }: ControlTowerPageProps
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
   const now = new Date().toISOString();
 
+  // 已发布本体里不存在的对象类型不再发起面板请求（demo 面板硬编码制造业对象类型，
+  // 在其他项目的本体下会拿到 OBJECT_TYPE_NOT_FOUND，全量转成空面板即可）。
+  const knownTypes = await getKnownObjectTypes(projectId);
+  const loadForType = async <T,>(
+    apiName: string,
+    promise: () => Promise<T>,
+    fallback: T,
+  ): Promise<Loaded<T>> => {
+    if (knownTypes && !knownTypes.has(apiName)) {
+      return { value: fallback, error: null };
+    }
+    return load(promise(), fallback);
+  };
+
   const [
     kpis,
     workOrders,
@@ -112,80 +127,96 @@ export default async function ControlTowerPage({ params }: ControlTowerPageProps
     lowInventory,
   ] = await Promise.all([
     load(fetchKpis(projectId), { kpis: [] }),
-    load(
-      fetchObjectAggregate(projectId, "WorkOrder", {
-        groupBy: ["status"],
-        metrics: [
-          { function: "count", alias: "count" },
-          { function: "sum", property: "plannedQuantity", alias: "planned" },
-          { function: "sum", property: "completedQuantity", alias: "completed" },
-          { function: "sum", property: "scrapQuantity", alias: "scrap" },
-        ],
-        limit: 20,
-      }),
+    loadForType(
+      "WorkOrder",
+      () =>
+        fetchObjectAggregate(projectId, "WorkOrder", {
+          groupBy: ["status"],
+          metrics: [
+            { function: "count", alias: "count" },
+            { function: "sum", property: "plannedQuantity", alias: "planned" },
+            { function: "sum", property: "completedQuantity", alias: "completed" },
+            { function: "sum", property: "scrapQuantity", alias: "scrap" },
+          ],
+          limit: 20,
+        }),
       emptyAggregate("WorkOrder"),
     ),
-    load(
-      fetchObjectEntries(projectId, "WorkOrder", {
-        filters: [
-          `plannedEnd:lt:${now}`,
-          "status:neq:completed",
-          "status:neq:cancelled",
-        ],
-        sorts: ["plannedEnd:asc"],
-        limit: 6,
-      }),
+    loadForType(
+      "WorkOrder",
+      () =>
+        fetchObjectEntries(projectId, "WorkOrder", {
+          filters: [
+            `plannedEnd:lt:${now}`,
+            "status:neq:completed",
+            "status:neq:cancelled",
+          ],
+          sorts: ["plannedEnd:asc"],
+          limit: 6,
+        }),
       emptyObjects(),
     ),
-    load(
-      fetchObjectAggregate(projectId, "QualityInspection", {
-        groupBy: ["result"],
-        metrics: [
-          { function: "count", alias: "count" },
-          { function: "sum", property: "defectCount", alias: "defects" },
-          { function: "sum", property: "sampleSize", alias: "samples" },
-        ],
-        limit: 20,
-      }),
+    loadForType(
+      "QualityInspection",
+      () =>
+        fetchObjectAggregate(projectId, "QualityInspection", {
+          groupBy: ["result"],
+          metrics: [
+            { function: "count", alias: "count" },
+            { function: "sum", property: "defectCount", alias: "defects" },
+            { function: "sum", property: "sampleSize", alias: "samples" },
+          ],
+          limit: 20,
+        }),
       emptyAggregate("QualityInspection"),
     ),
-    load(
-      fetchObjectEntries(projectId, "QualityInspection", {
-        filters: ["result:eq:fail"],
-        sorts: ["inspectedAt:desc"],
-        limit: 6,
-      }),
+    loadForType(
+      "QualityInspection",
+      () =>
+        fetchObjectEntries(projectId, "QualityInspection", {
+          filters: ["result:eq:fail"],
+          sorts: ["inspectedAt:desc"],
+          limit: 6,
+        }),
       emptyObjects(),
     ),
-    load(
-      fetchObjectAggregate(projectId, "Supplier", {
-        groupBy: ["riskTier"],
-        metrics: [{ function: "count", alias: "count" }],
-        limit: 20,
-      }),
+    loadForType(
+      "Supplier",
+      () =>
+        fetchObjectAggregate(projectId, "Supplier", {
+          groupBy: ["riskTier"],
+          metrics: [{ function: "count", alias: "count" }],
+          limit: 20,
+        }),
       emptyAggregate("Supplier"),
     ),
-    load(
-      fetchObjectEntries(projectId, "Supplier", {
-        filters: ["riskTier:eq:high"],
-        sorts: ["leadTimeDays:desc"],
-        limit: 6,
-      }),
+    loadForType(
+      "Supplier",
+      () =>
+        fetchObjectEntries(projectId, "Supplier", {
+          filters: ["riskTier:eq:high"],
+          sorts: ["leadTimeDays:desc"],
+          limit: 6,
+        }),
       emptyObjects(),
     ),
-    load(
-      fetchObjectAggregate(projectId, "Machine", {
-        groupBy: ["status"],
-        metrics: [{ function: "count", alias: "count" }],
-        limit: 20,
-      }),
+    loadForType(
+      "Machine",
+      () =>
+        fetchObjectAggregate(projectId, "Machine", {
+          groupBy: ["status"],
+          metrics: [{ function: "count", alias: "count" }],
+          limit: 20,
+        }),
       emptyAggregate("Machine"),
     ),
-    load(
-      fetchObjectEntries(projectId, "InventoryBalance", {
-        sorts: ["availableQuantity:asc"],
-        limit: 6,
-      }),
+    loadForType(
+      "InventoryBalance",
+      () =>
+        fetchObjectEntries(projectId, "InventoryBalance", {
+          sorts: ["availableQuantity:asc"],
+          limit: 6,
+        }),
       emptyObjects(),
     ),
   ]);

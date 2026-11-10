@@ -20,10 +20,26 @@ import type { SharedPropertyType } from "@/lib/object-data";
 export const SEED_TENANT_SLUG = "acme";
 export const SEED_PROJECT_SLUG = "retail-supply-chain";
 
+// E8 制造业 demo 数据（make demo-data）所在的演示项目；演示入口页面优先指向它，
+// 解析失败时回退到 E1 的 retail seed（SEED_ONTOLOGY_PATH）。
+export const DEMO_TENANT_SLUG = SEED_TENANT_SLUG;
+export const DEMO_PROJECT_SLUG = "manufacturing-demo";
+
 export const getDevContext = cache(fetchDevContext);
 
 export const getObjectTypes = cache(async (projectId: string): Promise<ObjectTypeIndex[]> => {
   return (await fetchObjectTypes(projectId)).objectTypes;
+});
+
+// 已发布本体中可用的对象类型名集合；本体不可读（未发布 / API 不可达）时返回 null，
+// 调用方应保持原有行为（照常尝试数据读取）。
+export const getKnownObjectTypes = cache(async (projectId: string): Promise<Set<string> | null> => {
+  try {
+    const result = await fetchObjectTypes(projectId);
+    return new Set(result.objectTypes.map((item) => item.apiName));
+  } catch {
+    return null;
+  }
 });
 
 export const getLinkTypes = cache(async (projectId: string): Promise<LinkTypeIndex[]> => {
@@ -127,3 +143,14 @@ export async function loadPublishedActionTypes(projectId: string): Promise<Actio
 
 export const SEED_ONTOLOGY_PATH = ontologyBasePath(SEED_TENANT_SLUG, SEED_PROJECT_SLUG);
 export const SEED_EDITOR_PATH = `${SEED_ONTOLOGY_PATH}/editor`;
+
+export const getDemoPath = cache(async (): Promise<string> => {
+  try {
+    const context = await fetchDevContext(DEMO_TENANT_SLUG, DEMO_PROJECT_SLUG);
+    return ontologyBasePath(context.tenant.slug, context.project.slug);
+  } catch {
+    // demo 项目不存在（只跑过 make seed）或 API 不可达时，回落到 seed 入口，
+    // 保证首页在本体/演示数据不可用的情况下仍能打开。
+    return SEED_ONTOLOGY_PATH;
+  }
+});

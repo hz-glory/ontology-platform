@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { fetchApiHealth } from "@/lib/api";
-import { SEED_EDITOR_PATH, SEED_ONTOLOGY_PATH } from "@/lib/ontology";
+import { getDemoPath, SEED_EDITOR_PATH } from "@/lib/ontology";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +28,7 @@ function StatusDot({ ok }: { ok: boolean }) {
 export default async function Home() {
   const health = await fetchApiHealth();
   const apiOk = health.status === "ok";
+  const demoPath = await getDemoPath();
 
   return (
     <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-10 px-6 py-14 md:px-10">
@@ -56,7 +57,7 @@ export default async function Home() {
             <p className="mt-2 max-w-[16rem] text-xs text-amber-700">{health.error}</p>
           ) : null}
           <Link
-            href={SEED_ONTOLOGY_PATH}
+            href={demoPath}
             className="mt-4 inline-flex rounded-lg bg-ink px-3 py-2 text-xs font-semibold text-white"
           >
             打开 demo 本体 →

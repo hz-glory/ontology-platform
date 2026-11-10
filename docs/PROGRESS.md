@@ -1649,7 +1649,16 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.42 运维/体验修复：控制塔在非制造本体项目下的 OBJECT_TYPE_NOT_FOUND 面板错误（2026-11-11）
+
+- **现象**：用户在 `acme / retail-supply-chain` 的 control-tower 看到「部分面板读取失败（6）」，6 路 `OBJECT_TYPE_NOT_FOUND: object type not found`。
+- **根因**：control-tower 面板硬编码制造业对象类型（WorkOrder/QualityInspection/Machine/InventoryBalance/Supplier），而 retail seed 本体只有 Order/Refund/RefundDecision/Shipment/SKU/Supplier 共 6 个类型；9 路面板请求中除 KPI 与 Supplier 两路外全部 404。**不是数据或 API 故障**——demo 数据与发布本体完整（v1 published 31 个类型索引齐全）。
+- **修复 ①（类型门控）**：`lib/ontology.ts` 增 `getKnownObjectTypes`（读取已发布对象类型名集合，失败返回 null 保持旧行为）；control-tower 先解析集合，再按 `loadForType(apiName, ...)` 门控 8 路对象请求——本体中不存在的类型**不发请求**、直接进空面板（error=null），真实故障仍会出现在错误横幅。retail 下控制塔变成全空态 + 唯一 Supplier 面板，manufacturing 下渲染结果与改前逐字一致（实测）。
+- **修复 ②（演示入口指向）**：`lib/ontology.ts` 增 `DEMO_TENANT_SLUG/DEMO_PROJECT_SLUG`（acme/manufacturing-demo）与 `getDemoPath()`（解析 demo 上下文，失败回落 `SEED_ONTOLOGY_PATH`，保证只跑过 `make seed` 或 API 不可达时首页仍可用）；首页「打开 demo 本体」链接改指向 manufacturing-demo（原先永远指向 retail seed，是用户误入非演示项目的根源）。
+- 验证：typecheck/lint 全绿；`/`、retail 与 manufacturing 的 control-tower SSR 实测均无错误横幅；web 按 §9.41 铁律重建（build + static/public 拷贝 + standalone server.js）。
+
 ### 9.41 运维收口记录：Web `/w/**` ChunkLoadError 根因与正确启动方式（2026-11-10）
+
 
 - **用户报障**：浏览器控制台 `ChunkLoadError: Loading chunk 961 failed`，`/_next/static/chunks/app/w/[tenant]/p/[project]/…` 多个 chunk 404。
 - **根因**：本地 web 进程从 `.next/standalone` 目录跑 `server.js`（Docker 布局），但 standalone 目录里没有 `.next/static` 与 `public`（Dockerfile 在 runner 阶段显式 `COPY`，本地从不拷贝）→ 整个 `/_next/static` 404，页面壳还能开、chunk 全炸。
