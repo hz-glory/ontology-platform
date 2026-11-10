@@ -38,6 +38,8 @@ from odp_db.email_service import EmailSender
 from odp_db.models import (
     AuthSession,
     AuthToken,
+    Group,
+    GroupMember,
     Invitation,
     LoginAttempt,
     Membership,
@@ -374,6 +376,18 @@ class AuthService:
             roles=self.roles_for_tenant(user.id, tenant_id),
         )
 
+    def groups_for_member(self, user_id: uuid.UUID, tenant_id: uuid.UUID | None) -> frozenset[str]:
+        """Group names follow the tenant membership like roles do."""
+
+        if tenant_id is None:
+            return frozenset()
+        rows = self.session.scalars(
+            select(Group.name)
+            .join(GroupMember, GroupMember.group_id == Group.id)
+            .where(GroupMember.user_id == user_id, Group.tenant_id == tenant_id)
+        ).all()
+        return frozenset(rows)
+
     def roles_for_tenant(self, user_id: uuid.UUID, tenant_id: uuid.UUID | None) -> frozenset[Role]:
         """Roles come from the database, never from the token."""
 
@@ -474,6 +488,7 @@ class AuthService:
             actor_id=user.id,
             display_name=user.display_name,
             is_development=False,
+            groups=self.groups_for_member(user.id, tenant_id),
         )
 
     def require_bearer_principal(self, authorization: str | None) -> Principal:

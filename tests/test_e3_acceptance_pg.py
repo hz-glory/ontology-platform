@@ -608,6 +608,7 @@ def test_acceptance_validation_permission_criterion_and_rollback(
             "requiredRoles": ["finance-approver"],
             "requiredGroups": [],
             "principalRoles": ["operator"],
+            "principalGroups": [],
         }
     ]
     assert _execution_log(acceptance)["total"] == 0

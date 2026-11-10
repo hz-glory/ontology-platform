@@ -51,6 +51,10 @@ class Principal:
     actor_id: uuid.UUID | None = None
     display_name: str | None = None
     is_development: bool = False
+    # Tenant group membership names, read from ``group_members`` together
+    # with ``roles`` on every request (E3 action permissions execute.groups
+    # and approval requiredGroups check these).
+    groups: frozenset[str] = frozenset()
 
     def has_role(self, role: Role) -> bool:
         return role in self.roles

@@ -829,6 +829,7 @@ def test_preview_rejects_invalid_parameters_target_and_permission(
                 "requiredRoles": ["finance-approver"],
                 "requiredGroups": ["finance"],
                 "principalRoles": ["operator"],
+                "principalGroups": [],
             }
         ]
 

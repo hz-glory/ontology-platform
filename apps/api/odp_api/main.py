@@ -16,6 +16,7 @@ from odp_api.routers import (
     auth,
     dev,
     executions,
+    groups,
     health,
     imports,
     integrations,
@@ -67,6 +68,7 @@ def create_app() -> FastAPI:
     app.include_router(kpis.router)
     app.include_router(actions.router)
     app.include_router(executions.router)
+    app.include_router(groups.router)
     app.include_router(imports.router)
     app.include_router(integrations.router)
     app.include_router(outbox.router)

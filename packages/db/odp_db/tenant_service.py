@@ -1,4 +1,4 @@
-"""Tenant settings and member administration (D9/E4-T5).
+"""Tenant settings, member and group administration (D9/E4-T5/T6).
 
 Authorization follows the established pattern: ``require_role`` on the
 principal, with roles read per request from ``memberships``. Non-members
@@ -48,6 +48,25 @@ class LastOwnerProtected(AuthServiceError):
 class SelfRemovalBlocked(AuthServiceError):
     code = "CANNOT_REMOVE_SELF"
     status_code = 409
+
+
+class GroupNotFound(AuthServiceError):
+    code = "GROUP_NOT_FOUND"
+    status_code = 404
+
+
+class GroupNameTaken(AuthServiceError):
+    code = "GROUP_NAME_TAKEN"
+    status_code = 409
+
+
+@dataclass(frozen=True, slots=True)
+class GroupView:
+    id: uuid.UUID
+    name: str
+    member_ids: tuple[uuid.UUID, ...]
+    created_at: datetime
+    updated_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -331,6 +350,128 @@ class TenantService:
             before=before,
         )
 
+    # -- groups ----------------------------------------------------------------------
+    #
+    # Groups carry no authorization of their own: action configs reference them
+    # by NAME, and the names flow into ``Principal.groups`` per request. Group
+    # management is a manager operation (owner/admin); reads stay open to all
+    # members so the Web settings UI can render choices.
+
+    def list_groups(self, principal: Principal, tenant_id: uuid.UUID) -> list[GroupView]:
+        self._tenant_of(principal, tenant_id, roles=MEMBER_ROLES)
+        return self._group_views(tenant_id)
+
+    def create_group(
+        self,
+        principal: Principal,
+        tenant_id: uuid.UUID,
+        *,
+        name: str,
+    ) -> GroupView:
+        self._tenant_of(principal, tenant_id, roles=MANAGER_ROLES)
+        cleaned = self._group_name(name)
+        self._assert_group_name_free(tenant_id, cleaned)
+        group = Group(tenant_id=tenant_id, name=cleaned)
+        self.session.add(group)
+        self.session.flush()
+        self._audit(
+            principal,
+            tenant_id=tenant_id,
+            event_type="group.created",
+            resource_type="group",
+            resource_id=str(group.id),
+            after={"name": cleaned},
+        )
+        return self._group_view(group)
+
+    def update_group(
+        self,
+        principal: Principal,
+        tenant_id: uuid.UUID,
+        group_id: uuid.UUID,
+        *,
+        name: str,
+    ) -> GroupView:
+        self._tenant_of(principal, tenant_id, roles=MANAGER_ROLES)
+        group = self._group(tenant_id, group_id)
+        cleaned = self._group_name(name)
+        if cleaned != group.name:
+            self._assert_group_name_free(tenant_id, cleaned, excluding=group_id)
+        before = {"name": group.name}
+        group.name = cleaned
+        self.session.flush()
+        self._audit(
+            principal,
+            tenant_id=tenant_id,
+            event_type="group.updated",
+            resource_type="group",
+            resource_id=str(group.id),
+            before=before,
+            after={"name": cleaned},
+        )
+        return self._group_view(group)
+
+    def delete_group(
+        self,
+        principal: Principal,
+        tenant_id: uuid.UUID,
+        group_id: uuid.UUID,
+    ) -> None:
+        self._tenant_of(principal, tenant_id, roles=MANAGER_ROLES)
+        group = self._group(tenant_id, group_id)
+        before = {"name": group.name, "memberIds": [str(u) for u in self._group_member_ids(group)]}
+        self.session.delete(group)  # ORM cascade clears group_members
+        self.session.flush()
+        self._audit(
+            principal,
+            tenant_id=tenant_id,
+            event_type="group.deleted",
+            resource_type="group",
+            resource_id=str(group.id),
+            before=before,
+        )
+
+    def list_group_members(
+        self,
+        principal: Principal,
+        tenant_id: uuid.UUID,
+        group_id: uuid.UUID,
+    ) -> list[MemberView]:
+        self._tenant_of(principal, tenant_id, roles=MEMBER_ROLES)
+        group = self._group(tenant_id, group_id)
+        return self._group_member_views(group, tenant_id)
+
+    def set_group_members(
+        self,
+        principal: Principal,
+        tenant_id: uuid.UUID,
+        group_id: uuid.UUID,
+        *,
+        user_ids: list[uuid.UUID],
+    ) -> list[MemberView]:
+        """Replace the group membership set; every user must be an active member."""
+
+        self._tenant_of(principal, tenant_id, roles=MANAGER_ROLES)
+        group = self._group(tenant_id, group_id)
+        unique = list(dict.fromkeys(user_ids))
+        for user_id in unique:
+            self._member(tenant_id, user_id)  # raises MEMBER_NOT_FOUND
+        before = [str(u) for u in self._group_member_ids(group)]
+        self.session.execute(delete(GroupMember).where(GroupMember.group_id == group.id))
+        for user_id in unique:
+            self.session.add(GroupMember(group_id=group.id, user_id=user_id))
+        self.session.flush()
+        self._audit(
+            principal,
+            tenant_id=tenant_id,
+            event_type="group.members_changed",
+            resource_type="group",
+            resource_id=str(group.id),
+            before={"memberIds": before},
+            after={"memberIds": [str(u) for u in unique]},
+        )
+        return self._group_member_views(group, tenant_id)
+
     # -- helpers ------------------------------------------------------------------
 
     def _tenant_of(
@@ -378,6 +519,84 @@ class TenantService:
         if row is None:
             raise MemberNotFound("member not found")
         return row[0], row[1]
+
+    def _group(self, tenant_id: uuid.UUID, group_id: uuid.UUID) -> Group:
+        group = self.session.scalar(
+            select(Group).where(Group.tenant_id == tenant_id, Group.id == group_id)
+        )
+        if group is None:
+            raise GroupNotFound("group not found")
+        return group
+
+    @staticmethod
+    def _group_name(name: str) -> str:
+        cleaned = (name or "").strip()
+        if not cleaned:
+            raise AuthServiceError("group name must not be empty", details=[{"field": "name"}])
+        if len(cleaned) > 255:
+            raise AuthServiceError(
+                "group name must be 255 characters or fewer",
+                details=[{"field": "name", "maxLength": 255}],
+            )
+        return cleaned
+
+    def _assert_group_name_free(
+        self, tenant_id: uuid.UUID, name: str, *, excluding: uuid.UUID | None = None
+    ) -> None:
+        statement = (
+            select(func.count())
+            .select_from(Group)
+            .where(Group.tenant_id == tenant_id, Group.name == name)
+        )
+        if excluding is not None:
+            statement = statement.where(Group.id != excluding)
+        if int(self.session.scalar(statement) or 0):
+            raise GroupNameTaken(f"group name {name!r} is already taken in this tenant")
+
+    def _group_member_ids(self, group: Group) -> list[uuid.UUID]:
+        return list(
+            self.session.scalars(
+                select(GroupMember.user_id).where(GroupMember.group_id == group.id)
+            ).all()
+        )
+
+    def _group_view(self, group: Group) -> GroupView:
+        return GroupView(
+            id=group.id,
+            name=group.name,
+            member_ids=tuple(self._group_member_ids(group)),
+            created_at=group.created_at,
+            updated_at=group.updated_at,
+        )
+
+    def _group_views(self, tenant_id: uuid.UUID) -> list[GroupView]:
+        groups = self.session.scalars(
+            select(Group).where(Group.tenant_id == tenant_id).order_by(Group.name)
+        ).all()
+        return [self._group_view(group) for group in groups]
+
+    def _group_member_views(self, group: Group, tenant_id: uuid.UUID) -> list[MemberView]:
+        rows = self.session.execute(
+            select(Membership, User)
+            .join(GroupMember, GroupMember.user_id == Membership.user_id)
+            .join(User, User.id == Membership.user_id)
+            .where(GroupMember.group_id == group.id)
+            .order_by(User.email)
+        ).all()
+        last_seen = self._last_seen_by_user(tenant_id)
+        return [
+            MemberView(
+                user_id=user.id,
+                email=user.email,
+                display_name=user.display_name,
+                user_status=user.status,
+                role=membership.role,
+                membership_status=membership.status,
+                joined_at=membership.joined_at,
+                last_seen_at=last_seen.get(user.id),
+            )
+            for membership, user in rows
+        ]
 
     def _member_view(self, membership: Membership, user: User, tenant_id: uuid.UUID) -> MemberView:
         last_seen = self._last_seen_by_user(tenant_id).get(user.id)

@@ -67,12 +67,8 @@ from odp_db.outbox_service import OutboxEventView
 
 _NUMERIC_PATTERN = re.compile(r"^-?\d+(?:\.\d+)?$")
 _REQUIRED_PATTERN = re.compile(r"'(.+)' is a required property")
-_SIDE_EFFECT_REF_PATTERN = re.compile(
-    r"^\$[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*$"
-)
-_SIDE_EFFECT_TOKEN_PATTERN = re.compile(
-    r"\$([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)"
-)
+_SIDE_EFFECT_REF_PATTERN = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*$")
+_SIDE_EFFECT_TOKEN_PATTERN = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)")
 _POSTGRES_OPERATIONS = frozenset({"insert", "update", "upsert", "call"})
 _IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
 
@@ -132,6 +128,7 @@ class ActionPermissionDenied(ActionServiceError):
         required_roles: Sequence[str],
         required_groups: Sequence[str],
         principal_roles: Sequence[str],
+        principal_groups: Sequence[str] = (),
     ) -> None:
         super().__init__(
             "principal does not satisfy the action execute permission",
@@ -140,6 +137,7 @@ class ActionPermissionDenied(ActionServiceError):
                     "requiredRoles": list(required_roles),
                     "requiredGroups": list(required_groups),
                     "principalRoles": list(principal_roles),
+                    "principalGroups": list(principal_groups),
                 }
             ],
         )
@@ -246,6 +244,7 @@ class ActionApprovalPermissionDenied(ActionServiceError):
         required_roles: Sequence[str],
         required_groups: Sequence[str],
         principal_roles: Sequence[str],
+        principal_groups: Sequence[str] = (),
     ) -> None:
         super().__init__(
             "principal does not satisfy the approval requirement",
@@ -254,6 +253,7 @@ class ActionApprovalPermissionDenied(ActionServiceError):
                     "requiredRoles": list(required_roles),
                     "requiredGroups": list(required_groups),
                     "principalRoles": list(principal_roles),
+                    "principalGroups": list(principal_groups),
                 }
             ],
         )
@@ -938,21 +938,15 @@ class ActionService:
             )
 
         version = self._require_published(project)
-        contract = self._contract_from_config(
-            version, original.action_type, original.action_config
-        )
+        contract = self._contract_from_config(version, original.action_type, original.action_config)
         compensation = contract.compensation
-        compensation_action = (
-            compensation.get("action") if isinstance(compensation, dict) else None
-        )
+        compensation_action = compensation.get("action") if isinstance(compensation, dict) else None
         if not isinstance(compensation_action, str) or not compensation_action:
             raise ActionCompensationUnavailable(
                 original.id, "the action declares no compensation action"
             )
 
-        existing = self._find_execution(
-            project.id, compensation_action, idempotency_key
-        )
+        existing = self._find_execution(project.id, compensation_action, idempotency_key)
         if existing is not None:
             if existing.compensates_execution_id != original.id:
                 raise ActionExecutionConflict(compensation_action, idempotency_key)
@@ -982,15 +976,11 @@ class ActionService:
             base = _utc(original.finished_at or original.created_at)
             expired_at = base + timedelta(seconds=seconds)
             if datetime.now(UTC) > expired_at:
-                raise ActionCompensationWindowExpired(
-                    original.id, str(window), expired_at
-                )
+                raise ActionCompensationWindowExpired(original.id, str(window), expired_at)
 
         mode = compensation.get("mode") if isinstance(compensation, dict) else None
         if mode is not None and mode not in {"automatic", "manual"}:
-            raise ActionCompensationUnavailable(
-                original.id, f"invalid compensation mode: {mode!r}"
-            )
+            raise ActionCompensationUnavailable(original.id, f"invalid compensation mode: {mode!r}")
         if mode == "manual" and not (reason and reason.strip()):
             raise ActionCompensationReasonRequired(original.id)
 
@@ -1038,14 +1028,10 @@ class ActionService:
         parameters: Mapping[str, Any],
         reason: str | None,
     ) -> dict[str, Any]:
-        contract = self._contract(
-            version, self._action_type_index(version, compensation_action)
-        )
+        contract = self._contract(version, self._action_type_index(version, compensation_action))
         names = {parameter.name for parameter in contract.parameters}
         resolved = {
-            name: copy.deepcopy(value)
-            for name, value in original.input.items()
-            if name in names
+            name: copy.deepcopy(value) for name, value in original.input.items() if name in names
         }
         resolved.update(copy.deepcopy(dict(parameters)))
         for parameter in contract.parameters:
@@ -1100,9 +1086,7 @@ class ActionService:
     ) -> ActionExecutionView:
         """Run an execution whose approval quorum has been reached, exactly once."""
 
-        execution = self._claim_execution(
-            execution_id, from_status=ActionExecutionStatus.APPROVED
-        )
+        execution = self._claim_execution(execution_id, from_status=ActionExecutionStatus.APPROVED)
         if execution is None:
             return self._execution_view_by_id(execution_id)
         try:
@@ -1158,9 +1142,7 @@ class ActionService:
         if target_object_type:
             conditions.append(ActionExecution.target_object_type == target_object_type)
         if target_primary_key:
-            conditions.append(
-                ActionExecution.target_primary_key == target_primary_key
-            )
+            conditions.append(ActionExecution.target_primary_key == target_primary_key)
         if created_from is not None:
             conditions.append(ActionExecution.created_at >= _utc(created_from))
         if created_to is not None:
@@ -1168,9 +1150,7 @@ class ActionService:
 
         total = int(
             self.session.scalar(
-                select(func.count())
-                .select_from(ActionExecution)
-                .where(*conditions)
+                select(func.count()).select_from(ActionExecution).where(*conditions)
             )
             or 0
         )
@@ -1276,8 +1256,7 @@ class ActionService:
         page = visible[offset : offset + limit]
         return ActionExecutionPage(
             items=tuple(
-                self._execution_view(execution, approval=approval)
-                for execution, approval in page
+                self._execution_view(execution, approval=approval) for execution, approval in page
             ),
             total=len(visible),
             limit=limit,
@@ -1481,10 +1460,8 @@ class ActionService:
         if not required_roles and not required_groups:
             return True
         principal_roles = {role.value for role in principal.roles}
-        principal_groups = set(getattr(principal, "groups", ()) or ())
-        return bool(principal_roles & required_roles) or bool(
-            principal_groups & required_groups
-        )
+        principal_groups = set(principal.groups)
+        return bool(principal_roles & required_roles) or bool(principal_groups & required_groups)
 
     def _require_approver(self, principal: Principal, approval: ActionApproval) -> None:
         if self._can_approve(principal, approval):
@@ -1493,6 +1470,7 @@ class ActionService:
             approval.required_roles,
             approval.required_groups,
             sorted(role.value for role in principal.roles),
+            sorted(principal.groups),
         )
 
     def _has_voted(self, approval: ActionApproval, principal: Principal) -> bool:
@@ -1654,9 +1632,7 @@ class ActionService:
         self.session.flush()
         execution.audit_event_ids = [*execution.audit_event_ids, str(audit.id)]
         if execution.compensates_execution_id is not None:
-            source = self.session.get(
-                ActionExecution, execution.compensates_execution_id
-            )
+            source = self.session.get(ActionExecution, execution.compensates_execution_id)
             if source is not None:
                 compensation_audit = self._compensation_audit(
                     project,
@@ -2244,9 +2220,7 @@ class ActionService:
             else:
                 raise ActionRuleNotSupported(index, str(rule_type))
 
-        side_effects = self._write_side_effects(
-            project, contract, execution, context, created
-        )
+        side_effects = self._write_side_effects(project, contract, execution, context, created)
         return {
             "rules": outcomes,
             "objects": records,
@@ -2292,9 +2266,7 @@ class ActionService:
                     )
                 raw_key = effect.get("idempotencyKey")
                 if isinstance(raw_key, str) and raw_key:
-                    key = self._resolve_side_effect_template(
-                        raw_key, context, created, index=index
-                    )
+                    key = self._resolve_side_effect_template(raw_key, context, created, index=index)
                 else:
                     key = f"{execution.action_type}:{execution.id}:{index}"
             except ActionRuleFailed as exc:
@@ -2409,9 +2381,7 @@ class ActionService:
 
         if operation == "call":
             procedure = effect.get("procedure")
-            if not isinstance(procedure, str) or not _IDENTIFIER_PATTERN.fullmatch(
-                procedure
-            ):
+            if not isinstance(procedure, str) or not _IDENTIFIER_PATTERN.fullmatch(procedure):
                 raise invalid(f"invalid postgres procedure: {procedure!r}")
             arguments = self._resolve_side_effect_value(
                 effect.get("arguments") or {},
@@ -2442,8 +2412,7 @@ class ActionService:
                 not isinstance(keys, list)
                 or not keys
                 or not all(
-                    isinstance(key, str) and _IDENTIFIER_PATTERN.fullmatch(key)
-                    for key in keys
+                    isinstance(key, str) and _IDENTIFIER_PATTERN.fullmatch(key) for key in keys
                 )
             ):
                 raise invalid("postgres keys must be a non-empty array of columns")
@@ -2452,12 +2421,10 @@ class ActionService:
             raise invalid(f"postgres {operation} requires keys")
         idempotency_column = effect.get("idempotencyColumn")
         if idempotency_column is not None:
-            if not isinstance(
-                idempotency_column, str
-            ) or not _IDENTIFIER_PATTERN.fullmatch(idempotency_column):
-                raise invalid(
-                    f"invalid postgres idempotencyColumn: {idempotency_column!r}"
-                )
+            if not isinstance(idempotency_column, str) or not _IDENTIFIER_PATTERN.fullmatch(
+                idempotency_column
+            ):
+                raise invalid(f"invalid postgres idempotencyColumn: {idempotency_column!r}")
             binding["idempotencyColumn"] = idempotency_column
         binding["table"] = table
         binding["values"] = values
@@ -2473,9 +2440,7 @@ class ActionService:
     ) -> Any:
         if isinstance(value, dict):
             return {
-                str(name): self._resolve_side_effect_value(
-                    item, context, created, index=index
-                )
+                str(name): self._resolve_side_effect_value(item, context, created, index=index)
                 for name, item in value.items()
             }
         if isinstance(value, list):
@@ -2486,12 +2451,8 @@ class ActionService:
         if not isinstance(value, str):
             return copy.deepcopy(value)
         if _SIDE_EFFECT_REF_PATTERN.fullmatch(value):
-            return self._resolve_value(
-                value, context, created, index=index, rule_type="sideEffect"
-            )
-        return self._resolve_side_effect_template(
-            value, context, created, index=index
-        )
+            return self._resolve_value(value, context, created, index=index, rule_type="sideEffect")
+        return self._resolve_side_effect_template(value, context, created, index=index)
 
     def _resolve_side_effect_template(
         self,
@@ -2889,11 +2850,7 @@ class ActionService:
             requires_approval=approval is not None,
             approval=approval,
             risk_tier=risk_tier if isinstance(risk_tier, str) else None,
-            compensation=(
-                copy.deepcopy(compensation)
-                if isinstance(compensation, dict)
-                else None
-            ),
+            compensation=(copy.deepcopy(compensation) if isinstance(compensation, dict) else None),
             action_config=copy.deepcopy(dict(config)),
         )
 
@@ -2907,9 +2864,17 @@ class ActionService:
         if not required_roles and not required_groups:
             return
         principal_roles = {role.value for role in principal.roles}
+        # Roles and groups form a union: matching either pair grants execute.
         if principal_roles.intersection(required_roles):
             return
-        raise ActionPermissionDenied(required_roles, required_groups, sorted(principal_roles))
+        if required_groups and set(principal.groups).intersection(required_groups):
+            return
+        raise ActionPermissionDenied(
+            required_roles,
+            required_groups,
+            sorted(principal_roles),
+            sorted(principal.groups),
+        )
 
     def _resolve_target(
         self,

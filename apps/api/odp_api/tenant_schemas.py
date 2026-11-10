@@ -54,3 +54,34 @@ class InvitationResponse(ApiModel):
 
 class UpdateMemberRequest(ApiModel):
     role: str = Field(pattern="^(owner|admin|builder|operator|viewer|auditor)$")
+
+
+class GroupResponse(ApiModel):
+    id: uuid.UUID
+    name: str
+    member_ids: list[uuid.UUID]
+    created_at: datetime
+    updated_at: datetime
+
+
+class CreateGroupRequest(ApiModel):
+    name: str = Field(min_length=1, max_length=255)
+
+
+class UpdateGroupRequest(ApiModel):
+    name: str = Field(min_length=1, max_length=255)
+
+
+class GroupMemberResponse(ApiModel):
+    user_id: uuid.UUID
+    email: str
+    display_name: str | None
+    status: str
+    role: str
+    membership_status: str
+    joined_at: datetime
+    last_seen_at: datetime | None
+
+
+class GroupMembersRequest(ApiModel):
+    user_ids: list[uuid.UUID] = Field(max_length=1000)

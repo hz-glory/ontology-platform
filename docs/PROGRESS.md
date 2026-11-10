@@ -10,16 +10,21 @@
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 当前分支    | `main`                                                                                                                                           |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime`                                                                                                   |
-| 当前里程碑   | D8 完成（T1–T4 + 验收）。**D9 进行中**：E4-T1 数据模型、T2 密码认证、T3 邮件令牌、T4 认证边界、T5 租户/成员 API 完成 |
+| 当前里程碑   | D8 完成（T1–T4 + 验收）。**D9 进行中**：E4-T1 数据模型、T2 密码认证、T3 邮件令牌、T4 认证边界、T5 租户/成员 API、T6 组 API + 动作组权限 完成 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                                                                                                                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                                                                                                                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                                                                                                                         |
 | Demo 路线 | D0 完成；D1 完成；D2 完成；D3 完成（T1 本体包、T2 确定性四源数据、T3 映射/一键导入/`make demo-seed`）；D4–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md`                     |
-| 产品化     | 原 E4（认证/多租户/成员/组/Onboarding）= D9，T1–T5 已完成，见第 8 节                                                                                             |
+| 产品化     | 原 E4（认证/多租户/成员/组/Onboarding）= D9，T1–T6 已完成，见第 8 节                                                                                             |
 | 工作区     | 本文件提交后应保持 clean                                                                                                                                  |
 
 
 ### 本轮已完成
+
+- **D9-T6（E4-T6）组 API + 动作组权限生效 完成**
+  - 6 组端点上线（`GET/POST /tenants/{id}/groups`、`PATCH/DELETE /tenants/{id}/groups/{gid}`、`GET/PUT …/members`）；组名租户内唯一、PUT 全量替换成员集且成员必须是租户成员（404）、删组 ORM cascade；审计 4 类 `group.*` 事件。
+  - `Principal.groups` 落地并每请求从 `group_members` 读取；E3 遗留的 execute 组检查（此前 `_check_permission` 只看 roles）改为 roles/groups 并集；审批 `_can_approve` 的 groups 从恒空 `getattr` 换成真值。owner/admin 管理豁免不变、审批豁免不变。
+  - 测试 7 项；全量 605 全绿。
 
 - **D9-T5（E4-T5）租户与成员 API 完成**
   - 6 端点上线：`GET /tenants`、`GET/PATCH /tenants/{id}`、`GET /tenants/{id}/members`、`POST …/members/invite`、`PATCH/DELETE …/members/{user_id}`；全部走 `PrincipalDep`（dev/jwt）+ MANAGER/ MEMBER_ROLES 门禁。
@@ -1189,7 +1194,7 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 
 ## 8. E4 认证、租户、成员、组、Onboarding（延后，D9）
 
-> 状态：**进行中（T1–T5 完成，2026-11-10）**。以下任务清单逐项执行。  
+> 状态：**进行中（T1–T6 完成，2026-11-10）**。以下任务清单逐项执行。  
 
 PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/projects 端点）、11.2。
 
@@ -1230,7 +1235,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - 不变量：至少一个 owner；owner 不能移除自己、不能把自己降级为唯一 owner 之外的状态；最后 owner 的移除/降级返回 409。
   - 移除成员或禁用成员时撤销该租户下全部会话；角色变更写审计并立即影响授权。
   - 非成员访问返回 404；跨租户路径参数不泄露存在性。
-- [ ] **E4-T6：组 API + 动作组权限生效**
+- [x] **E4-T6：组 API + 动作组权限生效**（2026-11-10 完成，见 §9.40/本轮记录）
   - 端点：`GET/POST T/groups`、`PATCH/DELETE T/groups/{id}`、`GET/PUT T/groups/{id}/members`。
   - 组名租户内唯一；成员必须是租户成员；删除组时清理成员关系并在动作审批快照中保留历史。
   - `Principal.groups` 接入 E3 的 `permissions.execute.groups`、审批 `roles/groups` 检查；角色与组取并集，owner/admin 仍保留管理豁免（仅管理端点）。
@@ -1643,6 +1648,16 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - 静态门禁 `tests/test_docker_demo_profile.py`（4 项，yaml 解析不需 Docker CLI）：锁定 demo-seed 形状、核心服务不带 profiles（普通 up 行为不变）、Dockerfile 两阶段 scripts COPY 与 demo-data 目录、compose 服务面。
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
+
+### 9.40 D9-T6（E4-T6）交付记录：组 API + 动作组权限生效（2026-11-10）
+
+- 新文件：`apps/api/odp_api/routers/groups.py`（prefix `/api/v1`，6 端点）；`tenant_service.py` 增组管理段（GroupNotFound 404 / GroupNameTaken 409，管理 MANAGER_ROLES、读 MEMBER_ROLES）；`tenant_schemas.py` 增 Group/GroupMembers 模型。
+- 端点：`GET/POST /tenants/{id}/groups`、`PATCH/DELETE /tenants/{id}/groups/{gid}`、`GET/PUT /tenants/{id}/groups/{gid}/members`（PUT 全量替换成员集，去重；成员必须是租户成员否则 404 MEMBER_NOT_FOUND）。组名租户内唯一（含 trim 后比较）；删组走 ORM cascade 清理 group_members；审计 `group.created/group.updated/group.deleted/group.members_changed`。
+- **Principal.groups 接入**：`Principal` 增 `groups: frozenset[str]` 默认空；`resolve_access_token` 每请求读 `groups_for_member`（与 roles 同源同语义）；dev principal 保持空（owner 豁免路径）。
+- **execute 权限**：E3 的 `_check_permission` 原先忽略 `permissions.execute.groups`，现改为 roles/groups **并集**命中任一即放行（仍先走 owner/admin 豁免）；`ActionPermissionDenied` 详情补 `principalGroups`。
+- **审批权限**：`_can_approve` 的 `getattr(principal, "groups", ())` 换成真实 `principal.groups`（此前恒为空故 groups 永远不命中）；`ActionApprovalPermissionDenied` 详情补 `principalGroups`。审批快照不回填——删组后已有快照仍按快照组名判定（组名已不存在则后续成员自然不命中）。
+- 预览/contract 端点本就返回配置中的 `permissions.execute.requiredRoles/requiredGroups` 与 `approval.required*`，现在执行/审批真实按其判定（未改响应形状）。
+- 测试：`tests/test_group_api_pg.py` 7 项（CRUD/审计/唯一性、成员校验、API 全链、execute 命中/未命中/角色命中/owner 豁免、审批命中/未命中、token 解析 groups）；`test_action_service_pg.py`/`test_e3_acceptance_pg.py` 各 1 处 `ACTION_PERMISSION_DENIED` 详情断言更新（补 `principalGroups: []` 收口）。全量 pytest 605 全绿；ruff/mypy 全绿。夹具自清理已验证无残留（action_service.py 附带本文件此前未格式化行的 ruff format 差异，无语义变化）。
 
 ### 9.39 D9-T5（E4-T5）交付记录：租户与成员 API（2026-11-10）
 
