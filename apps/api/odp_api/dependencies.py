@@ -22,6 +22,7 @@ from odp_db.object_service import ObjectService
 from odp_db.object_set_service import ObjectSetService
 from odp_db.ontology_service import OntologyService
 from odp_db.outbox_service import OutboxService
+from odp_db.project_service import ProjectService
 from odp_db.query_service import QueryService
 from odp_db.session import get_session
 from odp_db.tenant_service import TenantService
@@ -111,6 +112,12 @@ def get_tenant_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> TenantService:
     return TenantService(session)
+
+
+def get_project_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ProjectService:
+    return ProjectService(session)
 
 
 def get_kpi_service(
@@ -221,6 +228,7 @@ KpiServiceDep = Annotated[KpiService, Depends(get_kpi_service)]
 SemanticServiceDep = Annotated[SemanticSearchService, Depends(get_semantic_service)]
 AgentServiceDep = Annotated[AgentService, Depends(get_agent_service)]
 TenantServiceDep = Annotated[TenantService, Depends(get_tenant_service)]
+ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 RequiredRevision = Annotated[int, Depends(require_if_match)]
 OptionalRevision = Annotated[int | None, Depends(optional_if_match)]
 ZeroAllowedRevision = Annotated[int | None, Depends(optional_if_match_with_zero)]

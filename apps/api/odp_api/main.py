@@ -26,6 +26,7 @@ from odp_api.routers import (
     objects,
     ontology,
     outbox,
+    projects,
     queries,
     semantic,
     tenants,
@@ -78,6 +79,7 @@ def create_app() -> FastAPI:
     app.include_router(agent.router)
     app.include_router(auth.router)
     app.include_router(tenants.router)
+    app.include_router(projects.router)
     app.include_router(dev.router)
 
     @app.get("/", include_in_schema=False)

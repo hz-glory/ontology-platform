@@ -1240,7 +1240,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - 组名租户内唯一；成员必须是租户成员；删除组时清理成员关系并在动作审批快照中保留历史。
   - `Principal.groups` 接入 E3 的 `permissions.execute.groups`、审批 `roles/groups` 检查；角色与组取并集，owner/admin 仍保留管理豁免（仅管理端点）。
   - 预览返回实际生效的 `requiredRoles/requiredGroups`；执行/审批权限测试覆盖组命中与未命中。
-- [ ] **E4-T7：项目 API、上限与归档只读**
+- [x] **E4-T7：项目 API、上限与归档只读**（2026-11-11 完成，见 §9.43）
   - 端点：`GET /projects`、`POST /projects`（可带 `template`）、`GET/PATCH P`、`DELETE P`（归档）。
   - 每租户最多 `MAX_PROJECTS_PER_TENANT`（默认 10）；slug 租户内唯一；创建可安装内置模板为 draft。
   - 归档项目：禁止发布、执行动作、对象写入、CSV 导入、draft 修改；读取仍可用；审计可查。
@@ -1649,7 +1649,18 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.43 D9-T7（E4-T7）交付记录：项目 API、上限与归档只读（2026-11-11）
+
+- 新文件：`packages/db/odp_db/project_service.py`（ProjectService + ProjectView + ProjectNotFound 404 / ProjectSlugTaken 409 / ProjectLimitReached 409）、`apps/api/odp_api/project_schemas.py`、`apps/api/odp_api/routers/projects.py`（5 端点：`GET/POST /api/v1/projects`、`GET/PATCH/DELETE P`）。
+- 角色边界：列表/详情 MEMBER_ROLES；创建/更新 BUILDER_ROLES（经 `TenantService._tenant_of` 统一 404 门 + `AuthorizationError` 403）；归档 MANAGER_ROLES（owner/admin），幂等（重复归档不再写审计）。删除=软归档（status=archived），没有硬删除。
+- 上限：`Settings.max_projects_per_tenant`（默认 10）在 create 前计数校验，超限 `PROJECT_LIMIT_REACHED` 409；slug 租户内唯一（预查 `PROJECT_SLUG_TAKEN` 409 + 既有 DB 唯一约束兜底）；slug 走 API 层 pattern 校验（`^[a-z0-9]+(-[a-z0-9]+)*$`，≤63）。
+- 模板创建：`POST /projects` 可带 `template`（内置 `discrete-manufacturing`/`retail-supply-chain`）；共享 session 调 `OntologyService.install_template`——项目行 + draft + `project.created` 审计同一事务提交，模板失败整体回滚；`template_source` 落库。
+- 审计：`project.created`/`project.updated`/`project.archived`，`AuditEvent.project_id` 指向该项目（区别于 T5 租户事件的 project_id=None），before/after 含 slug/name/description/status。
+- **归档只读（盘点确认既有链路完整）**：ontology（draft 保存/install/publish/rollback 用 `_active_project`）、object create/update/archive、action execute、import、integration、object-set、kpi、agent、embedding 全部在写路径检查 `ProjectStatus.ACTIVE`，统一 `PROJECT_ARCHIVED` 409；读取（对象、object-types、版本、审计）不受影响。跨项目引用继续由既有 pack 校验与查询作用域阻断（未改）。
+- 测试：`tests/test_project_api_pg.py` 8 项（service 5 + API 3）。关键经验：**成员令牌的 tid 绑定注册/受邀租户**——跨租户测试必须走 invite→accept 流获取绑定目标租户的令牌（T5 模式）；`publish` 需要 If-Match，验证归档封锁用 `install-template`（OptionalRevision）即可。全量 pytest **613 passed**（新增 8）；ruff/mypy 全绿；live 冒烟（dev API 新建/改名/归档/归档后可读）通过后已清理冒烟数据。
+
 ### 9.42 运维/体验修复：控制塔在非制造本体项目下的 OBJECT_TYPE_NOT_FOUND 面板错误（2026-11-11）
+
 
 - **现象**：用户在 `acme / retail-supply-chain` 的 control-tower 看到「部分面板读取失败（6）」，6 路 `OBJECT_TYPE_NOT_FOUND: object type not found`。
 - **根因**：control-tower 面板硬编码制造业对象类型（WorkOrder/QualityInspection/Machine/InventoryBalance/Supplier），而 retail seed 本体只有 Order/Refund/RefundDecision/Shipment/SKU/Supplier 共 6 个类型；9 路面板请求中除 KPI 与 Supplier 两路外全部 404。**不是数据或 API 故障**——demo 数据与发布本体完整（v1 published 31 个类型索引齐全）。
@@ -1930,7 +1941,7 @@ npm run build
 
 ### 延后（不是取消）
 
-- [ ] D9 T1 认证/租户数据模型与迁移（已完成 2026-11-10）；T2 起：会话/注册/登录 API、认证边界、成员/组/项目 API、Web BFF、OIDC、收口
+- [ ] D9 T1–T7 认证/租户/成员/组/项目（T1–T7 已完成，2026-11-11）；T8 起：Web BFF + 认证页、成员/组/项目设置 UI、OIDC、验收收口
 - [ ] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`
 - [ ] 审批箱 UI / 高风险自批限制
 - [ ] REST OpenAPI / API Key / FDE support / Helm / 监控 / 备份 / 压测
