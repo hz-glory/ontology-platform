@@ -10,7 +10,7 @@ All design documents are indexed in [`docs/README.md`](./docs/README.md).
 
 ## Status
 
-**E1–E3 complete and accepted; D1 data binding, D2 integration center, D3 manufacturing pack and demo import, D4 writeback/outbox, D5 runtime v2, D6 AI runtime (MCP tools, RAG, SSE streaming agent), D7 demo applications, and D8 demo hardening (one-command reset, 20-minute walkthrough script, failure scenarios, bench baseline, error pages) complete; D9 (authentication/multi-tenancy) started — tenancy/auth data model and migration 0017 landed** —
+**E1–E3 complete and accepted; D1 data binding, D2 integration center, D3 manufacturing pack and demo import, D4 writeback/outbox, D5 runtime v2, D6 AI runtime (MCP tools, RAG, SSE streaming agent), D7 demo applications, D8 demo hardening (one-command reset, 20-minute walkthrough script, failure scenarios, bench baseline, error pages), and D9 authentication/multi-tenancy complete (password auth with verified emails and invitations, per-request role/group resolution, tenant/member/group/project APIs with limits and archive read-only, httpOnly-cookie BFF session, member/group/project settings UI, OIDC login with PKCE and explicit email binding, and a full E4 acceptance suite)** —
 repository, local runtime, migrations, health checks, and CI are in place. The
 ontology core includes validation, diff, versioned drafts, publish/rollback,
 template install, seed data, the REST API, Web pages for objects, links, actions,
@@ -110,9 +110,12 @@ sales-order-to-employee-qualification trace. Re-running the seed is idempotent
 and skips mappings whose last sync succeeded; `--refresh-ontology` republishes
 the current template for an existing demo project. `ReleaseProductionOrder`
 writes the ontology object, an ERP PostgreSQL upsert row, and a MES `mock://`
-webhook through the outbox. Authentication, multi-tenancy,
-members, groups, and onboarding are deferred to D9 after the demo is complete,
-but remain release gates.
+webhook through the outbox. Authentication, multi-tenancy, members, groups, and onboarding shipped in D9:
+password registration with email verification, invitations and role/group
+management whose changes take effect on the next request, per-tenant project
+limits and archive read-only semantics, an httpOnly-cookie BFF session for the
+web app, and OIDC login. The demo stack still runs `AUTH_MODE=dev`; real
+deployments must use `AUTH_MODE=jwt`.
 
 Current implementation status and the next-session handoff are tracked in
 [`docs/PROGRESS.md`](./docs/PROGRESS.md).
@@ -121,7 +124,7 @@ Current implementation status and the next-session handoff are tracked in
 |---|---|
 | Python runtime | FastAPI API, worker loop, MCP tool registry (read tools + action tools) and JSON-RPC runtime |
 | Web | Next.js 15 App Router shell, service status page, ontology browser, object data browser with facet chips and generated manual forms, saved object views (save/apply/delete current filters, sorts, and columns), KPI dashboard (targets, progress, OEE breakdown, source links), action catalog and generated action forms with preview/execute, execution log/detail pages with outbox delivery status and replay, visual ontology map, YAML draft editor, version rollback, object/link/action/shared-property/interface form designer, data-integration workbench (PostgreSQL/REST/CSV connections, datasets with null-rate and cardinality metrics, mappings, preview/sync, schedule config, run history), lineage view (connection → dataset → object type → action) |
-| Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` + `0003_object_instances` + `0004_csv_imports` + `0005_action_executions` + `0006_datasets_and_mappings` + `0007_sync_scheduling` + `0008_dataset_quality` + `0009_outbox_delivery` + `0010_action_compensation` + `0011_outbox_delivery_response` + `0012_query_views` + `0013_object_sets` + `0014_object_search_indexes` |
+| Database | PostgreSQL 16, Alembic baseline + `0002_ontology_versions` + `0003_object_instances` + `0004_csv_imports` + `0005_action_executions` + `0006_datasets_and_mappings` + `0007_sync_scheduling` + `0008_dataset_quality` + `0009_outbox_delivery` + `0010_action_compensation` + `0011_outbox_delivery_response` + `0012_query_views` + `0013_object_sets` + `0014_object_search_indexes` + `0015_model_gateway_and_agent` + `0016_semantic_search` + `0017_auth_tenancy` + `0018_oidc_login_codes` |
 | Ontology | Validation/diff kernel, draft/publish/rollback service, template install, seed v1, retail and discrete-manufacturing reference packs, ontology browser, visual ontology map, YAML draft editing loop, Web version rollback, full T9 form designer, instance-aware destructive publish guards |
 | Objects | Persisted object/link instances, manual create/update/archive, CSV preview/async import, insert/upsert, row-level error reports, cancellation, retention purge, foreign-key relationship materialization, field validation, title recomputation, soft archive, revisions, idempotency, audit, outbox; filters/sorts, ranked property-wide free-text search, scalar-property facets for the current query/filter, object audit timeline, Web data browser and generated forms; saved single-object-type views with filters/sorts/columns, revisioned CRUD, and run endpoint; archived instances still protect published schema; dataset-driven full/incremental sync with watermark, tombstone, idempotent upsert, and row-level errors |
 | Integration | PostgreSQL, REST/JSON, and CSV/file connections with redacted credentials and test endpoints, dataset profiling (REST recordsPath, inferred types/PK/samples, null counts, distinct/cardinality counts, CSV delimiter/encoding and base-path safety), object/property/link mapping validation and preview, full/incremental sync with watermark parameters, sync runs and row-level error queries, scheduled/retried sync on the job queue, and live lineage with unmapped-object detection; outbox delivery with event/webhook/postgres adapters, HMAC signing, PostgreSQL insert/update/upsert/CALL writeback with idempotency keys, exponential retry, dead-letter and manual replay |
@@ -352,7 +355,8 @@ Implemented:
 
 Deliberately not implemented yet:
 
-- Registration, login, sessions, invitations.
+- API keys/scopes for machine callers and a public REST OpenAPI surface (user
+  auth is live: password sessions, invitations, groups, OIDC; see D9).
 - Outbox worker delivery/query APIs (P1; writes are already transactional).
 - S3/MinIO-backed import storage adapter; the service uses a local filesystem adapter behind the same interface.
 - MCP builder profile, API keys/scopes, model gateway, Agent, RAG, and evaluation (next D6 tasks).
@@ -376,8 +380,8 @@ indexing, sampled guardrails, golden agent evaluations, SSE streaming), D7 demo
 applications (control tower, order 360 with Copilot, quality workbench,
 supply-risk board), and D8 demo hardening (snapshot reset in seconds, the
 20-minute walkthrough with reversible sync-fail / writeback-fail / approval
-reject drills, the passing benchmark gate, and project-level error/404 pages).
-Authentication and multi-tenancy move to D9 next; no real customer deployment
+reject drills, the passing benchmark gate, and project-level error/404 pages),
+and authentication/multi-tenancy shipped in D9; no real customer deployment
 may run `AUTH_MODE=dev`.
 
 E1–E3 are complete and accepted; D1 is complete (backend plus the Web
@@ -433,7 +437,7 @@ validation/approval/rules/writeback/outbox, return `proposal: true` for actions
 awaiting human approval, and write `mcp.tool_called` audit events.
 D5 is complete; D6/D7/D8 are complete as of the Status section. The demo track
 shipped: a repeatable 20-minute customer demo with a one-command reset; the goal
-was reached at D8 and authentication/multi-tenancy move to D9.
+was reached at D8; D9 authentication/multi-tenancy is complete as well.
 
 The gap analysis, two build tracks (ontology configuration and business-system
 integration), manufacturing case, and 20-minute demo script are in

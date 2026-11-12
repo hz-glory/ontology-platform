@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-10
+> 最后更新：2026-11-13
 
 ## 1. 当前状态
 
@@ -10,16 +10,24 @@
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 当前分支    | `main`                                                                                                                                           |
 | M0 基线提交 | `bc8f860 chore: bootstrap ODP Core M0 runtime`                                                                                                   |
-| 当前里程碑   | D8 完成（T1–T4 + 验收）。**D9 进行中**：E4-T1 数据模型、T2 密码认证、T3 邮件令牌、T4 认证边界、T5 租户/成员 API、T6 组 API + 动作组权限 完成 |
+| 当前里程碑   | D8 完成（T1–T4 + 验收）。**D9 完成（E4-T1–T11 全部交付，2026-11-13）**：数据模型/密码认证/邮件令牌/认证边界/租户与成员/组权限/项目上限与归档/Onboarding BFF/设置 UI/OIDC 登录/E4 验收收口 |
 | E1 状态   | T10 + 可视化图谱补充已完成并验收                                                                                                                              |
 | E2 状态   | T1–T5 全部完成并验收；对象数据核心闭环已交付                                                                                                                        |
 | E3 状态   | T1–T5 全部完成并验收；动作运行时闭环已交付                                                                                                                         |
 | Demo 路线 | D0 完成；D1 完成；D2 完成；D3 完成（T1 本体包、T2 确定性四源数据、T3 映射/一键导入/`make demo-seed`）；D4–D8 见第 9 节与 `docs/palantir-gap-and-demo-roadmap.md`                     |
-| 产品化     | 原 E4（认证/多租户/成员/组/Onboarding）= D9，T1–T6 已完成，见第 8 节                                                                                             |
+| 产品化     | 原 E4（认证/多租户/成员/组/Onboarding）= D9，T1–T11 全部完成并验收，见第 8 节                                                                                             |
 | 工作区     | 本文件提交后应保持 clean                                                                                                                                  |
 
 
 ### 本轮已完成
+
+- **D9-T11（E4-T11）E4 验收与收口 完成 —— D9 全部交付**
+  - 新增 `tests/test_e4_acceptance_pg.py`：单条顺序链路走真实 bearer-token 路径（override `get_runtime_settings` 返回 `AUTH_MODE=jwt` 的 Settings，角色/组每请求从 DB 解析），覆盖 17 步：register（pending_verification + tenant + main project）→ console 邮件验证（caplog 抓 token + 重放 400 TOKEN_INVALID）→ login → refresh 旋转（旧 access 401 SESSION_REVOKED、旧 refresh 401 REFRESH_TOKEN_INVALID）→ logout（204 + me 401）→ 二次登录 → 邀请 viewer（200 + token）→ accept-invite（建号+验证+发会话）→ onboarding 闭环（模板建项目 → draft → 追加组权限动作 → publish → versions 含 published 版本）→ viewer 执行动作 403 FORBIDDEN（角色门）→ 改角色 operator（下一请求生效）→ 不在组 403 ACTION_PERMISSION_DENIED（details.requiredGroups/principalGroups）→ 建组 ops + 加入组 → 执行成功且 Refund 状态被改写 → 移出组 → 403 → 移除成员（204）→ 其会话 401 SESSION_REVOKED → 第三方账号访问租户/项目统一 404（TENANT_NOT_FOUND/PROJECT_NOT_FOUND，不泄露存在性）→ 项目上限（Settings 注入 max_projects_per_tenant=3，第 4 个 409 PROJECT_LIMIT_REACHED）→ 归档 factory-ops → 对象写 409 PROJECT_ARCHIVED、读 200。
+  - 迁移全新库往返：新建空库 `alembic upgrade head`（43 张表、head=0018_oidc_login_codes）→ `downgrade base` → 再 `upgrade head` 一致。
+  - seed 幂等由既有 `tests/test_demo_seed_pg.py::test_second_import_is_idempotent` 覆盖（2 passed）。
+  - 生产配置守卫静态测试 6 项（`tests/test_auth.py`）：production 拒绝 `AUTH_MODE=dev/none`、拒绝默认/过短 JWT_SECRET，强配置通过，非生产允许开发默认（`validate_production_secrets`）。
+  - **Web 浏览器 E2E（Cookie 会话，无 dev context）live 冒烟**：AUTH_MODE=jwt 独立栈（API :8010 + Web :3001）curl cookie jar 全链路——BFF register 201 种 `odp_at/odp_rt` 双 cookie → BFF /me 200（pending_verification）→ 直连验证邮箱 → me 200 active → SSR `/w/{slug}/projects` 与 `/w/{slug}/settings/members` 200（slug 寻址，UUID 404）→ 无 cookie 访问 `/w/**`/`/onboarding` 307 → `/login?next=…` → BFF logout 204 清 cookie → me 400 → /w 307；BFF login 重新种 cookie → me 200。live 数据已清理，栈恢复 dev 默认。
+  - 全量 `make check`（含 ODP_TEST_DATABASE_URL）**627 passed**；`make web-check` lint/typecheck/build 全绿。**D9 至此全部交付。**
 
 - **D9-T6（E4-T6）组 API + 动作组权限生效 完成**
   - 6 组端点上线（`GET/POST /tenants/{id}/groups`、`PATCH/DELETE /tenants/{id}/groups/{gid}`、`GET/PUT …/members`）；组名租户内唯一、PUT 全量替换成员集且成员必须是租户成员（404）、删组 ORM cascade；审计 4 类 `group.*` 事件。
@@ -1194,7 +1202,7 @@ PRD 对应：4.5–4.6、4.9、5.9、5.11、7.3。目标：
 
 ## 8. E4 认证、租户、成员、组、Onboarding（延后，D9）
 
-> 状态：**进行中（T1–T6 完成，2026-11-10）**。以下任务清单逐项执行。  
+> 状态：**已完成（T1–T11 全部交付，2026-11-13）**。以下任务清单逐项执行。  
 
 PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/projects 端点）、11.2。
 
@@ -1258,7 +1266,7 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - `GET /auth/oidc/authorize` + `GET /auth/oidc/callback`，授权码 + PKCE + state/nonce；issuer/discovery/client 配置由环境变量提供（单 active provider，未配置返回稳定错误）。
   - 首次登录按 `(issuer, subject)` 创建 identity；已验证邮箱自动建 user 并进入 onboarding（register 等价供给：租户+默认项目+owner）；邮箱冲突需显式绑定（POST /auth/oidc/bind），禁止静默接管（EMAIL_CONFLICT）。
   - 登出只撤销本地会话；错误回调 302 返回稳定错误码；本地 stub issuer（httpx.MockTransport + 真签 RS256）做集成测试 + live 冒烟。
-- [ ] **E4-T11：E4 验收与收口**
+- [x] **E4-T11：E4 验收与收口**（2026-11-13 完成，见 §9.47）
   - 真实 PostgreSQL 验收：注册→验证→登录→刷新旋转→登出→邀请→角色变更→组权限→移除成员会话失效→非成员 404→项目上限/归档只读→onboarding 闭环。
   - 迁移全新库往返、seed 幂等、Web 浏览器 E2E（Cookie 会话，无 dev context）、生产 `AUTH_MODE=dev` 拒绝校验。
   - README/PROGRESS 更新；全量 `make check` 与 `make web-check`；Docker 仍为 CI 检查。
@@ -1649,6 +1657,27 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.47 D9-T11（E4-T11）交付记录：E4 验收与收口 —— D9 全部完成（2026-11-13）
+
+**验收套件**（`tests/test_e4_acceptance_pg.py`，单条顺序链路）：
+
+- 走真实 bearer-token 路径：fixture 只 override `get_runtime_settings`（返回 `auth_mode="jwt"`、`email_backend="console"`、`max_projects_per_tenant=3` 的 Settings）+ `get_session`；`get_principal` 经 `AuthService.require_bearer_principal` 解析，角色/组每请求从 `memberships`/`group_members` 读取。另 override `get_project_service`/`get_tenant_service` 以注入同一 Settings（项目上限校验读 service 级 settings）。
+- 17 步断言链（错误码全部按词表验证）：见「本轮已完成」D9-T11 条目。
+- 关键实现点：
+  - 组权限动作为 groups-only（`permissions.execute.roles=[]`，validator 允许 roles/groups/users 任一非空）；owner/admin 有管理豁免会绕过 `_check_permission`，故执行者必须是非管理角色（viewer→operator）。
+  - 模板项目才有 published ontology——对象写入先查 `_require_published` 再查归档门，纯空项目会 404 而非 409 PROJECT_ARCHIVED；归档只读验证复用带模板的 factory-ops 项目。
+  - 清理：tenant + extra tenant（outsider 注册产生的独立租户）+ 按邮箱删 users/memberships/sessions/identities/login_attempts/auth_tokens/group_members，audit 触发器 DISABLE/ENABLE 环绕。
+
+**迁移/seed/生产守卫**：
+
+- 全新库往返：`CREATE DATABASE odp_e4_fresh` → `alembic upgrade head`（43 表、head=0018）→ `downgrade base` → `upgrade head` 一致后删库。
+- seed 幂等：既有 `tests/test_demo_seed_pg.py::test_second_import_is_idempotent`（二跑 created_ontology=False、synced=0、skipped=31）。
+- 生产守卫静态测试 6 项进 `tests/test_auth.py`：production 拒绝 `AUTH_MODE=dev/none`（"AUTH_MODE must be 'jwt'"）、拒绝默认与过短 JWT_SECRET（"JWT_SECRET"）、强配置通过、非生产允许开发默认。
+
+**Web 浏览器 E2E（live，Cookie 会话）**：AUTH_MODE=jwt 独立栈（API :8010 + `PORT=3001 AUTH_MODE=jwt API_INTERNAL_URL=http://127.0.0.1:8010` Web）+ curl cookie jar：BFF register 201 种双 cookie → BFF me 200（pending_verification）→ 控制台邮件 token 直连后端 verify-email 204 → me 200 active → SSR `/w/e4-web-smoke/projects`、`/w/e4-web-smoke/settings/members` 200（**SSR 地址用租户 slug，UUID 会 404**）→ 无 cookie `/w/**`、`/onboarding` 307 → `/login?next=…` → BFF logout 204 清双 cookie → me 400 → /w 307 → BFF login 200 重种 → me 200。live 数据清理后栈恢复 dev 默认。
+
+**验证**：全量 `make check`（带 `ODP_TEST_DATABASE_URL`）627 passed（613 + E4 验收 1 + auth 守卫 6 + demo/auth 其它）；`make web-check` lint/typecheck/build 全绿（build 后已重启 :3000 dev web——已知坑：pkill ERE 转义 `\|` 不生效要逐个 kill，孤儿 next-server 占 :3000 会让新 dev 飘到 :3002）。
+
 ### 9.46 D9-T10（E4-T10）交付记录：OIDC 登录（授权码 + PKCE + 首登供给 + 显式绑定）（2026-11-12）
 
 **后端**：
@@ -2016,7 +2045,7 @@ npm run build
 
 ### 延后（不是取消）
 
-- [ ] D9 T1–T10 认证/租户/成员/组/项目/Web BFF/设置 UI/OIDC 登录（T1–T10 已完成，2026-11-12）；T11 起：E4 验收收口
+- [x] D9 T1–T11 认证/租户/成员/组/项目/Web BFF/设置 UI/OIDC 登录/E4 验收收口（全部完成，2026-11-13）
 - [ ] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`
 - [ ] 审批箱 UI / 高风险自批限制
 - [ ] REST OpenAPI / API Key / FDE support / Helm / 监控 / 备份 / 压测
