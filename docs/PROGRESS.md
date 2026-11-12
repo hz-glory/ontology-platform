@@ -1250,10 +1250,10 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - 页面：登录、注册、邮箱验证、忘记/重置密码、邀请接受、onboarding 4 步（租户信息 → 项目与模板 → 首个对象类型 → 完成页）。
   - 中间件保护 `/w/**` 与 `/onboarding`；未验证用户只能进入 onboarding；已登录访问 auth 页跳转。（未验证用户门禁按 MeResponse.email_verified_at 的 SSR 检查留 T9 接入。）
   - 顶部登出按钮已接入；租户/项目切换器留 T9 随成员/项目设置页一起交付。
-- [ ] **E4-T9：成员/组/项目设置 Web UI**
+- [x] **E4-T9：成员/组/项目设置 Web UI**（2026-11-12 完成，见 §9.45）
   - 成员页：列表、邀请、改角色、移除、最后 owner 提示；组页：CRUD、成员多选；项目页：列表、创建（模板）、重命名、归档。
-  - 当前用户菜单：资料、会话列表与撤销、登出。
-  - 所有写操作走服务端 action，错误按字段/操作展示；viewer/auditor 不显示管理入口。
+  - 当前用户菜单：资料、会话列表与撤销、登出。（会话撤销经 DELETE /auth/me/sessions；修 BFF 204 带 body 的 bug。）
+  - 写操作统一走 BFF 代理（服务端持 cookie bearer），错误按 code 内联展示；viewer/auditor 不显示管理入口（canManage 门控）。
 - [ ] **E4-T10：OIDC 登录（Google / Microsoft / Keycloak）**
   - `GET /auth/oidc/authorize` + `GET /auth/oidc/callback`，授权码 + PKCE + state/nonce；issuer/discovery/client 配置由环境变量提供。
   - 首次登录按 `(issuer, subject)` 创建 identity；已验证邮箱自动建 user 并进入 onboarding；邮箱冲突需显式绑定，禁止静默接管。
@@ -1649,6 +1649,30 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.45 D9-T9（E4-T9）交付记录：成员/组/项目设置 Web UI（2026-11-12）
+
+**页面**（设置区共用 `components/settings/SettingsShell.tsx`，导航：租户信息/成员/组/项目/我的账号；App Router layout 无法接收 active props，故每页直接渲染 shell）：
+
+- `/w/[tenant]/settings`：租户信息（改名走 PATCH；slug/时区/语言只读展示）。
+- `/w/[tenant]/settings/members`：成员表（角色下拉、状态、最近活跃）+ 邀请表单（邮箱+角色）；最后 owner 行禁用移除并提示；owner 自降/移除由后端 `LAST_OWNER`/`CANNOT_REMOVE_SELF` 409 兜底（冒烟验证 LAST_OWNER）。
+- `/w/[tenant]/settings/groups`：组 CRUD（改名 window.prompt、删除 confirm）+ 成员多选（PUT 全量替换，勾选即提交）；`GROUP_NAME_TAKEN` 内联提示。
+- `/w/[tenant]/projects`（PRD 路由）：项目列表（状态/模板徽章）+ 创建（slug 自动生成、三模板）+ 改名 + 归档（owner/admin 才显示按钮）；归档提示软删除语义。
+- `/w/[tenant]/settings/account`：资料（display_name PATCH）+ 会话列表（设备/IP/最近活跃/过期）+ 单会话撤销。**dev 模式下 `/auth/me` 不接受 dev principal（T2 契约），页面显示占位提示**；jwt 模式下完整可用。
+- viewer/auditor 只读：`canManage()`（owner/admin）门控所有写控件，SSR 传入 `tenant.role`（来自 TenantResponse.role）。
+
+**组件**：
+
+- `ProjectSwitcher`（客户端）：BusinessHeader 顶栏项目切换下拉（当前租户的项目列表经 BFF 代理加载，归档项禁选），加「设置」「退出登录」入口；单项目时退化为纯文本。
+- `settings-client.ts`：客户端写操作统一走 `/api/backend` BFF 代理（POST/PATCH/PUT/DELETE），错误解析 `{code,message}` 内联展示。
+
+**修的坑**：
+
+- BFF 代理对 **204 响应带 body** 会被 NextResponse 拒绝（`Invalid response status code 204` → 会话撤销 500）：按 `204/304` 去掉 body 后修复（revoke 204 → me 401 全链路验证）。
+- GroupsManager：`await` 不能放进非 async 的 setState 回调（TS1308）——先 await 再 setState。
+- 冒烟时 URL 拼错两次：`/w/{tenant}/p/{project}` 的字面量 `p` 段漏掉 → Next 默认 404（非业务 404）；租户 slug 时间戳取错变量。教训：验证 URL 一律从 API 响应取值，不要手拼。
+
+**验证**：`make web-check` 全绿；全量 pytest 613 passed（后端未动）。dev 模式 SSR 冒烟：5 个设置页全 200（account 为占位提示属预期）。BFF 写链路冒烟（临时租户）：邀请成员 200 → 建组 201 → 组成员 PUT 200 → 组改名 200 → 建项目 201 → 项目改名 200 → 归档 200 → 会话撤销 204 → me 401；最后 owner 自降 `LAST_OWNER` 409。jwt 模式端到端（:8010 + AUTH_MODE=jwt，验证后清理）：未登录 `/w/{tenant}/settings` 307；register 种 cookie 后 settings/members/groups/projects/account 全 200，account 页渲染资料与会话列表；邀请 200 且 LAST_OWNER 保护生效。
+
 ### 9.44 D9-T8（E4-T8）交付记录：Web BFF 会话 + 认证页 + Onboarding 向导（2026-11-11）
 
 **BFF 会话层（令牌不进浏览器 JS）**：
@@ -1970,7 +1994,7 @@ npm run build
 
 ### 延后（不是取消）
 
-- [ ] D9 T1–T8 认证/租户/成员/组/项目/Web BFF（T1–T8 已完成，2026-11-11）；T9 起：成员/组/项目设置 UI、OIDC、验收收口
+- [ ] D9 T1–T9 认证/租户/成员/组/项目/Web BFF/设置 UI（T1–T9 已完成，2026-11-12）；T10 起：OIDC 登录、E4 验收收口
 - [ ] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`
 - [ ] 审批箱 UI / 高风险自批限制
 - [ ] REST OpenAPI / API Key / FDE support / Helm / 监控 / 备份 / 压测

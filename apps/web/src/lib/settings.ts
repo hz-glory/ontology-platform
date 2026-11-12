@@ -1,0 +1,173 @@
+/**
+ * Server-side data helpers for the settings pages (E4-T9).
+ *
+ * SSR reads go straight to the API: without session enforcement the dev
+ * principal answers for every tenant; under enforcement the request carries
+ * the cookie bearer and non-members get uniform 404s. Client components
+ * perform the writes through the ``/api/backend`` BFF proxy.
+ */
+
+import { apiBaseUrl, ApiRequestError } from "@/lib/api";
+import { ACCESS_COOKIE, authEnforced } from "@/lib/session";
+import { cookies } from "next/headers";
+
+export type SettingsTenant = {
+  id: string;
+  slug: string;
+  name: string;
+  timezone: string;
+  locale: string;
+  role: string;
+};
+
+export type SettingsMember = {
+  userId: string;
+  email: string;
+  displayName: string | null;
+  status: string;
+  role: string;
+  membershipStatus: string;
+  joinedAt: string;
+  lastSeenAt: string | null;
+};
+
+export type SettingsGroup = {
+  id: string;
+  name: string;
+  memberIds: string[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SettingsGroupMember = {
+  userId: string;
+  email: string;
+  displayName: string | null;
+  status: string;
+  role: string;
+  membershipStatus: string;
+  joinedAt: string;
+  lastSeenAt: string | null;
+};
+
+export type SettingsProject = {
+  id: string;
+  tenantId: string;
+  tenantSlug: string;
+  tenantName: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  status: string;
+  templateSource: string | null;
+  role: string;
+};
+
+export type AccountSession = {
+  id: string;
+  tenantId: string | null;
+  status: string;
+  createdAt: string;
+  lastSeenAt: string | null;
+  lastIp: string | null;
+  userAgent: string | null;
+  expiresAt: string;
+};
+
+export type AccountProfile = {
+  id: string;
+  email: string;
+  displayName: string | null;
+  status: string;
+  emailVerifiedAt: string | null;
+};
+
+/** Roles that may manage members/groups/projects; others read-only. */
+export const MANAGE_ROLES = new Set(["owner", "admin"]);
+
+export function canManage(role: string | undefined): boolean {
+  return role !== undefined && MANAGE_ROLES.has(role);
+}
+
+async function bearerFromCookies(): Promise<string | null> {
+  const store = await cookies();
+  return store.get(ACCESS_COOKIE)?.value ?? null;
+}
+
+/** GET an API path with session auth when enforcement requires it. */
+export async function settingsGet<T>(path: string): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (authEnforced()) {
+    const bearer = await bearerFromCookies();
+    if (!bearer) {
+      throw new ApiRequestError("authentication required", {
+        status: 401,
+        code: "AUTH_REQUIRED",
+      });
+    }
+    headers.Authorization = `Bearer ${bearer}`;
+  }
+  const response = await fetch(`${apiBaseUrl()}${path}`, {
+    headers,
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) {
+    let code = "HTTP_ERROR";
+    let message = `API returned HTTP ${response.status}`;
+    try {
+      const payload = (await response.json()) as { error?: { code?: string; message?: string } };
+      if (payload.error?.code) {
+        code = payload.error.code;
+        message = payload.error.message ?? message;
+      }
+    } catch {
+      // keep defaults
+    }
+    throw new ApiRequestError(message, { status: response.status, code });
+  }
+  return (await response.json()) as T;
+}
+
+/**
+ * Resolve the tenant for the settings area from the URL slug. Dev mode lists
+ * every tenant for the dev principal; jwt mode only the caller's memberships.
+ */
+export async function getSettingsTenant(tenantSlug: string): Promise<SettingsTenant> {
+  const tenants = await settingsGet<SettingsTenant[]>("/api/v1/tenants");
+  const match = tenants.find((tenant) => tenant.slug === tenantSlug);
+  if (!match) {
+    throw new ApiRequestError("tenant not found", { status: 404, code: "TENANT_NOT_FOUND" });
+  }
+  return match;
+}
+
+export async function getMembers(tenantId: string): Promise<SettingsMember[]> {
+  return settingsGet<SettingsMember[]>(`/api/v1/tenants/${tenantId}/members`);
+}
+
+export async function getGroups(tenantId: string): Promise<SettingsGroup[]> {
+  return settingsGet<SettingsGroup[]>(`/api/v1/tenants/${tenantId}/groups`);
+}
+
+export async function getGroupMembers(
+  tenantId: string,
+  groupId: string,
+): Promise<SettingsGroupMember[]> {
+  return settingsGet<SettingsGroupMember[]>(
+    `/api/v1/tenants/${tenantId}/groups/${groupId}/members`,
+  );
+}
+
+export async function getProjects(tenantId: string): Promise<SettingsProject[]> {
+  const all = await settingsGet<SettingsProject[]>("/api/v1/projects");
+  return all.filter((project) => project.tenantId === tenantId);
+}
+
+export async function getAccountProfile(): Promise<AccountProfile> {
+  return settingsGet<AccountProfile>("/api/v1/auth/me");
+}
+
+export async function getAccountSessions(): Promise<AccountSession[]> {
+  return settingsGet<AccountSession[]>("/api/v1/auth/me/sessions");
+}

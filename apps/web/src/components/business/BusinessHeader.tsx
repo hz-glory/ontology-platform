@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { LogoutButton } from "@/components/auth/LogoutButton";
+import { ProjectSwitcher } from "@/components/settings/ProjectSwitcher";
 import { controlTowerPath, orderListPath, qualityPath, supplyRiskPath } from "@/lib/ontology";
 
 export type BusinessNavKey =
@@ -78,6 +79,13 @@ export function BusinessHeader({
           <span className="text-white/20">/</span>
           <span className="text-white/55">{appLabel}</span>
           <span className="ml-auto flex items-center gap-2">
+            <Link
+              href={`/w/${tenantSlug}/settings`}
+              className="rounded-full border border-white/20 px-3 py-1 text-xs font-medium text-white/70 transition hover:bg-white/10 hover:text-white"
+            >
+              设置
+            </Link>
+            <ProjectSwitcher tenantSlug={tenantSlug} projectSlug={projectSlug} />
             {badge}
             <LogoutButton />
           </span>

@@ -66,7 +66,9 @@ async function proxy(request: NextRequest, segments: string[]): Promise<Response
   }
 
   const payload = await backend.arrayBuffer();
-  const response = new NextResponse(payload, {
+  // 204/304 must not carry a body (NextResponse rejects that combination).
+  const hasBody = backend.status !== 204 && backend.status !== 304 && payload.byteLength > 0;
+  const response = new NextResponse(hasBody ? payload : null, {
     status: backend.status,
     statusText: backend.statusText,
   });
