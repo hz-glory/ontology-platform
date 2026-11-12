@@ -20,6 +20,7 @@ from odp_db.kpi_service import KpiService
 from odp_db.mcp_runtime import McpRuntime
 from odp_db.object_service import ObjectService
 from odp_db.object_set_service import ObjectSetService
+from odp_db.oidc_service import OidcService
 from odp_db.ontology_service import OntologyService
 from odp_db.outbox_service import OutboxService
 from odp_db.project_service import ProjectService
@@ -106,6 +107,13 @@ def get_auth_service(
     settings: Annotated[Settings, Depends(get_runtime_settings)],
 ) -> AuthService:
     return AuthService(session, settings=settings)
+
+
+def get_oidc_service(
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_runtime_settings)],
+) -> OidcService:
+    return OidcService(session, settings=settings)
 
 
 def get_tenant_service(

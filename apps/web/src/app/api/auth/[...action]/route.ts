@@ -26,7 +26,8 @@ type TokenResponse = {
   access_expires_in: number;
 };
 /** Backend path and whether a success response issues a session. */
-const SESSION_ISSUING = new Set(["register", "login", "accept-invite", "refresh"]);
+/** Backend responses issuing a session (BFF then seeds the cookie pair). */
+const SESSION_ISSUING = new Set(["register", "login", "accept-invite", "refresh", "oidc/complete"]);
 
 /** ``accept-invite`` wraps the token pair in ``session``; the others are flat.
  *  Backend responses are camelCase (ApiModel alias generator). */
@@ -97,8 +98,16 @@ async function forward(
   });
 }
 
-/** POST actions the BFF forwards; ``logout`` is special-cased below. */
-const FORWARDED_POST_ACTIONS = new Set(["login", "register", "accept-invite", "refresh", "logout"]);
+/** POST actions the BFF forwards; ``logout`` is special-cased below. Multi-segment
+ *  actions (``oidc/complete``) join the path segments for the whitelist. */
+const FORWARDED_POST_ACTIONS = new Set([
+  "login",
+  "register",
+  "accept-invite",
+  "refresh",
+  "logout",
+  "oidc/complete",
+]);
 
 async function handlePost(
   request: NextRequest,
@@ -205,14 +214,25 @@ export async function POST(
   context: { params: Promise<{ action: string[] }> },
 ): Promise<Response> {
   const { action } = await context.params;
-  const [name] = action;
-  if (!name || !FORWARDED_POST_ACTIONS.has(name)) {
+  const path = action.join("/");
+  if (!path || !FORWARDED_POST_ACTIONS.has(path)) {
     return NextResponse.json(
       { error: { code: "NOT_FOUND", message: "Not Found", details: [] } },
       { status: 404 },
     );
   }
-  return handlePost(request, name);
+  if (path === "oidc/complete") {
+    // Forward with session seeding (SESSION_ISSUING) but no bearer injection.
+    const backend = await forward(request, path, { method: "POST" });
+    if (!backend.ok) {
+      return NextResponse.json(await backend.json().catch(() => ({})), {
+        status: backend.status,
+      });
+    }
+    const payload = await backend.json();
+    return withSessionCookies(backend, payload);
+  }
+  return handlePost(request, path);
 }
 
 export async function GET(

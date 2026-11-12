@@ -11,6 +11,24 @@ from pydantic import Field
 from odp_api.schemas import ApiModel
 
 
+class OidcStatusResponse(ApiModel):
+    """Whether this deployment has an active OIDC provider configured."""
+
+    enabled: bool
+
+
+class OidcCompleteRequest(ApiModel):
+    """One-time code from the backend OIDC callback handoff page."""
+
+    code: str = Field(min_length=16, max_length=256)
+
+
+class OidcBindRequest(ApiModel):
+    """Explicit identity binding from account settings (bearer user)."""
+
+    id_token: str = Field(min_length=16, max_length=8192)
+
+
 class RegisterRequest(ApiModel):
     email: str = Field(min_length=5, max_length=255)
     password: str = Field(min_length=1, max_length=255)

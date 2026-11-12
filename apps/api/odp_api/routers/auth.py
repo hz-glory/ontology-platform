@@ -12,8 +12,10 @@ from __future__ import annotations
 import uuid
 from datetime import UTC
 from typing import Annotated, Any
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, Path, Response
+from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
+from fastapi.responses import RedirectResponse
 
 from odp_api.auth_schemas import (
     AcceptInviteRequest,
@@ -22,6 +24,9 @@ from odp_api.auth_schemas import (
     LoginRequest,
     LogoutRequest,
     MeResponse,
+    OidcBindRequest,
+    OidcCompleteRequest,
+    OidcStatusResponse,
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
@@ -30,15 +35,21 @@ from odp_api.auth_schemas import (
     UpdateMeRequest,
     VerifyEmailRequest,
 )
-from odp_api.dependencies import get_auth_service
+from odp_api.dependencies import get_auth_service, get_oidc_service, get_runtime_settings
 from odp_api.errors import ERROR_RESPONSES
 from odp_core.auth import Principal
-from odp_db.auth_service import AuthService, SessionIssued
+from odp_core.settings import Settings
+from odp_db.auth_service import AuthService, AuthServiceError, SessionIssued
 from odp_db.models import AuthSession, User
+from odp_db.oidc_service import OidcService
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 PrincipalDep = Annotated[Principal, Depends()]
+
+#: Signed flow cookie (state/nonce/PKCE verifier) set on the API origin.
+OIDC_FLOW_COOKIE = "odp_oidc_flow"
+_OIDC_FLOW_COOKIE_PATH = "/api/v1/auth/oidc"
 
 
 @router.post(
@@ -210,6 +221,132 @@ def delete_session(
     principal = service.require_bearer_principal(authorization)
     service.revoke_session(principal, session_id)
     service.session.commit()
+    return Response(status_code=204)
+
+
+# -- OIDC login (D9/E4-T10) ----------------------------------------------------
+
+
+@router.get("/oidc/status", response_model=OidcStatusResponse, responses=ERROR_RESPONSES)
+def oidc_status(
+    service: Annotated[OidcService, Depends(get_oidc_service)],
+) -> OidcStatusResponse:
+    """Login page probe: show the OIDC button only when a provider is active."""
+
+    return OidcStatusResponse(enabled=service.configured)
+
+
+@router.get("/oidc/authorize", responses=ERROR_RESPONSES)
+def oidc_authorize(
+    service: Annotated[OidcService, Depends(get_oidc_service)],
+    settings: Annotated[Settings, Depends(get_runtime_settings)],
+) -> Response:
+    """Start the flow: signed flow cookie + 302 to the provider."""
+    if not service.configured:
+        from odp_db.oidc_service import OidcNotConfigured
+
+        raise OidcNotConfigured()
+    flow = service.new_flow()
+    redirect = RedirectResponse(service.authorize_url(flow), status_code=302)
+    redirect.headers["Cache-Control"] = "no-store"
+    redirect.set_cookie(
+        OIDC_FLOW_COOKIE,
+        service.encode_flow_cookie(flow),
+        max_age=600,
+        httponly=True,
+        samesite="lax",
+        secure=settings.is_production,
+        path=_OIDC_FLOW_COOKIE_PATH,
+    )
+    return redirect
+
+
+@router.get("/oidc/callback", responses=ERROR_RESPONSES)
+def oidc_callback(
+    request: Request,
+    code: Annotated[str, Query(min_length=1, max_length=1024)],
+    state: Annotated[str, Query(min_length=1, max_length=256)],
+    service: Annotated[OidcService, Depends(get_oidc_service)],
+    settings: Annotated[Settings, Depends(get_runtime_settings)],
+    x_forwarded_for: Annotated[str, Header()] = "",
+    user_agent: Annotated[str, Header()] = "",
+) -> Response:
+    """Verify the flow, resolve/provision the identity, hand off to the web page.
+
+    Every failure is a 302 to ``{public_web_url}/oidc/complete?error=<CODE>``
+    with a stable code; never a raw IdP error.
+    """
+
+    web_base = settings.public_web_url.rstrip("/")
+    redirect: RedirectResponse
+    try:
+        cookie = request.cookies.get(OIDC_FLOW_COOKIE)
+        if not cookie:
+            from odp_db.oidc_service import OidcFlowError
+
+            raise OidcFlowError()
+        flow = service.decode_flow_cookie(cookie, state=state)
+        tokens = service.exchange_code(code, flow)
+        claims = service.verify_id_token(tokens["id_token"], expected_nonce=flow.nonce)
+        issued = service.login_from_claims(
+            claims,
+            ip=x_forwarded_for or None,
+            ua=user_agent or None,
+        )
+        service.session.commit()
+        login_code = service.issue_login_code(
+            access_token=issued.access_token,
+            refresh_token=issued.refresh_token,
+            access_expires_in=issued.access_expires_in,
+        )
+        service.session.commit()
+        redirect = RedirectResponse(
+            f"{web_base}/oidc/complete?code={quote(login_code)}", status_code=302
+        )
+    except AuthServiceError as exc:
+        service.session.rollback()
+        redirect = RedirectResponse(
+            f"{web_base}/oidc/complete?error={quote(exc.code)}", status_code=302
+        )
+    redirect.headers["Cache-Control"] = "no-store"
+    redirect.delete_cookie(OIDC_FLOW_COOKIE, path=_OIDC_FLOW_COOKIE_PATH)
+    return redirect
+
+
+@router.post("/oidc/complete", response_model=TokenResponse, responses=ERROR_RESPONSES)
+def oidc_complete(
+    payload: OidcCompleteRequest,
+    service: Annotated[OidcService, Depends(get_oidc_service)],
+) -> TokenResponse:
+    """Web BFF trade-in: one-time code → TokenResponse (web then seeds cookies)."""
+
+    redeemed = service.redeem_login_code(payload.code)
+    service.session.commit()
+    return TokenResponse(
+        access_token=redeemed.access_token,
+        refresh_token=redeemed.refresh_token,
+        access_expires_in=redeemed.access_expires_in,
+        session_id=redeemed.session_id,
+        user_id=redeemed.user_id,
+        tenant_id=redeemed.tenant_id,
+        roles=redeemed.roles,
+    )
+
+
+@router.post("/oidc/bind", status_code=204, responses=ERROR_RESPONSES)
+def oidc_bind(
+    payload: OidcBindRequest,
+    auth: Annotated[AuthService, Depends(get_auth_service)],
+    service: Annotated[OidcService, Depends(get_oidc_service)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> Response:
+    """Explicit identity binding: bearer user, and the IdP email must match."""
+
+    principal = auth.require_bearer_principal(authorization)
+    user = auth._user_of(principal)  # noqa: SLF001  (session-internal lookup, same pattern as revoke)
+    tenant_id = principal.tenant_id
+    service.bind_identity(user, payload.id_token, tenant_id=tenant_id)
+    auth.session.commit()
     return Response(status_code=204)
 
 

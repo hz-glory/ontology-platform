@@ -58,6 +58,16 @@ class Settings(BaseSettings):
     login_rate_limit_attempts: int = Field(default=10, gt=0)
     login_rate_limit_window_seconds: int = Field(default=60, gt=0)
 
+    # OIDC login (E4-T10): exactly one active provider. An empty issuer
+    # disables OIDC endpoints (stable OIDC_NOT_CONFIGURED error).
+    oidc_issuer: str = ""  # e.g. https://accounts.google.com
+    oidc_client_id: str = ""
+    oidc_client_secret: str = ""
+    # Defaults to ``{public_api_url}/api/v1/auth/oidc/callback`` when empty.
+    oidc_redirect_uri: str = ""
+    oidc_scopes: str = "openid email profile"
+    oidc_http_timeout: float = Field(default=10.0, gt=0, le=60)
+
     # Transactional email. "smtp" is used by local MailHog and production SMTP;
     # "console" is a development fallback that logs the message instead.
     email_backend: Literal["smtp", "console"] = "smtp"

@@ -1603,3 +1603,25 @@ class LoginAttempt(Base):
     attempted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class OidcLoginCode(Base):
+    """One-time handoff code from the backend OIDC callback to the web BFF.
+
+    The OIDC callback cannot set the web origin's session cookies directly
+    (different host), so it stores the freshly issued token pair behind a
+    single-use random code and 302s the browser to the web handoff page.
+    Only the SHA-256 hash of the code is stored.
+    """
+
+    __tablename__ = "oidc_login_codes"
+
+    code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    access_token: Mapped[str] = mapped_column(Text, nullable=False)
+    refresh_token: Mapped[str] = mapped_column(Text, nullable=False)
+    access_expires_in: Mapped[int] = mapped_column(Integer, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

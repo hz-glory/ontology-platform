@@ -1254,10 +1254,10 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - 成员页：列表、邀请、改角色、移除、最后 owner 提示；组页：CRUD、成员多选；项目页：列表、创建（模板）、重命名、归档。
   - 当前用户菜单：资料、会话列表与撤销、登出。（会话撤销经 DELETE /auth/me/sessions；修 BFF 204 带 body 的 bug。）
   - 写操作统一走 BFF 代理（服务端持 cookie bearer），错误按 code 内联展示；viewer/auditor 不显示管理入口（canManage 门控）。
-- [ ] **E4-T10：OIDC 登录（Google / Microsoft / Keycloak）**
-  - `GET /auth/oidc/authorize` + `GET /auth/oidc/callback`，授权码 + PKCE + state/nonce；issuer/discovery/client 配置由环境变量提供。
-  - 首次登录按 `(issuer, subject)` 创建 identity；已验证邮箱自动建 user 并进入 onboarding；邮箱冲突需显式绑定，禁止静默接管。
-  - 登出只撤销本地会话；错误回调返回稳定错误码；用本地 stub issuer 做集成测试。
+- [x] **E4-T10：OIDC 登录（Google / Microsoft / Keycloak）**（2026-11-12 完成，见 §9.46）
+  - `GET /auth/oidc/authorize` + `GET /auth/oidc/callback`，授权码 + PKCE + state/nonce；issuer/discovery/client 配置由环境变量提供（单 active provider，未配置返回稳定错误）。
+  - 首次登录按 `(issuer, subject)` 创建 identity；已验证邮箱自动建 user 并进入 onboarding（register 等价供给：租户+默认项目+owner）；邮箱冲突需显式绑定（POST /auth/oidc/bind），禁止静默接管（EMAIL_CONFLICT）。
+  - 登出只撤销本地会话；错误回调 302 返回稳定错误码；本地 stub issuer（httpx.MockTransport + 真签 RS256）做集成测试 + live 冒烟。
 - [ ] **E4-T11：E4 验收与收口**
   - 真实 PostgreSQL 验收：注册→验证→登录→刷新旋转→登出→邀请→角色变更→组权限→移除成员会话失效→非成员 404→项目上限/归档只读→onboarding 闭环。
   - 迁移全新库往返、seed 幂等、Web 浏览器 E2E（Cookie 会话，无 dev context）、生产 `AUTH_MODE=dev` 拒绝校验。
@@ -1649,6 +1649,28 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.46 D9-T10（E4-T10）交付记录：OIDC 登录（授权码 + PKCE + 首登供给 + 显式绑定）（2026-11-12）
+
+**后端**：
+
+- `packages/core/odp_core/settings.py`：单 active provider 配置 `OIDC_ISSUER/CLIENT_ID/CLIENT_SECRET/REDIRECT_URI/SCOPES/HTTP_TIMEOUT`；redirect_uri 默认 `{public_api_url}/api/v1/auth/oidc/callback`。未配置时 `GET /auth/oidc/status` 返回 `{enabled:false}`、authorize 返回 404 `OIDC_NOT_CONFIGURED`（live 验证）。
+- `packages/db/odp_db/oidc_service.py`（新）+ `0018_oidc_login_codes` migration：
+  - authorize：`state/nonce/PKCE(code_verifier)` 打包成 HS256 签名 flow cookie（HttpOnly、SameSite=Lax、Path=/api/v1/auth/oidc、600s），302 到 IdP（S256 challenge）。
+  - callback：验 flow cookie（state 常量时间比较）→ token 交换（client_secret + verifier）→ JWKS RS256 验签 id_token（iss/aud/exp/iat/sub + nonce）→ 按 `(issuer, subject)` 查 `UserIdentity`。
+  - 首登供给：命中 identity 直接签发会话；未命中且 id_token 带已验证 email 且无同名用户 → register 等价供给（active user + tenant + main project + owner membership + identity，audit `user.registered`/`tenant.created` 带 `source:oidc`，slug 冲突自动加后缀）；email 已有用户 → 302 回 web 带 `EMAIL_CONFLICT`（禁止静默接管）；email 缺失/未验证 → `OIDC_EMAIL_UNAVAILABLE`。
+  - one-time code：新表 `oidc_login_codes`（code_hash PK、token 对、60s、used_at 一次性）；callback 302 回 `{public_web_url}/oidc/complete?code=<one-time>`；`POST /auth/oidc/complete {code}` → TokenResponse（含 sid/uid/tid/roles，从 access token 解回）。所有 callback 错误统一 302 `?error=<STABLE_CODE>`，不透出 IdP 原始错误。
+  - bind：`POST /auth/oidc/bind {idToken}`（bearer 用户，IdP email 与账号 email 完全一致才建 identity；不匹配 409 EMAIL_CONFLICT；重复绑定幂等）。
+- 路由（auth.py）：`oidc/status`、`oidc/authorize`、`oidc/callback`、`oidc/complete`、`oidc/bind` 五端点；依赖注入 `get_oidc_service`（与 get_session 共享 request-scoped session）。
+- **依赖**：`cryptography>=42,<49`（50.x 只发 arm64 mac wheel，x86_64 机器会退化到 sdist 现场编译而挂死；48.0.1 有 universal2 wheel）。本机安装被 files.pythonhosted.org 极慢卡住多轮——用清华镜像直接下载 lock 里的 wheel 文件再 `uv pip install` 解掉。
+
+**Web**：
+
+- `/login`：SSR 探测 `oidc/status`，enabled 才显示「使用企业账号（OIDC）登录」（直链后端 authorize）。
+- `/oidc/complete` 交接页：code → POST BFF `/api/auth/oidc/complete` → 种 `odp_at/odp_rt` → 跳 /onboarding（useRef 防 StrictMode 双提交烧掉一次性 code）；error → 稳定码文案表（EMAIL_CONFLICT 指引显式绑定）。
+- BFF catch-all：白名单改按 join("/") 匹配，新增 `oidc/complete`（SESSION_ISSUING 语义，复用 `withSessionCookies`）；`errorMessage/postJson` 抽到 `auth-client.ts` 共用。
+
+**验证**：`tests/test_oidc_pg.py` 7 passed（stub issuer = httpx.MockTransport + 真签 RS256 id_token）：PKCE/state 参数形状、首登供给（user+tenant+main project+owner+identity+审计）、二次登录复用、one-time code 重放 400、state 缺失/篡改 → OIDC_STATE_MISMATCH、未验证 email → OIDC_EMAIL_UNAVAILABLE、EMAIL_CONFLICT + 显式绑定成功 + 绑定邮箱不匹配 409。全量 pytest 613 passed、mypy/ruff clean、`make web-check` 全绿。**live 冒烟**（本地 stub issuer :9000 + AUTH_MODE=dev 栈）：curl cookie jar 走完 authorize→IdP→callback→complete→me 全链路，OIDC 用户 active/emailVerifiedAt/tenantId 齐备，SSR `/w/live-oidc/settings` 200，onboarding 门禁 200，二次登录同 userId，code 重放 400，`/oidc/complete?error=EMAIL_CONFLICT` 渲染绑定指引；live 数据已清理，栈恢复 dev 默认（OIDC 未配置 → enabled:false）。
+
 ### 9.45 D9-T9（E4-T9）交付记录：成员/组/项目设置 Web UI（2026-11-12）
 
 **页面**（设置区共用 `components/settings/SettingsShell.tsx`，导航：租户信息/成员/组/项目/我的账号；App Router layout 无法接收 active props，故每页直接渲染 shell）：
@@ -1994,7 +2016,7 @@ npm run build
 
 ### 延后（不是取消）
 
-- [ ] D9 T1–T9 认证/租户/成员/组/项目/Web BFF/设置 UI（T1–T9 已完成，2026-11-12）；T10 起：OIDC 登录、E4 验收收口
+- [ ] D9 T1–T10 认证/租户/成员/组/项目/Web BFF/设置 UI/OIDC 登录（T1–T10 已完成，2026-11-12）；T11 起：E4 验收收口
 - [ ] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`
 - [ ] 审批箱 UI / 高风险自批限制
 - [ ] REST OpenAPI / API Key / FDE support / Helm / 监控 / 备份 / 压测
