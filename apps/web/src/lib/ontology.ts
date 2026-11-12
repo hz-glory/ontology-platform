@@ -15,6 +15,8 @@ import type {
   ObjectTypeIndex,
   VersionSummary,
 } from "@/lib/api";
+import { authEnforced } from "@/lib/session";
+import { fetchSessionContext } from "@/lib/session-context";
 import type { SharedPropertyType } from "@/lib/object-data";
 
 export const SEED_TENANT_SLUG = "acme";
@@ -25,7 +27,14 @@ export const SEED_PROJECT_SLUG = "retail-supply-chain";
 export const DEMO_TENANT_SLUG = SEED_TENANT_SLUG;
 export const DEMO_PROJECT_SLUG = "manufacturing-demo";
 
-export const getDevContext = cache(fetchDevContext);
+// 会话上下文：认证模式（AUTH_ENFORCE=1 或 AUTH_MODE=jwt）下用会话 cookie 解析
+// 等价 DevContext；dev 模式仍走 dev-context 端点。
+export const getDevContext = cache(async (tenantSlug: string, projectSlug: string) => {
+  if (authEnforced()) {
+    return fetchSessionContext(tenantSlug, projectSlug);
+  }
+  return fetchDevContext(tenantSlug, projectSlug);
+});
 
 export const getObjectTypes = cache(async (projectId: string): Promise<ObjectTypeIndex[]> => {
   return (await fetchObjectTypes(projectId)).objectTypes;
@@ -146,6 +155,11 @@ export const SEED_EDITOR_PATH = `${SEED_ONTOLOGY_PATH}/editor`;
 
 export const getDemoPath = cache(async (): Promise<string> => {
   try {
+    // jwt/enforce 模式下 demo 入口也依赖会话（fetchDevContext 会 404），
+    // 直接跳登录让会话解析走统一链路。
+    if (authEnforced()) {
+      return "/login";
+    }
     const context = await fetchDevContext(DEMO_TENANT_SLUG, DEMO_PROJECT_SLUG);
     return ontologyBasePath(context.tenant.slug, context.project.slug);
   } catch {

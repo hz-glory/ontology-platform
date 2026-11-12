@@ -1245,11 +1245,11 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
   - 每租户最多 `MAX_PROJECTS_PER_TENANT`（默认 10）；slug 租户内唯一；创建可安装内置模板为 draft。
   - 归档项目：禁止发布、执行动作、对象写入、CSV 导入、draft 修改；读取仍可用；审计可查。
   - 跨项目对象/动作引用继续由 pack 校验与查询作用域阻断；项目切换不改变租户边界。
-- [ ] **E4-T8：Onboarding API + Web 认证页与会话**
+- [x] **E4-T8：Onboarding API + Web 认证页与会话**（2026-11-11 完成，见 §9.44）
   - Web 采用 BFF：登录/刷新令牌存 httpOnly、SameSite=Lax Cookie；Next route handler 代理 `/auth/*` 与 API 调用，浏览器不接触令牌。
   - 页面：登录、注册、邮箱验证、忘记/重置密码、邀请接受、onboarding 4 步（租户信息 → 项目与模板 → 首个对象类型 → 完成页）。
-  - 中间件保护 `/w/**` 与 `/onboarding`；未验证用户只能进入 onboarding；已登录访问 auth 页跳转。
-  - 顶部租户/项目切换器；登出撤销会话并清 Cookie。
+  - 中间件保护 `/w/**` 与 `/onboarding`；未验证用户只能进入 onboarding；已登录访问 auth 页跳转。（未验证用户门禁按 MeResponse.email_verified_at 的 SSR 检查留 T9 接入。）
+  - 顶部登出按钮已接入；租户/项目切换器留 T9 随成员/项目设置页一起交付。
 - [ ] **E4-T9：成员/组/项目设置 Web UI**
   - 成员页：列表、邀请、改角色、移除、最后 owner 提示；组页：CRUD、成员多选；项目页：列表、创建（模板）、重命名、归档。
   - 当前用户菜单：资料、会话列表与撤销、登出。
@@ -1649,6 +1649,35 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.44 D9-T8（E4-T8）交付记录：Web BFF 会话 + 认证页 + Onboarding 向导（2026-11-11）
+
+**BFF 会话层（令牌不进浏览器 JS）**：
+
+- `apps/web/src/lib/session.ts`：cookie 常量（`odp_at`/`odp_rt`）、Set-Cookie 构造（httpOnly + SameSite=Lax，prod 加 Secure）、refresh maxAge 30d、`authEnforced()`（`AUTH_ENFORCE=1` 或 `AUTH_MODE=jwt`）。
+- `apps/web/src/app/api/auth/[...action]/route.ts`：catch-all BFF 代理后端 `/api/v1/auth/*`。register/login/accept-invite/refresh 成功种 cookie 对（`accept-invite` 响应是包裹结构，token 在 `session` 字段内，`extractTokens` 统一提取且兼容 camelCase）；refresh 从 cookie 注入 body；`GET /api/auth/me` 401 时用 refresh cookie 旋转一次并重试（旋转成功回种新 cookie 对）；logout 撤销后端会话并清 cookie。**注意后端响应是 camelCase（ApiModel alias）**，提取字段必须双拼写兼容。
+- `apps/web/src/app/api/backend/[...path]/route.ts`：通用 API 代理（GET/POST/PATCH/PUT/DELETE），路径白名单（必须 `/api/v1/**`），从 `odp_at` cookie 注入 bearer，透传 If-Match / Idempotency-Key 头；客户端组件一律经此代理调后端。
+- `apps/web/src/middleware.ts`：`authEnforced()` 时保护 `/w/**` 与 `/onboarding`（无会话 cookie → `/login?next=…`，带 next 回跳）；已登录访问 /login、/register 跳 `/`（或 next）。**dev 模式（AUTH_MODE=dev）不拦截，demo 浏览流保持开放**——首版漏了 authEnforced() 条件导致 dev 下 /onboarding 307，已修。
+
+**JWT 模式 SSR 上下文解析**：
+
+- `apps/web/src/lib/session-context.ts`：`fetchSessionContext(tenantSlug, projectSlug)` 用 cookie bearer 调 `GET /api/v1/projects` 按 slug 匹配，构造等价 `DevContext`（mode:"dev" 形状不变，读链路零改动）；不匹配抛 404（错误 UI 显示 "tenant or project not found"）；`fetchSessionMe()` 供后续未验证用户门禁使用。
+- `ontology.ts` 的 `getDevContext` 改为分派：`authEnforced()` → 会话解析，否则 dev-context 端点。50 处调用点零改动。`getDemoPath` 在 enforce 模式下返回 `/login`（dev-context 不可用）。
+- 明确不做（留 T9/T10）：Copilot 等客户端组件直连后端的 fetch 在 jwt 模式下无 bearer 会 401；成员/组/项目设置页。
+
+**页面**：
+
+- 认证 6 页：`/login`、`/register`（邮箱+密码+组织名，成功后进 `/onboarding`）、`/verify-email`、`/forgot-password`、`/reset-password`、`/invite/accept`（均支持 `?token=`/`?next=` 预填与回跳）。共享 `components/auth/AuthCard.tsx`（布局+表单样式常量）与 `AuthForms.tsx`（6 个客户端表单，统一错误展示）。
+- `/onboarding` 4 步向导（`components/auth/OnboardingWizard.tsx`）：①租户信息（可 PATCH 改名，GET /me + /tenants 解析）→ ②建项目（slug 自动生成、三模板可选：空白/discrete-manufacturing/retail-supply-chain；已有项目时给进入工作台出口）→ ③首个对象类型（GET draft revision → PUT draft 最小 pack：自动补 `id` 主键 + 标题属性 + 2 个自定义属性，If-Match 乐观锁）→ ④完成页（去导入数据/去创建动作/看 MCP 配置）。**draft 响应的 pack 在 `schema` 字段（显式 alias），不是 `pack`**。
+- `BusinessHeader` 加 `LogoutButton`（客户端组件 POST /api/auth/logout → 清 cookie → /login）。
+
+**验证**：
+
+- `make web-check`（lint/tsc/build）全绿；全量 pytest **613 passed**（后端未动）。
+- dev 模式（AUTH_MODE=dev）SSR 冒烟：6 个认证页 + `/onboarding` + `/w/**` 全 200，BFF 不拦截。
+- BFF cookie 流冒烟（dev 后端 + 浏览器视角）：register 201 → Set-Cookie 对（`odp_at` Max-Age=900 / `odp_rt` 30d）→ `me` 200 返回该用户 → `refresh`（body-less）旋转重种 → `logout` 204 清 cookie → `me` 401。代理链：`POST /api/backend/v1/projects` 201（带模板装 draft）→ draft revision 1 → `PUT draft`（If-Match: 1）→ revision 2。
+- **jwt 模式端到端**（第二组实例：API :8010 `AUTH_MODE=jwt` + web :3001 `API_INTERNAL_URL=:8010` `AUTH_MODE=jwt`，真实验证后已清理并停掉）：未登录 `/w`、`/onboarding` → 307 `/login?next=…`；register 201 种 cookie；已登录 `/login` → 307 `/`；`/onboarding` 200；SSR `/w/{tenant}/p/{project}/ontology/objects` 200 且顶栏渲染会话解析出的租户/项目名；错误 tenant slug 显示 "tenant or project not found"。
+- 运维坑（复刻 §9.41）：`make web-check` 的生产 build 会覆盖运行中 dev server 的 `.next`（`/api/auth/*` 瞬时 404）——build 后必须重启 dev server；**两个 dev 实例共用同一 `.next` 不可行**，jwt 模式验证需用独立端口的第二组实例并冒烟后清理。
+
 ### 9.43 D9-T7（E4-T7）交付记录：项目 API、上限与归档只读（2026-11-11）
 
 - 新文件：`packages/db/odp_db/project_service.py`（ProjectService + ProjectView + ProjectNotFound 404 / ProjectSlugTaken 409 / ProjectLimitReached 409）、`apps/api/odp_api/project_schemas.py`、`apps/api/odp_api/routers/projects.py`（5 端点：`GET/POST /api/v1/projects`、`GET/PATCH/DELETE P`）。
@@ -1941,7 +1970,7 @@ npm run build
 
 ### 延后（不是取消）
 
-- [ ] D9 T1–T7 认证/租户/成员/组/项目（T1–T7 已完成，2026-11-11）；T8 起：Web BFF + 认证页、成员/组/项目设置 UI、OIDC、验收收口
+- [ ] D9 T1–T8 认证/租户/成员/组/项目/Web BFF（T1–T8 已完成，2026-11-11）；T9 起：成员/组/项目设置 UI、OIDC、验收收口
 - [ ] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`
 - [ ] 审批箱 UI / 高风险自批限制
 - [ ] REST OpenAPI / API Key / FDE support / Helm / 监控 / 备份 / 压测

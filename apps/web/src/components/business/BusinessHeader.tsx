@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { LogoutButton } from "@/components/auth/LogoutButton";
 import { controlTowerPath, orderListPath, qualityPath, supplyRiskPath } from "@/lib/ontology";
 
 export type BusinessNavKey =
@@ -76,7 +77,10 @@ export function BusinessHeader({
           </Link>
           <span className="text-white/20">/</span>
           <span className="text-white/55">{appLabel}</span>
-          {badge ? <span className="ml-auto">{badge}</span> : null}
+          <span className="ml-auto flex items-center gap-2">
+            {badge}
+            <LogoutButton />
+          </span>
         </div>
 
         <div className="mt-6 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
