@@ -296,6 +296,7 @@ export type ActionApproval = {
   timeout: string | null;
   requestedBy: string;
   decidedAt: string | null;
+  riskTier: string | null;
 };
 
 export type ActionExecution = {
@@ -1073,6 +1074,58 @@ export async function replayOutboxEvent(
       eventId,
     )}/replay`,
     { method: "POST" },
+  );
+}
+
+export async function fetchApprovalInbox(
+  projectId: string,
+  options: { limit?: number; offset?: number } = {},
+): Promise<ActionExecutionListResponse> {
+  const params = new URLSearchParams();
+  params.set("limit", String(options.limit ?? 50));
+  params.set("offset", String(options.offset ?? 0));
+  return requestJson<ActionExecutionListResponse>(
+    `/api/v1/projects/${encodeURIComponent(
+      projectId,
+    )}/action-executions/inbox?${params.toString()}`,
+  );
+}
+
+export type ActionDecisionRequest = {
+  comment?: string;
+};
+
+export async function approveExecution(
+  projectId: string,
+  executionId: string,
+  request: ActionDecisionRequest = {},
+): Promise<ActionExecution> {
+  return requestJson<ActionExecution>(
+    `/api/v1/projects/${encodeURIComponent(
+      projectId,
+    )}/action-executions/${encodeURIComponent(executionId)}/approve`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+    },
+  );
+}
+
+export async function rejectExecution(
+  projectId: string,
+  executionId: string,
+  request: ActionDecisionRequest = {},
+): Promise<ActionExecution> {
+  return requestJson<ActionExecution>(
+    `/api/v1/projects/${encodeURIComponent(
+      projectId,
+    )}/action-executions/${encodeURIComponent(executionId)}/reject`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+    },
   );
 }
 

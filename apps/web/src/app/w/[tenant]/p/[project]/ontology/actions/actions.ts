@@ -3,9 +3,11 @@
 import { revalidatePath } from "next/cache";
 
 import {
+  approveExecution,
   executeAction,
   isApiError,
   previewAction,
+  rejectExecution,
   replayOutboxEvent,
 } from "@/lib/api";
 import type { ActionExecution, ActionPreview, OutboxEvent } from "@/lib/api";
@@ -76,6 +78,50 @@ export async function replayExecutionOutboxEventAction(input: {
     const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
     revalidatePath(`${basePath}/actions/executions/${input.executionId}`);
     return { ok: true, data: event };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function approveExecutionEntryAction(input: {
+  tenant: string;
+  project: string;
+  executionId: string;
+  comment?: string;
+}): Promise<ActionRequestResult<ActionExecution>> {
+  try {
+    const context = await getDevContext(input.tenant, input.project);
+    const execution = await approveExecution(
+      context.project.id,
+      input.executionId,
+      { comment: input.comment },
+    );
+    const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
+    revalidatePath(`${basePath}/actions/executions/${input.executionId}`);
+    revalidatePath(`${basePath}/actions/approvals`);
+    return { ok: true, data: execution };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function rejectExecutionEntryAction(input: {
+  tenant: string;
+  project: string;
+  executionId: string;
+  comment?: string;
+}): Promise<ActionRequestResult<ActionExecution>> {
+  try {
+    const context = await getDevContext(input.tenant, input.project);
+    const execution = await rejectExecution(
+      context.project.id,
+      input.executionId,
+      { comment: input.comment },
+    );
+    const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
+    revalidatePath(`${basePath}/actions/executions/${input.executionId}`);
+    revalidatePath(`${basePath}/actions/approvals`);
+    return { ok: true, data: execution };
   } catch (error) {
     return failure(error);
   }

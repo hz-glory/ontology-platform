@@ -245,6 +245,7 @@ class ActionApprovalResponse(ApiModel):
     timeout: str | None = None
     requested_by: str
     decided_at: datetime | None = None
+    risk_tier: str | None = None
 
 
 class ActionExecutionResponse(ApiModel):

@@ -704,6 +704,9 @@ class ActionApproval(TimestampMixin, Base):
     )
     timeout: Mapped[str | None] = mapped_column(String(32), nullable=True)
     requested_by_subject: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Governance risk tier snapshot taken at request time; the Web approval
+    # inbox uses it to surface the self-approval guard for high/critical risk.
+    risk_tier: Mapped[str | None] = mapped_column(String(24), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 

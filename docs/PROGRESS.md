@@ -21,6 +21,13 @@
 
 ### 本轮已完成
 
+- **审批箱 Web UI + 高风险自批限制透出（2026-11-14，§9.49）**
+  - 迁移 `0019_approval_risk_tier`（`action_approvals.risk_tier` + backfill）；创建审批快照 risk_tier，API/视图透出 `riskTier`。
+  - 新页面审批箱 `/ontology/actions/approvals`（卡片列表 + 风险 badge + quorum 进度 + 批准/拒绝按钮）；执行详情审批面板接入真按钮替换 E5 note；动作目录/执行日志页加入口。
+  - 高风险自批限制三层透出：禁用态说明（Web）、SELF_APPROVAL_FORBIDDEN 403（API/服务层，逻辑不变）、E3 验收断言 riskTier。
+  - `make check` 627 passed + `make web-check` + live 冒烟（QuarantineBatch → inbox → 页面 200 → 自批 403）。
+  - 快照 meta 随 0019 刷新（demo-reset 慢路径退化教训记录在 §9.49）。
+
 - **维护轮：PostgreSQL datadir 迁出 /tmp（`~/.odp/pgdata`）+ demo 快照随 0018 重建（2026-11-14，§9.48）**
   - `/tmp` 清理器再次清掉 pg 数据目录；用 uv 缓存的 PostgreSQL 16.2 + 快照 pg_restore + 补迁移 0018 完整恢复（~5 分钟，无全量重建），verify 全对（210,474 对象）。
   - datadir 固定到 `~/.odp/pgdata`（TCP :5432 + socket /tmp，兼容既有 URL）；`make demo-snapshot` 刷到 0018，`make demo-reset` 快路径 27.8s。
@@ -1662,6 +1669,29 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.49 交付记录：审批箱 Web UI + 高风险自批限制透出（2026-11-14）
+
+**目标**：审批治理闭环上 Web——审批箱页 + 执行详情审批按钮 + 风险等级透出（延后清单第一项）。
+
+**后端**（迁移 `0019_approval_risk_tier`）：
+- `action_approvals` 加 `risk_tier` String(24) nullable 列；upgrade 含 backfill（从 `action_executions.action_config->governance->riskTier` 回填存量审批）；downgrade drop column。
+- 创建审批时快照 `risk_tier=contract.risk_tier`；`ActionApprovalView`/`to_dict` 加 `riskTier`；API `ActionApprovalResponse` 加 `risk_tier`。`_forbid_self_approval` 逻辑不变（仍读 execution.action_config），risk_tier 仅用于展示。
+
+**Web**：
+- `lib/api.ts`：`fetchApprovalInbox`（GET inbox）、`approveExecution`/`rejectExecution`（POST，`ActionDecisionRequest`）；`ActionApproval` 类型加 `riskTier`。
+- server actions：`approveExecutionEntryAction`/`rejectExecutionEntryAction`（getDevContext → lib/api → revalidate 详情+审批箱）。
+- 新页面 `ontology/actions/approvals/page.tsx`：inbox 卡片列表（动作/目标/申请人/风险 badge/角色组/timeout/quorum 进度条）+ 每项审批决策按钮。
+- 客户端组件 `ApprovalDecisionButtons`：意见输入 + 批准/拒绝（useTransition + router.refresh + 错误 code 展示）；**自批限制透出**：`riskTier ∈ {high,critical}` 且 `requestedBy === "development-owner"`（dev 模式当前 subject）→ 按钮替换为禁用态说明 `SELF_APPROVAL_FORBIDDEN`。dev 模式所有动作申请人都是 development-owner，故高风险动作在 Web 恒不可自批——禁用态即治理演示。
+- 执行详情页审批面板：E5 note（「审批操作在 E5 提供 Web 入口」）替换为真按钮（pending 时）+ riskTier badge。
+- 导航：动作目录页与执行日志页 header 加「审批箱」入口。
+
+**验证**：
+- `make check`（ODP_TEST_DATABASE_URL 指向 host=/tmp）**627 passed**；E3 验收 `test_acceptance_approval_executes_exactly_once` 加断言 `approval.riskTier == "high"`；`alembic check` 无漂移；两库 upgrade head。
+- `make web-check` 通过（ESLint 无警告 + 类型检查 + build）。
+- live 冒烟（制造 pack `QuarantineBatch`，riskTier=high）：execute → `pending_approval`；inbox API 含 `riskTier:high`；审批箱页 200 渲染风险 badge + 禁止自批 badge；执行详情页 200 渲染 `SELF_APPROVAL_FORBIDDEN` 禁用态；API 自批 → **403 SELF_APPROVAL_FORBIDDEN**。
+
+**插曲（快照 meta 漂移导致 demo-reset 走慢路径）**：加迁移 0019 后快照 meta（0018）≠ head（0019），`demo-reset` 静默退化为全量重建慢路径，两次超时被打断留下半恢复态。教训：**每加一个迁移就要 `make demo-snapshot` 刷 meta**；恢复用「pg_restore 快照 + 补迁移 + demo-snapshot 刷 meta」三步（~1 分钟）而非硬扛慢路径。快照已刷到 `0019_approval_risk_tier`，`demo-reset` 快路径 23.3s 复验。
+
 ### 9.48 维护交付记录：PostgreSQL datadir 迁出 /tmp + 快照随 0018 重建（2026-11-14）
 
 **事故**：`/tmp` 清理器再次清掉 `/tmp/odp-pgdata`（本地 PostgreSQL 16 数据目录，全库丢失；上次同类事故见 §2 记录）。按既有快照+HA 机制完整恢复，并把遗留提示落实：**datadir 迁到 `~/.odp/pgdata`，不再放 /tmp**。
@@ -2085,6 +2115,6 @@ npm run build
 ### 延后（不是取消）
 
 - [x] D9 T1–T11 认证/租户/成员/组/项目/Web BFF/设置 UI/OIDC 登录/E4 验收收口（全部完成，2026-11-13）
-- [x] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`。（2026-11-14 已随 0018 重建；同轮把 datadir 迁到 `~/.odp/pgdata`，见 §9.48）
-- [ ] 审批箱 UI / 高风险自批限制
+- [x] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`。（2026-11-14 已随 0018 重建；同轮把 datadir 迁到 `~/.odp/pgdata`，见 §9.48。**§9.49 教训：加迁移后不刷 meta 会让 demo-reset 静默退化到慢路径**——现 meta 已随 0019 刷新）
+- [x] 审批箱 UI / 高风险自批限制（§9.49：inbox 页 + 执行详情审批按钮 + `risk_tier` 透出；dev 模式高风险动作 Web 恒不可自批，禁用态即治理演示）
 - [ ] REST OpenAPI / API Key / FDE support / Helm / 监控 / 备份 / 压测

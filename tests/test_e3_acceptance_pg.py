@@ -687,6 +687,7 @@ def test_acceptance_approval_executes_exactly_once(
     assert execution["status"] == "pending_approval"
     assert execution["approval"]["status"] == "pending"
     assert execution["approval"]["quorum"] == 1
+    assert execution["approval"]["riskTier"] == "high"
 
     refund = _object(acceptance, "Refund", "RF-A4")
     assert refund["revision"] == 1

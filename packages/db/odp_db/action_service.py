@@ -409,6 +409,7 @@ class ActionApprovalView:
     timeout: str | None
     requested_by: str
     decided_at: datetime | None
+    risk_tier: str | None = None
 
     @classmethod
     def from_record(cls, record: ActionApproval) -> ActionApprovalView:
@@ -422,6 +423,7 @@ class ActionApprovalView:
             timeout=record.timeout,
             requested_by=record.requested_by_subject,
             decided_at=record.decided_at,
+            risk_tier=record.risk_tier,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -435,6 +437,7 @@ class ActionApprovalView:
             "timeout": self.timeout,
             "requestedBy": self.requested_by,
             "decidedAt": _utc(self.decided_at).isoformat() if self.decided_at else None,
+            "riskTier": self.risk_tier,
         }
 
 
@@ -846,6 +849,7 @@ class ActionService:
                     approval_count=0,
                     timeout=approval_config.get("timeout"),
                     requested_by_subject=principal.subject,
+                    risk_tier=contract.risk_tier,
                 )
                 self.session.add(approval)
                 self.session.flush()

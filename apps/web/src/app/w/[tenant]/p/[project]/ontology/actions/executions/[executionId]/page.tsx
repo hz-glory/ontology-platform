@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Badge, PageHeader, Panel, StatusBadge } from "@/components/ontology/ui";
+import { ApprovalDecisionButtons } from "@/components/ontology/actions/ApprovalDecisionButtons";
 import { OutboxReplayButton } from "@/components/ontology/actions/OutboxReplayButton";
 import {
   fetchActionExecution,
@@ -307,6 +308,18 @@ export default async function ExecutionDetailPage({
                   <Badge>
                     {execution.approval.approvalCount}/{execution.approval.quorum}
                   </Badge>
+                  {execution.approval.riskTier ? (
+                    <Badge
+                      tone={
+                        execution.approval.riskTier === "high" ||
+                        execution.approval.riskTier === "critical"
+                          ? "danger"
+                          : "warning"
+                      }
+                    >
+                      风险 {execution.approval.riskTier}
+                    </Badge>
+                  ) : null}
                 </div>
                 <p className="text-xs leading-5 text-ink/55">
                   申请人 {execution.approval.requestedBy}
@@ -331,9 +344,19 @@ export default async function ExecutionDetailPage({
                     决策时间 {formatDateTime(execution.approval.decidedAt)}
                   </p>
                 ) : null}
-                <p className="text-xs leading-5 text-ink/45">
-                  审批操作在 E5 提供 Web 入口；当前可通过审批 API 处理。
-                </p>
+                {execution.approval.status === "pending" ? (
+                  <ApprovalDecisionButtons
+                    tenant={tenant}
+                    project={project}
+                    executionId={execution.id}
+                    requestedBy={execution.approval.requestedBy}
+                    riskTier={execution.approval.riskTier}
+                  />
+                ) : (
+                  <p className="text-xs leading-5 text-ink/45">
+                    该审批已决策，可在下方审计事件中追溯。
+                  </p>
+                )}
               </div>
             ) : (
               <p className="mt-3 text-sm text-ink/50">该执行不需要审批。</p>
