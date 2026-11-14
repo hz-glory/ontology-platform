@@ -1,0 +1,78 @@
+# 03 · 本体建模
+
+本体（Ontology）是平台的语义层：对象类型、关系类型、动作类型都在这里定义、校验、发布、版本化。
+
+## 入口与总览
+
+工作台 → **Ontology**。概览页展示当前已发布本体的构成（对象类型 / 关系类型 / 动作类型 / 查询 / 共享属性 / 接口）：
+
+![Ontology 总览](./images/07-ontology-hub.png)
+
+## 两种建模方式
+
+### 方式一：YAML 编辑器（推荐给建模者）
+
+**Ontology · 编辑** 打开 YAML draft 编辑器，左侧编辑、右侧校验结果实时更新。整个本体就是一个 YAML pack 文件，便于评审与代码化协作：
+
+![YAML 编辑器](./images/08-ontology-editor.png)
+
+一个动作类型的 YAML 片段（完整示例见 [01 平台概述](./01-platform-overview.md)）：
+
+```yaml
+- apiName: QuarantineBatch
+  displayName: 隔离批次
+  target: { objectType: Batch }
+  parameters:
+    - name: batch
+      dataType: { type: objectRef, objectType: Batch }
+      required: true
+    - name: reason
+      dataType: { type: string }
+      required: true
+  submissionCriteria:            # 提交条件（CEL 表达式）
+    - engine: cel
+      expression: "batch.status != 'scrapped' && batch.status != 'consumed'"
+      message: 已报废/已消耗的批次不能隔离。
+      severity: error
+  rules:
+    - type: modifyObject
+      object: "$batch"
+      assignments:
+        status: quarantined
+        quarantineReason: "$reason"
+  permissions:
+    execute:
+      roles: [operator]
+  governance:
+    riskTier: high
+    autonomy:
+      requiresHumanApproval: true
+      approval: { roles: [admin], quorum: 1, timeout: PT24H }
+```
+
+### 方式二：可视化表单设计器（推荐给业务建模新手）
+
+**Ontology · 设计** 提供对象类型、关系类型、动作类型、共享属性、接口的表单设计器：字段类型下拉、必填开关、CEL 条件编辑、治理配置等都是结构化表单，保存后同样写入 draft。
+
+## 校验与 Diff
+
+保存 draft 时平台做两层校验：
+
+- **结构校验**：JSON Schema（未知字段、类型错误、必填缺失直接报错并定位）。
+- **语义校验**：动作引用的对象/属性是否存在、CEL 表达式可解析、规则目标合法、治理配置完整。
+
+发布前可查看 **diff 对比**：按对象/关系/动作分组列出新增、删除、变更（属性级展开），破坏性变更（删除被引用的类型、修改主键等）会被实例感知检查拦截。
+
+## 发布与版本
+
+- **draft → publish**：一键发布生成不可变版本（version 递增），运行时读取的是已发布索引。
+- **versions**：历史版本列表，支持查看与**回滚**——回滚也是一次新发布，不破坏历史。
+- **export/import**：本体可导出为 YAML 在项目间迁移，支撑模板化实施。
+
+## 建模建议
+
+- 从核心业务名词开始（5–10 个对象类型），先跑通数据与动作闭环，再扩展。
+- 动作类型宁细勿粗：一个动作一个业务意图，治理粒度才清晰。
+- 高风险动作用 `riskTier` + `requiresHumanApproval` 声明，平台会自动接管审批流（见 [05 动作与治理](./05-actions-governance.md)）。
+
+下一章：[04 对象数据](./04-object-data.md)。

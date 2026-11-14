@@ -313,6 +313,7 @@ schema/            Ontology JSON Schemas and reference packs
 scripts/           Dev, seed, and smoke helpers
 infra/docker/      Shared Python image
 docs/              PRD, design notes, ADRs, progress
+docs/manual/       Customer usage manual with screenshots (docs/manual/README.md)
 tests/             Unit/API tests
 ```
 

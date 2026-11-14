@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **客户使用手册 v1（2026-11-14，§9.50）**
+  - `docs/manual/`：README（目录+截图约定）+ 8 章（概述/快速开始/本体建模/对象数据/动作治理/业务应用/集成/认证组织），mermaid 架构图与审批治理流程图。
+  - 16 张真实系统截图（Chrome headless 1440×1700），覆盖登录、控制塔、质量、供应风险、订单 360、本体/编辑器/数据/对象详情、动作目录/执行日志/审批箱/执行详情审批面板、集成、settings；含本轮审批箱（风险 badge + SELF_APPROVAL_FORBIDDEN 禁用态）截图。
+  - 定位：投资人推广材料 + 开源策略组成部分；**常设规则已立：每轮功能交付后同步更新手册**（README 记录截图生成命令，PROGRESS 延后清单记录规则）。
+  - README/docs 索引已加手册入口。
+
 - **审批箱 Web UI + 高风险自批限制透出（2026-11-14，§9.49）**
   - 迁移 `0019_approval_risk_tier`（`action_approvals.risk_tier` + backfill）；创建审批快照 risk_tier，API/视图透出 `riskTier`。
   - 新页面审批箱 `/ontology/actions/approvals`（卡片列表 + 风险 badge + quorum 进度 + 批准/拒绝按钮）；执行详情审批面板接入真按钮替换 E5 note；动作目录/执行日志页加入口。
@@ -1669,6 +1675,26 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.50 交付记录：客户使用手册 v1 + 产品化优先级重排（2026-11-14）
+
+**目标**：面向投资人推广与开源策略的可视化客户手册；同时按新方向重排待办——**产品化能力（功能因素）优先，容量/安全等非功能因素降级**。
+
+**手册**（`docs/manual/`）：
+- `README.md`：目录、章节导航（按角色）、功能全景、截图维护约定（含 Chrome headless 生成命令）、一句话定位。
+- `01-platform-overview.md`：平台三层价值（语义/行动/治理）、核心概念表、mermaid 架构图（四源 → 集成 → 本体 → 动作/Agent → 业务应用 + 治理底座）、**动作即契约** YAML 示例、部署形态与性能参考。
+- `02-quickstart.md`：环境要求、三步启动、工作台导航表、10 分钟体验路径。
+- `03-ontology-modeling.md`：YAML 编辑器 + 表单设计器双路径、校验/diff/发布/版本回滚、建模建议。
+- `04-object-data.md`：对象浏览器（搜索/分面/保存视图）、对象详情（revision/动作入口）、数据三来源、CSV 导入。
+- `05-actions-governance.md`：动作目录、预览执行、审批箱（风险 badge/quorum 进度/自批禁用态）、mermaid 治理流程图（权限→审批→outbox→死信重放）、补偿、治理速查表。
+- `06-business-apps.md`：控制塔/质量/供应风险/订单 360/Copilot（引用+提案+护栏）。
+- `07-integrations.md`：连接/数据集/映射/同步四步、血缘、PostgreSQL 写回、演示四源价值。
+- `08-auth-and-org.md`：邮箱+OIDC 登录、租户/项目、成员/角色/组、运行时权限表现、onboarding、审计。
+- `images/`：16 张真实截图（Chrome headless `--headless=new --window-size=1440,1700 --virtual-time-budget=9000`，dev 模式免登录直接拍工作台）。
+
+**产品化优先级重排**（§12）：新增「当前优先级」小节——功能化产品能力先做（OpenAPI → API Key+scope → FDE → 审批箱细节 → 搜索/分面增强），非功能（监控/告警、备份自动化、压测/容量、Helm）待功能化基本完成后再开始。**常设规则：每轮功能交付后同步更新手册**（新页面/新交互要截图，新概念要补章节说明）。
+
+**验证**：16 张截图逐一确认（审批箱/执行详情/控制塔等关键页内容完整）；README 与 `docs/README.md` 索引链接加入。手册纯文档轮：`make check`/`web-check` 未受影响（上轮 627 passed 基线不变）。
+
 ### 9.49 交付记录：审批箱 Web UI + 高风险自批限制透出（2026-11-14）
 
 **目标**：审批治理闭环上 Web——审批箱页 + 执行详情审批按钮 + 风险等级透出（延后清单第一项）。
@@ -2117,4 +2143,22 @@ npm run build
 - [x] D9 T1–T11 认证/租户/成员/组/项目/Web BFF/设置 UI/OIDC 登录/E4 验收收口（全部完成，2026-11-13）
 - [x] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`。（2026-11-14 已随 0018 重建；同轮把 datadir 迁到 `~/.odp/pgdata`，见 §9.48。**§9.49 教训：加迁移后不刷 meta 会让 demo-reset 静默退化到慢路径**——现 meta 已随 0019 刷新）
 - [x] 审批箱 UI / 高风险自批限制（§9.49：inbox 页 + 执行详情审批按钮 + `risk_tier` 透出；dev 模式高风险动作 Web 恒不可自批，禁用态即治理演示）
-- [ ] REST OpenAPI / API Key / FDE support / Helm / 监控 / 备份 / 压测
+- [x] 客户使用手册（§9.50：`docs/manual/` 9 篇 + 16 张截图 + mermaid 架构/治理图；**常设规则：每轮功能交付后同步更新手册**）
+
+#### 当前优先级（2026-11-14 调整）：产品化能力优先（功能因素），非功能因素降级
+
+功能化产品能力（先做）：
+
+- [ ] REST OpenAPI 文档（FastAPI 现成 schema → 暴露 + 文档页）
+- [ ] API Key + scope（程序化访问凭证；auth 基础已在 D9 就绪）
+- [ ] FDE support（首次部署体验：onboarding 向导打磨、模板选择、seed 体验）
+- [ ] 审批箱细节补全（分页、多审批人投票明细、超时自动失效的可见性）
+- [ ] D5 搜索增强 / 扩展分面（tsvector/中文分词、多值/区间分面——功能属性，可穿插）
+- [ ] 手册每轮同步更新（随各轮走，不单独占轮）
+
+非功能因素（降级，待功能化基本完成后再开始）：
+
+- [ ] 监控/告警（metrics、health 深化、SLO）
+- [ ] 备份/恢复自动化（快照机制已有，缺运维自动化）
+- [ ] 压测/容量规划（`make bench` 基线已有）
+- [ ] Helm chart / 生产部署编排（compose demo profile 已有）

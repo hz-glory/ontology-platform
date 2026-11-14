@@ -6,6 +6,7 @@ Design, product, research, and delivery documents live here. The root
 | Document | Purpose |
 |---|---|
 | [`odp-prd.md`](./odp-prd.md) | Build-ready product contract: scope, domain model, APIs, UX, milestones, operations |
+| [`manual/`](./manual/README.md) | **客户使用手册**（visual customer guide with screenshots, updated with each feature round) |
 | [`odp-solution.md`](./odp-solution.md) | Solution architecture and product strategy |
 | [`oss-landscape.md`](./oss-landscape.md) | Open-source landscape and build-vs-buy notes |
 | [`palantir-l0-basic-plan.md`](./palantir-l0-basic-plan.md) | L0 ontology primitive plan |
