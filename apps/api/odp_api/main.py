@@ -36,6 +36,56 @@ from odp_core.settings import get_settings
 
 logger = logging.getLogger(__name__)
 
+API_DESCRIPTION = """\
+Ontology Delivery Platform REST API v1.
+
+**ODP Core** keeps your data, semantics, and business actions in one ontology:
+external systems (ERP/MES/CRM/HRM, REST, CSV) are bound through integrations,
+business concepts are modeled as object/link/action types, and business happens
+as governed **actions** — preview, execute, approve, write back, compensate.
+
+## Conventions
+
+- All request/response payloads use **camelCase** JSON.
+- Errors use a uniform envelope: `{"error": {"code", "message", "details", "requestId"}}`.
+- List endpoints paginate with `limit`/`offset` and return `{items, total, limit, offset}`.
+- Write endpoints accept an optional `Idempotency-Key` header.
+
+## Authentication
+
+- `AUTH_MODE=dev` (local demo): requests resolve to an explicit development owner.
+- `AUTH_MODE=jwt` (production): bearer access tokens issued by the auth endpoints,
+  sessions refreshable and revocable; roles and groups resolved per request.
+
+## Siblings
+
+- The **MCP service** (port 8001) exposes ontology tools over JSON-RPC at `/mcp`
+  and a discoverable tool index at `/llms.txt`.
+- Interactive documentation lives at `/docs` (Swagger UI) and `/redoc`.
+"""
+
+OPENAPI_TAGS = [
+    {"name": "health", "description": "Liveness, readiness, and service metadata."},
+    {"name": "ontology", "description": "Object/link/action type drafts, validation, diff, publishing, versions, rollback, and export."},
+    {"name": "objects", "description": "Object instances: create, update, archive, search, facets, links, and object detail."},
+    {"name": "object-sets", "description": "Saved object sets (project-scoped reusable filters) and their execution."},
+    {"name": "kpis", "description": "Operational metrics (OTIF, OEE, defect rate, inventory availability, supplier fulfillment)."},
+    {"name": "actions", "description": "Published action contracts: catalog and parameter preview."},
+    {"name": "action-executions", "description": "Action execution lifecycle: submit, approval inbox, approve/reject decisions, compensation."},
+    {"name": "groups", "description": "Permission groups and membership used by action permissions and approval gates."},
+    {"name": "imports", "description": "CSV import: upload, column mapping, link materialization, progress, and error rows."},
+    {"name": "integrations", "description": "Connections, datasets, field mappings, sync scheduling, runs, lineage, and writeback."},
+    {"name": "outbox", "description": "Side-effect delivery: outbox events, delivery status, and dead-letter replay."},
+    {"name": "queries", "description": "Published query types (inline SQL / aggregates) with guardrails."},
+    {"name": "semantic-search", "description": "Vector-powered semantic search over objects."},
+    {"name": "mcp", "description": "Model Context Protocol tool registry for the agent runtime."},
+    {"name": "agent", "description": "Copilot threads and streaming turns with tool traces, citations, and action proposals."},
+    {"name": "auth", "description": "Registration, email verification, login, session refresh/revocation, invitations, and OIDC."},
+    {"name": "tenants", "description": "Tenant lifecycle, members, roles, and cross-tenant isolation."},
+    {"name": "projects", "description": "Projects inside a tenant, including archival and limits."},
+    {"name": "development", "description": "Development-only helpers (seed web context). Disabled outside AUTH_MODE=dev."},
+]
+
 
 def create_app() -> FastAPI:
     settings = get_settings()
@@ -46,9 +96,11 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="ODP Core API",
         summary="Ontology Delivery Platform API",
+        description=API_DESCRIPTION,
         version=settings.version,
         docs_url=None if settings.is_production else "/docs",
-        redoc_url=None,
+        redoc_url=None if settings.is_production else "/redoc",
+        openapi_tags=OPENAPI_TAGS,
     )
 
     register_exception_handlers(app)

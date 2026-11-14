@@ -21,6 +21,10 @@
 
 ### 本轮已完成
 
+- **REST OpenAPI 文档产品化（2026-11-14，§9.51）**
+  - API 元数据升级：markdown 描述（camelCase/错误信封/分页/幂等等约定、认证两模式、MCP 兄弟服务）、19 个 tag 分组描述、生产禁用 `/docs`+`/redoc`（dev 可用）。
+  - 手册新增 `09-api-and-mcp.md`（OpenAPI/Swagger/ReDoc 截图 + 约定速查 + MCP 工具服务）；「每轮更新手册」常设规则第一次应用。
+  - 门禁 `tests/test_openapi_docs.py` 6 项：docs/redoc 可用性、元数据与 tag 描述、关键路径存在（inbox/approve/reject/objects/imports）、camelCase 契约、每个 operation 有 tag+summary、错误信封 schema 在 components。
 - **客户使用手册 v1（2026-11-14，§9.50）**
   - `docs/manual/`：README（目录+截图约定）+ 8 章（概述/快速开始/本体建模/对象数据/动作治理/业务应用/集成/认证组织），mermaid 架构图与审批治理流程图。
   - 16 张真实系统截图（Chrome headless 1440×1700），覆盖登录、控制塔、质量、供应风险、订单 360、本体/编辑器/数据/对象详情、动作目录/执行日志/审批箱/执行详情审批面板、集成、settings；含本轮审批箱（风险 badge + SELF_APPROVAL_FORBIDDEN 禁用态）截图。
@@ -1675,6 +1679,20 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.51 交付记录：REST OpenAPI 文档产品化（2026-11-14）
+
+**目标**：产品化轨道第一项——把 106 个端点的 OpenAPI schema 变成对外的产品名片（投资人演示、开源 onboarding、客户集成）。
+
+**API（`apps/api/odp_api/main.py`）**：
+- FastAPI 元数据：`description` markdown（API 约定：camelCase、统一错误信封、limit/offset 分页、Idempotency-Key；认证 dev/jwt 两模式；MCP 兄弟服务与文档入口）；`openapi_tags` 19 个分组描述（health/ontology/objects/object-sets/kpis/actions/action-executions/groups/imports/integrations/outbox/queries/semantic-search/mcp/agent/auth/tenants/projects/development）。
+- `redoc_url` 由 None 改为非生产 `/redoc`；`/docs` 维持生产禁用；`/openapi.json` 全环境可用。
+
+**门禁**（`tests/test_openapi_docs.py`，6 passed）：docs/redoc 非生产可用；schema info 描述含约定关键词；tag 集合与描述完整性；关键产品路径存在（审批 inbox/approve/reject、对象、导入）；`ActionApprovalResponse.riskTier`/`ActionExecutionResponse.actionType` camelCase 契约；每个 operation 有 tag+summary；错误信封 schema 在 components。
+
+**手册**：新增 `09-api-and-mcp.md`（第 9 章）——OpenAPI 3.1 + Swagger UI（截图 17）+ ReDoc（截图 18）+ openapi.json 三个入口、API 约定速查表、认证模式、MCP 工具服务（`/mcp` JSON-RPC + `/llms.txt`，只读工具 + 动作工具走同一审批状态机）。README 目录与功能全景同步更新——「每轮更新手册」常设规则第一次落地。
+
+**验证**：重启 api 后 live 验证 `/openapi.json`（desc/tags 19）、`/docs` 200、`/redoc` 200；截图两张内容完整。
+
 ### 9.50 交付记录：客户使用手册 v1 + 产品化优先级重排（2026-11-14）
 
 **目标**：面向投资人推广与开源策略的可视化客户手册；同时按新方向重排待办——**产品化能力（功能因素）优先，容量/安全等非功能因素降级**。
@@ -2149,7 +2167,7 @@ npm run build
 
 功能化产品能力（先做）：
 
-- [ ] REST OpenAPI 文档（FastAPI 现成 schema → 暴露 + 文档页）
+- [x] REST OpenAPI 文档（§9.51：106 端点 schema + Swagger UI/ReDoc + 19 个分组描述 + 门禁测试 `tests/test_openapi_docs.py` 6 项）
 - [ ] API Key + scope（程序化访问凭证；auth 基础已在 D9 就绪）
 - [ ] FDE support（首次部署体验：onboarding 向导打磨、模板选择、seed 体验）
 - [ ] 审批箱细节补全（分页、多审批人投票明细、超时自动失效的可见性）
