@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-13
+> 最后更新：2026-11-14
 
 ## 1. 当前状态
 
@@ -20,6 +20,11 @@
 
 
 ### 本轮已完成
+
+- **维护轮：PostgreSQL datadir 迁出 /tmp（`~/.odp/pgdata`）+ demo 快照随 0018 重建（2026-11-14，§9.48）**
+  - `/tmp` 清理器再次清掉 pg 数据目录；用 uv 缓存的 PostgreSQL 16.2 + 快照 pg_restore + 补迁移 0018 完整恢复（~5 分钟，无全量重建），verify 全对（210,474 对象）。
+  - datadir 固定到 `~/.odp/pgdata`（TCP :5432 + socket /tmp，兼容既有 URL）；`make demo-snapshot` 刷到 0018，`make demo-reset` 快路径 27.8s。
+  - §10 恢复指引重写为 `~/.odp/pgdata` 流程。
 
 - **D9-T11（E4-T11）E4 验收与收口 完成 —— D9 全部交付**
   - 新增 `tests/test_e4_acceptance_pg.py`：单条顺序链路走真实 bearer-token 路径（override `get_runtime_settings` 返回 `AUTH_MODE=jwt` 的 Settings，角色/组每请求从 DB 解析），覆盖 17 步：register（pending_verification + tenant + main project）→ console 邮件验证（caplog 抓 token + 重放 400 TOKEN_INVALID）→ login → refresh 旋转（旧 access 401 SESSION_REVOKED、旧 refresh 401 REFRESH_TOKEN_INVALID）→ logout（204 + me 401）→ 二次登录 → 邀请 viewer（200 + token）→ accept-invite（建号+验证+发会话）→ onboarding 闭环（模板建项目 → draft → 追加组权限动作 → publish → versions 含 published 版本）→ viewer 执行动作 403 FORBIDDEN（角色门）→ 改角色 operator（下一请求生效）→ 不在组 403 ACTION_PERMISSION_DENIED（details.requiredGroups/principalGroups）→ 建组 ops + 加入组 → 执行成功且 Refund 状态被改写 → 移出组 → 403 → 移除成员（204）→ 其会话 401 SESSION_REVOKED → 第三方账号访问租户/项目统一 404（TENANT_NOT_FOUND/PROJECT_NOT_FOUND，不泄露存在性）→ 项目上限（Settings 注入 max_projects_per_tenant=3，第 4 个 409 PROJECT_LIMIT_REACHED）→ 归档 factory-ops → 对象写 409 PROJECT_ARCHIVED、读 200。
@@ -75,7 +80,7 @@
 - **运维事故与恢复（记录）：本地 `/tmp` pg 集群数据目录损坏**
   - `/private/tmp/odp-pgdata`（unix socket + TCP :5432 供 odp/odp_test 的本地 postgres）所有库目录 `PG_VERSION` 被删（推测 /tmp 清理器），连 template1 都无法连接；演示数据随库丢失。
   - 恢复：kill 死进程 → `initdb` 重建集群（trust + UTF8）→ `createdb odp/odp_test` + `CREATE ROLE odp SUPERUSER` + pgvector `CREATE EXTENSION` → `pg_restore artifacts/demo-snapshot.dump`（40MB 快照,restore ~14s）→ `alembic upgrade head`（0016→0017）→ `make demo-snapshot` 刷新到 0017（210,474 对象）→ 服务自行重连恢复（api/mcp/web 无需重启即恢复正常,worker 重复实例清理为 1）。快照机制（D8-T1）正是为此设计——**快照+HA 前提再次验证**。
-  - 遗留提示：/tmp 数据目录易被系统清理,后续可把 pgserver datadir 移到 ~/.odp/pgdata（D9 后续轮顺手做）。
+  - 遗留提示：/tmp 数据目录易被系统清理,后续可把 pgserver datadir 移到 ~/.odp/pgdata（D9 后续轮顺手做）。（**已于 2026-11-14 落实**，见 §9.48；/tmp 清理器当天再次清掉 `/tmp/odp-pgdata`。）
 - **D8 验收完成：连续 3 次完整彩排无手工修数据 + 断网/重启一致性（`scripts/demo_rehearsal.py`）**
   - 收口项以自动化驱动 `scripts/demo_rehearsal.py` 落地（`make demo-rehearsal`）：每轮 = `demo_reset`（快照恢复 ~13.5–18.4s）→ 7 个演示页面 + api/mcp healthz → agent golden 6/6（JSON `"failed": 0` 门禁）→ 一次真实 Copilot SSE 流回合（断言 `run_started→step_started→tool_result→citations→step_started→assistant_message→run_completed` 帧序 + 引用数，回合线程按标题清理）→ `sync-fail/sync-fix` 演练 → in-process writeback 演练（`ReleaseProductionOrder` 真实执行 → 表改名期间投递 → outbox `dead`（retryable=False）→ `writeback-fix` → `replay_event` → `succeeded` 且写回表 exactly-once=1 行）→ 审批演练（`ApprovePurchaseOrder` 以 dev requester 执行 → `pending_approval` → 另一 dev subject 拒绝(要求 comment) → `rejected` 零写）→ 干净态断言（dead outbox events: 0）→ 轮末复位。任何一项失败退出码非零（`--rounds`/`--json`/`--outage-exclusion`）。
   - 断网/重启演练（首轮一次）：SIGSTOP 全部 odp_worker 进程 → 执行写回动作 → 观察 5s 确认 outbox 保持 `pending`（暂停的 poller 无法投递）→ SIGCONT 恢复 → 等待 `succeeded` 且写回表 exactly-once=1 行；SIGSTOP(SIGCONT) 进程恢复正常。
@@ -1657,6 +1662,23 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.48 维护交付记录：PostgreSQL datadir 迁出 /tmp + 快照随 0018 重建（2026-11-14）
+
+**事故**：`/tmp` 清理器再次清掉 `/tmp/odp-pgdata`（本地 PostgreSQL 16 数据目录，全库丢失；上次同类事故见 §2 记录）。按既有快照+HA 机制完整恢复，并把遗留提示落实：**datadir 迁到 `~/.odp/pgdata`，不再放 /tmp**。
+
+**恢复步骤（全程 ~5 分钟，无全量重建）**：
+
+1. uv 缓存定位 pgserver 的 PostgreSQL 16.2 二进制（`/Users/xiejinian/.cache/uv/archive-v0/*/pgserver/pginstall/bin`）。
+2. `initdb -D ~/.odp/pgdata -U postgres --auth=trust --encoding=UTF8`；`postgresql.conf` 追加 `listen_addresses='127.0.0.1'` + `port=5432` + `unix_socket_directories='/tmp'`（保持 `host=/tmp` 的测试 URL 与 `localhost:5432` 的 `.env` 兼容）；`pg_ctl start`。
+3. `CREATE ROLE odp LOGIN PASSWORD 'odp' SUPERUSER` + `CREATE DATABASE odp/odp_test`；`odp_test` `alembic upgrade head`（→ 0018）。
+4. odp 快照恢复：`pg_restore --clean --if-exists --no-owner --no-privileges --jobs 4 artifacts/demo-snapshot.dump`（30s，0017 schema）→ `alembic upgrade head`（0017→0018 补 `oidc_login_codes`）。
+5. `demo_reset.verify_reset` 全对：objects=210,474（与快照 meta 一致）、threads=0、connections=5、semantic=6,783、pending_outbox=0。
+6. `make demo-snapshot` 刷 meta → `alembicRevision=0018_oidc_login_codes`；`make demo-reset` 实测 **27.8s via snapshot restore**（truncate 0.3s + restore 27.4s，目标 <2 分钟），快路径恢复。
+
+**文档**：§10「环境恢复提示」整段重写为 `~/.odp/pgdata` 流程（含快照恢复路径，替代旧的 pgserver get_server 写法）；§2 事故遗留提示标注已落实。
+
+**注意**：`artifacts/` 在 .gitignore（快照是本地产物，跨机器需同 PG 大版本），本轮仓库变更仅 PROGRESS。服务栈未启动时完成（纯 DB 操作）；下次 `./scripts/dev.sh` 即可恢复应用栈。
+
 ### 9.47 D9-T11（E4-T11）交付记录：E4 验收与收口 —— D9 全部完成（2026-11-13）
 
 **验收套件**（`tests/test_e4_acceptance_pg.py`，单条顺序链路）：
@@ -1883,40 +1905,57 @@ uv sync --extra dev
 
 ### 真实 PostgreSQL（无 Docker 时）
 
-```bash
-uv venv /tmp/odp-pgvenv --python 3.12
-uv pip install --python /tmp/odp-pgvenv/bin/python pgserver
-
-rm -rf /tmp/odp-pgdata
-/tmp/odp-pgvenv/bin/python - <<'PY'
-from pgserver import get_server
-server = get_server('/tmp/odp-pgdata', cleanup_mode=None)
-print(server.get_uri())
-PY
-```
-
-然后创建 `odp` 角色/数据库，并使用类似：
+数据目录使用 `~/.odp/pgdata`（**不要放 /tmp**——系统清理器会清掉它，2026-11-12 与 2026-11-14 两次事故）。PostgreSQL 16.2 二进制来自 uv 缓存中的 pgserver（`archive-v0/*/pgserver/pginstall/bin`，路径以实际哈希为准）：
 
 ```bash
-export DATABASE_URL='postgresql+psycopg://odp:odp@/odp?host=/private/tmp/odp-pgdata'
-uv run alembic -c packages/db/alembic.ini upgrade head
-uv run python scripts/seed.py
+cd /Users/xiejinian/projects/ontology-platform
+uv sync --extra dev
+PGBIN=$(ls -d /Users/xiejinian/.cache/uv/archive-v0/*/pgserver/pginstall/bin | head -1)
+
+mkdir -p ~/.odp
+$PGBIN/initdb -D ~/.odp/pgdata -U postgres --auth=trust --encoding=UTF8
+cat >> ~/.odp/pgdata/postgresql.conf <<'EOF'
+listen_addresses = '127.0.0.1'
+port = 5432
+unix_socket_directories = '/tmp'
+EOF
+$PGBIN/pg_ctl -D ~/.odp/pgdata -l ~/.odp/pgdata.log start
+
+$PGBIN/psql -h /tmp -U postgres -d postgres -q \
+  -c "CREATE ROLE odp LOGIN PASSWORD 'odp' SUPERUSER;" \
+  -c "CREATE DATABASE odp OWNER postgres;" \
+  -c "CREATE DATABASE odp_test OWNER postgres;"
 ```
 
-集成测试使用单独的数据库（例如 `odp_test`），避免正在运行的 worker 消费测试创建的导入任务：
+然后恢复演示数据（优先快照，无需全量重建）：
 
 ```bash
-createdb -h /private/tmp/odp-pgdata odp_test   # 或通过 SQLAlchemy 执行 CREATE DATABASE
-export ODP_TEST_DATABASE_URL='postgresql+psycopg://odp:odp@/odp_test?host=/private/tmp/odp-pgdata'
-DATABASE_URL="$ODP_TEST_DATABASE_URL" uv run alembic -c packages/db/alembic.ini upgrade head
-uv run pytest
+# odp_test 迁移到 head
+DATABASE_URL='postgresql+psycopg://odp:odp@localhost:5432/odp_test' \
+  uv run alembic -c packages/db/alembic.ini upgrade head
+
+# odp：pg_restore 快照 → 补迁移到 head（快照停在它记录的 revision）
+$PGBIN/pg_restore -h /tmp -U postgres -d odp --clean --if-exists \
+  --no-owner --no-privileges --jobs 4 artifacts/demo-snapshot.dump
+DATABASE_URL='postgresql+psycopg://odp:odp@localhost:5432/odp' \
+  uv run alembic -c packages/db/alembic.ini upgrade head
+make demo-snapshot   # 把快照 meta 刷到当前 head
+make demo-reset      # 验证快路径恢复（应显示 "via snapshot restore"）
 ```
+
+连接串（与本机 `.env` 一致）：
+
+```bash
+export DATABASE_URL='postgresql+psycopg://odp:odp@localhost:5432/odp'
+export ODP_TEST_DATABASE_URL='postgresql+psycopg://postgres@/odp_test?host=/tmp'
+```
+
+集成测试使用单独的数据库（例如 `odp_test`），避免正在运行的 worker 消费测试创建的导入任务；`uv run pytest` 前先把 `odp_test` 迁移到 head。
 
 停止：
 
 ```bash
-/tmp/odp-pgvenv/lib/python3.12/site-packages/pgserver/pginstall/bin/pg_ctl \
-  -D /private/tmp/odp-pgdata stop -m fast
+$PGBIN/pg_ctl -D ~/.odp/pgdata stop -m fast
 ```
 
 ### Web
@@ -2046,6 +2085,6 @@ npm run build
 ### 延后（不是取消）
 
 - [x] D9 T1–T11 认证/租户/成员/组/项目/Web BFF/设置 UI/OIDC 登录/E4 验收收口（全部完成，2026-11-13）
-- [ ] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`
+- [x] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`。（2026-11-14 已随 0018 重建；同轮把 datadir 迁到 `~/.odp/pgdata`，见 §9.48）
 - [ ] 审批箱 UI / 高风险自批限制
 - [ ] REST OpenAPI / API Key / FDE support / Helm / 监控 / 备份 / 压测
