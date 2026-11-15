@@ -14,6 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from odp_api.schemas import ApiModel
 from odp_core.auth import AuthenticationError, AuthorizationError
 from odp_core.ids import uuid7
+from odp_db.api_key_service import ApiKeyServiceError
 from odp_db.auth_service import AuthServiceError
 from odp_db.ontology_service import OntologyServiceError
 
@@ -68,6 +69,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AuthenticationError, authentication_error_handler)
     app.add_exception_handler(AuthorizationError, authorization_error_handler)
     app.add_exception_handler(AuthServiceError, auth_service_error_handler)
+    app.add_exception_handler(ApiKeyServiceError, auth_service_error_handler)
     app.add_exception_handler(OntologyServiceError, ontology_service_error_handler)
     app.add_exception_handler(RequestValidationError, request_validation_error_handler)
     app.add_exception_handler(StarletteHTTPException, http_error_handler)
@@ -120,7 +122,7 @@ async def ontology_service_error_handler(request: Request, exc: Exception) -> JS
 
 
 async def auth_service_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, AuthServiceError)
+    assert isinstance(exc, (AuthServiceError, ApiKeyServiceError))
     return _error_response(
         request,
         status_code=exc.status_code,

@@ -8,10 +8,16 @@ from fastapi import Depends, Header
 from sqlalchemy.orm import Session
 
 from odp_api.errors import ApiError
-from odp_core.auth import Principal, current_principal, get_development_principal
+from odp_core.auth import (
+    AuthenticationError,
+    Principal,
+    current_principal,
+    get_development_principal,
+)
 from odp_core.settings import Settings, get_settings
 from odp_db.action_service import ActionService
 from odp_db.agent_service import AgentService
+from odp_db.api_key_service import ApiKeyService
 from odp_db.auth_service import AuthService
 from odp_db.embedding_service import SemanticSearchService
 from odp_db.import_service import ImportService
@@ -39,18 +45,28 @@ def get_principal(
     settings: Annotated[Settings, Depends(get_runtime_settings)],
     session: SessionDep,
     authorization: Annotated[str | None, Header()] = None,
+    x_api_key: Annotated[str | None, Header()] = None,
 ) -> Principal:
     """Resolve the request principal through the auth boundary.
 
     ``dev`` keeps the explicit development owner; ``jwt`` resolves the caller
     from the bearer access token via ``AuthService`` (roles are read from
-    memberships on every request). ``none`` fails closed.
+    memberships on every request) or from an ``X-API-Key`` credential with
+    scope-mapped roles. ``none`` fails closed.
     """
 
     if settings.auth_mode == "dev":
         return get_development_principal(settings=settings)
     if settings.auth_mode == "jwt":
-        return AuthService(session, settings=settings).require_bearer_principal(authorization)
+        auth_service = AuthService(session, settings=settings)
+        if x_api_key:
+            if authorization and authorization.startswith("Bearer "):
+                raise AuthenticationError(
+                    "use either Authorization bearer or X-API-Key, not both",
+                    code="AUTH_REQUIRED",
+                )
+            return ApiKeyService(session).resolve_api_key(x_api_key)
+        return auth_service.require_bearer_principal(authorization)
     return current_principal()  # AUTH_MODE=none fails closed with AUTH_REQUIRED/AUTH_MODE_DISABLED
 
 
@@ -107,6 +123,12 @@ def get_auth_service(
     settings: Annotated[Settings, Depends(get_runtime_settings)],
 ) -> AuthService:
     return AuthService(session, settings=settings)
+
+
+def get_api_key_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ApiKeyService:
+    return ApiKeyService(session)
 
 
 def get_oidc_service(
@@ -237,6 +259,7 @@ SemanticServiceDep = Annotated[SemanticSearchService, Depends(get_semantic_servi
 AgentServiceDep = Annotated[AgentService, Depends(get_agent_service)]
 TenantServiceDep = Annotated[TenantService, Depends(get_tenant_service)]
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
+ApiKeyServiceDep = Annotated[ApiKeyService, Depends(get_api_key_service)]
 RequiredRevision = Annotated[int, Depends(require_if_match)]
 OptionalRevision = Annotated[int | None, Depends(optional_if_match)]
 ZeroAllowedRevision = Annotated[int | None, Depends(optional_if_match_with_zero)]

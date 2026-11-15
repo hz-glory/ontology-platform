@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-14
+> 最后更新：2026-11-15
 
 ## 1. 当前状态
 
@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **API Key + scope 程序化访问凭证（2026-11-15，§9.52）**
+  - 迁移 `0020_api_keys`（哈希存储、scope JSONB、过期/吊销/last_used）；`ApiKeyService`（scope→role 映射：read→viewer、write→operator，write implies read）。
+  - 管理端点（人类 owner/admin 专属；API key 不能自管）+ `X-API-Key` 请求解析（bearer 混用 fail closed）；`_require_human` 放行 API_KEY（SYSTEM/Agent 仍挡）。
+  - 测试 `tests/test_api_keys_pg.py` 2 passed；全量 `make check` 635 passed；快照 meta 刷到 0020。
+  - 手册 09 章「API Key：程序化集成凭证」小节 + 08 章权限表补充；端点数 106→108。
 - **REST OpenAPI 文档产品化（2026-11-14，§9.51）**
   - API 元数据升级：markdown 描述（camelCase/错误信封/分页/幂等等约定、认证两模式、MCP 兄弟服务）、19 个 tag 分组描述、生产禁用 `/docs`+`/redoc`（dev 可用）。
   - 手册新增 `09-api-and-mcp.md`（OpenAPI/Swagger/ReDoc 截图 + 约定速查 + MCP 工具服务）；「每轮更新手册」常设规则第一次应用。
@@ -1679,6 +1684,30 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.52 交付记录：API Key + scope 程序化访问凭证（2026-11-15）
+
+**目标**：产品化轨道第二项——给 ERP/MES/CRM 集成方安全的最小权限 API 凭证（密钥哈希存储、scope→role 映射、治理不变量保持、全程审计）。
+
+**数据模型（迁移 `0020_api_keys`，两库 upgrade head + odp_test 0020↔0019 往返 + `alembic check` 无漂移）**：`api_keys` 表——tenant_id（CASCADE）、created_by_user_id（SET NULL）、name、key_hash（sha256 hex64，显式 unique index `ix_api_keys_key_hash`）、key_prefix（`odp_`+8 字符展示用）、scopes（JSONB，check `jsonb_array_length(scopes) > 0`——**`cardinality()` 不支持 JSONB，曾报 UndefinedFunction**）、status（active/revoked）、expires_at、last_used_at。
+
+**服务（`packages/db/odp_db/api_key_service.py`）**：create（raw `odp_<40 hex>` 仅创建时返回一次）/list/revoke/resolve；scope→role 映射 `read`→{VIEWER}、`write`→{OPERATOR,VIEWER}（write implies read），复用既有 `require_role` 门；`last_used_at` 在 resolve 时 **commit**（`get_session` 依赖不自动提交，读请求否则回滚丢失——测试抓出的真 bug）；审计 `apikey.created`/`apikey.revoked`（resource_type=api_key）。
+
+**API**：
+- 管理端点 `POST/GET/DELETE /api/v1/tenants/{tenant_id}/api-keys`（`routers/api_keys.py`）：仅人类 owner/admin（`_manage_guard`：actor_type + tenant 匹配 + require_role）；**API key 不能管理 API key**（403 `API_KEY_MANAGEMENT_FORBIDDEN`）。
+- `get_principal`（dependencies.py）：jwt 模式下 `X-API-Key` 优先；**bearer+X-API-Key 同带 → 401 AUTH_REQUIRED**（fail closed）。
+- 错误码：`API_KEY_INVALID`/`API_KEY_REVOKED`/`API_KEY_EXPIRED`(401)、`API_KEY_ERROR`(400)、`API_KEY_MANAGEMENT_FORBIDDEN`(403)；`ApiKeyServiceError` 接入 `auth_service_error_handler`。
+- **治理决定**：`object_service._require_human` 放行 `ActorType.API_KEY`（管理员铸造的显式集成凭证允许写路径，角色/风险/审批/审计门照常）；`ActorType.SYSTEM` 等仍被挡。
+
+**修复**：修 include 重复时误删的 `ontology.router` 已恢复（fresh app 108 paths、ontology 18 ops；generic `NOT_FOUND` Starlette 错误=路由不存在，与业务 404 区分的教训再次验证）。
+
+**测试**：`tests/test_api_keys_pg.py` 2 passed（lifecycle：创建/列表无 raw/哈希存储/read 禁写/write 通过+last_used+审计归属/不能自管/吊销即 401；expiry：过期 401/无效 401/凭证混用 fail closed/未知 scope 400/viewer 无管理权）。全量 `make check` **635 passed**（`test_risk_tier_and_human_session_rules` 更新到新语义：API key 写成功、SYSTEM 仍 HumanSessionRequired）。
+
+**手册**：09 章新增「API Key：程序化集成凭证」小节（特性表 + 创建/管理/使用 curl 示例 + 错误码）；端点数 106→108；08 章权限表补 API Key read 禁写行。
+
+**快照**：`make demo-snapshot` 已刷 meta 到 `0020_api_keys`（避免 demo-reset 慢路径退化，§9.49 教训应用）。
+
+**验证**：PG 迁移往返、`alembic check`、全量门禁、2 项新测试全绿；测试残留租户（失败中途 cleanup 未跑）已清理并确认 `_count` 型全表计数测试的隔离前提。
+
 ### 9.51 交付记录：REST OpenAPI 文档产品化（2026-11-14）
 
 **目标**：产品化轨道第一项——把 106 个端点的 OpenAPI schema 变成对外的产品名片（投资人演示、开源 onboarding、客户集成）。
@@ -2159,7 +2188,7 @@ npm run build
 ### 延后（不是取消）
 
 - [x] D9 T1–T11 认证/租户/成员/组/项目/Web BFF/设置 UI/OIDC 登录/E4 验收收口（全部完成，2026-11-13）
-- [x] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`。（2026-11-14 已随 0018 重建；同轮把 datadir 迁到 `~/.odp/pgdata`，见 §9.48。**§9.49 教训：加迁移后不刷 meta 会让 demo-reset 静默退化到慢路径**——现 meta 已随 0019 刷新）
+- [x] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`。（2026-11-14 已随 0018 重建；同轮把 datadir 迁到 `~/.odp/pgdata`，见 §9.48。**§9.49 教训：加迁移后不刷 meta 会让 demo-reset 静默退化到慢路径**——现 meta 已随 0020 刷新，2026-11-15）
 - [x] 审批箱 UI / 高风险自批限制（§9.49：inbox 页 + 执行详情审批按钮 + `risk_tier` 透出；dev 模式高风险动作 Web 恒不可自批，禁用态即治理演示）
 - [x] 客户使用手册（§9.50：`docs/manual/` 9 篇 + 16 张截图 + mermaid 架构/治理图；**常设规则：每轮功能交付后同步更新手册**）
 
@@ -2168,7 +2197,7 @@ npm run build
 功能化产品能力（先做）：
 
 - [x] REST OpenAPI 文档（§9.51：106 端点 schema + Swagger UI/ReDoc + 19 个分组描述 + 门禁测试 `tests/test_openapi_docs.py` 6 项）
-- [ ] API Key + scope（程序化访问凭证；auth 基础已在 D9 就绪）
+- [x] API Key + scope（§9.52：迁移 0020 + ApiKeyService + 管理/使用端点 + 2 项 PG 测试 + 全量门禁 635 passed + 快照 meta 0020 + 手册 09/08 章更新）
 - [ ] FDE support（首次部署体验：onboarding 向导打磨、模板选择、seed 体验）
 - [ ] 审批箱细节补全（分页、多审批人投票明细、超时自动失效的可见性）
 - [ ] D5 搜索增强 / 扩展分面（tsvector/中文分词、多值/区间分面——功能属性，可穿插）

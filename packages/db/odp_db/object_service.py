@@ -2157,10 +2157,14 @@ class ObjectService:
 
     @staticmethod
     def _require_human(principal: Principal) -> None:
+        # API keys are explicit integration credentials minted by an owner or
+        # admin (audited at creation), so they may drive the same writes as an
+        # operator; agents remain excluded.
         if principal.actor_type not in {
             ActorType.USER,
             ActorType.DEVELOPMENT,
             ActorType.FDE_SUPPORT,
+            ActorType.API_KEY,
         }:
             raise HumanSessionRequired()
 

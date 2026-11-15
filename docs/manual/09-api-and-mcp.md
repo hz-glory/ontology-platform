@@ -4,7 +4,7 @@
 
 ## OpenAPI 文档与交互式调试
 
-API 遵循 **OpenAPI 3.1** 规范，106 个端点全部自动生成文档：
+API 遵循 **OpenAPI 3.1** 规范，108 个端点全部自动生成文档：
 
 - **Swagger UI**：<http://localhost:8000/docs> —— 按功能分组浏览、在线调试、查看请求/响应 schema：
 
@@ -41,11 +41,59 @@ API 遵循 **OpenAPI 3.1** 规范，106 个端点全部自动生成文档：
 | 集成/同步/血缘 | `/api/v1/projects/{id}/integrations/*` | [07](./07-integrations.md) |
 | outbox 重放 | `/api/v1/projects/{id}/outbox-events/*` | [05](./05-actions-governance.md) |
 | 认证/成员/租户 | `/api/v1/auth/*`、`/api/v1/tenants/*` | [08](./08-auth-and-org.md) |
+| **API Key 管理** | `POST/GET/DELETE /api/v1/tenants/{id}/api-keys` | 本章下节 |
 
 ## 认证模式
 
 - **开发模式**（`AUTH_MODE=dev`）：本地演示，所有请求解析为显式的 development owner，开箱即用。
 - **生产模式**（`AUTH_MODE=jwt`）：`POST /api/v1/auth/login` 换取 bearer access token；refresh token 旋转，登出即时撤销；角色与组每请求从租户数据库解析（见 [08](./08-auth-and-org.md)）。
+- **API Key**（生产模式）：`X-API-Key` 头携带租户级程序化凭证，见下节。
+
+## API Key：程序化集成凭证
+
+API Key 供 ERP / MES / CRM 等系统集成方以最小权限访问平台 REST API——管理员创建、**密钥只存哈希**、作用域映射角色、全程审计：
+
+| 特性 | 说明 |
+| --- | --- |
+| **最小权限** | 两个作用域：`read`（视图者，只读）与 `write`（操作者，写数据与发起动作，含 read）；不能提升为 owner/admin |
+| **哈希存储** | 原始密钥 `odp_<40位十六进制>` **只在创建时返回一次**，之后仅显示前缀 `odp_xxxxxxxx` |
+| **治理一致** | 写路径的角色门、风险门、审批状态机与真人会话完全相同；每个请求记审计（actor 为 api key） |
+| **生命周期** | 可设置过期时间（`expiresAt`）；吊销即时生效（后续请求 401 `API_KEY_REVOKED`）；`lastUsedAt` 可识别僵尸密钥 |
+| **不能自管** | API Key 无权管理 API Key（403 `API_KEY_MANAGEMENT_FORBIDDEN`），管理端点仅限人类 owner/admin |
+
+### 创建与管理（人类 owner/admin）
+
+```bash
+# 创建（raw 密钥只在这一次响应中出现，立即妥善保存）
+curl -X POST "http://localhost:8000/api/v1/tenants/{tenant_id}/api-keys" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "erp-sync", "scopes": ["write"], "expiresAt": "2026-12-31T00:00:00Z"}'
+# → 201 {"id": "...", "keyPrefix": "odp_0b344bd6", "key": "odp_a1b2c3...", "scopes": ["write"], ...}
+
+# 列表（无 raw 密钥）
+curl "http://localhost:8000/api/v1/tenants/{tenant_id}/api-keys" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+
+# 吊销（即时生效）
+curl -X DELETE "http://localhost:8000/api/v1/tenants/{tenant_id}/api-keys/{key_id}" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"   # → 204
+```
+
+### 使用（集成方）
+
+```bash
+# 读：等同视图者
+curl "http://localhost:8000/api/v1/projects/{project_id}/objects/Supplier" \
+  -H "X-API-Key: odp_a1b2c3..."
+
+# 写：等同操作者——幂等键、乐观锁（If-Match）、审批状态机与 Web 端完全一致
+curl -X POST "http://localhost:8000/api/v1/projects/{project_id}/objects/Supplier" \
+  -H "X-API-Key: odp_a1b2c3..." -H "Idempotency-Key: erp-2026-001" \
+  -H "Content-Type: application/json" \
+  -d '{"data": {"supplierId": "SUP-1001", "name": "Acme 金属", "status": "active", "riskTier": "low"}}'
+```
+
+错误码：`API_KEY_INVALID`(401) / `API_KEY_EXPIRED`(401) / `API_KEY_REVOKED`(401) / `API_KEY_ERROR`(400)。**安全提示**：同一请求同时带 `Authorization: Bearer` 与 `X-API-Key` 会被拒绝（401 `AUTH_REQUIRED`）——凭证不可混用。
 
 ## MCP 工具服务（端口 8001）
 

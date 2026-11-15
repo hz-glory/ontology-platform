@@ -485,6 +485,12 @@ def test_risk_tier_and_human_session_rules(project_context: ProjectContext) -> N
         roles=frozenset({Role.OPERATOR}),
         tenant_id=project_context.tenant_id,
     )
+    automated = Principal(
+        subject="automated",
+        actor_type=ActorType.SYSTEM,
+        roles=frozenset({Role.OPERATOR}),
+        tenant_id=project_context.tenant_id,
+    )
 
     with _session() as session:
         service = ObjectService(session)
@@ -501,9 +507,19 @@ def test_risk_tier_and_human_session_rules(project_context: ProjectContext) -> N
                 project_context.project_id,
                 "Order",
                 _order_data(),
-                api_key,
+                automated,
                 idempotency_key="api-key-order",
             )
+
+        # api keys are explicit integration credentials: operator-equivalent
+        api_key_created = service.create_object(
+            project_context.project_id,
+            "Order",
+            _order_data(),
+            api_key,
+            idempotency_key="api-key-order",
+        )
+        assert api_key_created.object_type == "Order"
 
         created = service.create_object(
             project_context.project_id,

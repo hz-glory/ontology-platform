@@ -64,6 +64,29 @@ class GroupResponse(ApiModel):
     updated_at: datetime
 
 
+class ApiKeyResponse(ApiModel):
+    id: uuid.UUID
+    name: str
+    key_prefix: str
+    scopes: list[str]
+    status: str
+    expires_at: datetime | None
+    last_used_at: datetime | None
+    created_at: datetime
+
+
+class ApiKeyCreatedResponse(ApiKeyResponse):
+    """The raw key secret is returned exactly once, at creation."""
+
+    key: str
+
+
+class CreateApiKeyRequest(ApiModel):
+    name: str = Field(min_length=1, max_length=120)
+    scopes: list[str] = Field(min_length=1)
+    expires_at: datetime | None = None
+
+
 class CreateGroupRequest(ApiModel):
     name: str = Field(min_length=1, max_length=255)
 

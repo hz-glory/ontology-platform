@@ -8,7 +8,6 @@ schema always exists, and key paths keep their camelCase contracts.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import pytest

@@ -34,6 +34,7 @@
 | operator 执行未授权组的动作 | 403 ACTION_PERMISSION_DENIED（返回所需组与用户所在组） |
 | 高风险动作申请人 = 审批人 | 403 SELF_APPROVAL_FORBIDDEN（见 [05](./05-actions-governance.md)） |
 | 第三方账号访问租户 | 404 TENANT_NOT_FOUND（不泄露存在性） |
+| API Key 以 `read` 作用域写数据 | 403 FORBIDDEN（作用域映射为 viewer 角色，见 [09](./09-api-and-mcp.md)） |
 
 ## Onboarding
 

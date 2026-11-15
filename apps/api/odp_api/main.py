@@ -13,6 +13,7 @@ from odp_api.middleware.request_id import RequestIdMiddleware
 from odp_api.routers import (
     actions,
     agent,
+    api_keys,
     auth,
     dev,
     executions,
@@ -115,6 +116,7 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(health.router)
+    app.include_router(api_keys.router)
     app.include_router(ontology.router)
     app.include_router(objects.router)
     app.include_router(object_sets.router)

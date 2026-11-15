@@ -1506,6 +1506,46 @@ class AuthToken(Base):
     user: Mapped[User | None] = relationship()
 
 
+class ApiKey(TimestampMixin, Base):
+    """A programmatic access credential for one tenant (hash-only storage).
+
+    Scopes map onto roles at request time: ``read`` acts as viewer, ``write``
+    as operator (write implies read). API keys never gain owner/admin powers
+    and cannot manage other API keys.
+    """
+
+    __tablename__ = "api_keys"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'revoked')", name="ck_api_keys_status"),
+        CheckConstraint("jsonb_array_length(scopes) > 0", name="ck_api_keys_scopes_non_empty"),
+        Index("ix_api_keys_tenant_status", "tenant_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    key_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    scopes: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="active", server_default="active"
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    tenant: Mapped[Tenant] = relationship()
+
+
 class Invitation(TimestampMixin, Base):
     """A pending tenant-membership invitation, keyed by an opaque token hash."""
 
