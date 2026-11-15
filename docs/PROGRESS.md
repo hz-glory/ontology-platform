@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **FDE 首次发布闭环（2026-11-15，§9.53）**
+  - 修复向导 `me.tenant_id` vs camelCase `tenantId` 的静默失败真 bug；向导第 4 步改为「发布上线」（草稿检查 + 一键 publish + 已发布状态）。
+  - 新组件 `TemplateBootstrap`：空状态一键「安装模板并发布」，接入本体概览 amber 横幅 + 6 个 EmptyState；向导模板下拉改动态 `GET /v1/templates`。
+  - verify-email 成功页加「继续初始化」引导；CDP 驱动真实浏览器全流程验证（TTFO 注册→发布 v1 闭环 + 空状态 bootstrap）；`make web-check` 全过。
+  - 手册 02 章自助 Onboarding 小节（截图 19–21）+ 03 章空状态说明（截图 22）。
 - **API Key + scope 程序化访问凭证（2026-11-15，§9.52）**
   - 迁移 `0020_api_keys`（哈希存储、scope JSONB、过期/吊销/last_used）；`ApiKeyService`（scope→role 映射：read→viewer、write→operator，write implies read）。
   - 管理端点（人类 owner/admin 专属；API key 不能自管）+ `X-API-Key` 请求解析（bearer 混用 fail closed）；`_require_human` 放行 API_KEY（SYSTEM/Agent 仍挡）。
@@ -1684,6 +1689,26 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.53 交付记录：FDE 首次发布闭环（TTFO）——onboarding 发布步骤 + 空状态一键装模板（2026-11-15）
+
+**目标**：产品化轨道第三项——修复「注册 → 建项目 → 进工作台全是空状态死胡同」的首次体验断裂（PRD：自助客户首次发布本体 ≤30 分钟）。纯 Web + 手册轮（API 的 templates/install-template/publish 均已具备，无后端改动）。
+
+**根因修复（`OnboardingWizard.tsx`）**：`/api/auth/me` 返回 camelCase `tenantId`，向导读的是 `me.tenant_id` → undefined → **创建项目静默失败**（真实浏览器 CDP 驱动抓出）。兼容两种取值。
+
+**向导发布步骤**：第 4 步从「完成」改为「发布上线」——检查草稿（revision + 对象类型数）→ 一键 `POST draft/publish`（If-Match）→ 显示「本体已发布（vN）」+ 后续链接；无草稿时查 versions 显示已发布状态或提示回上一步。`stepLabel` 同步更新。
+
+**动态模板列表**：向导不再硬编码，`GET /v1/templates` 拉取（失败回退内置三项）；已知模板用中文标签 + 规模（31 对象/12 动作），未知模板回退英文描述 + 规模。
+
+**空状态一键装模板（新组件 `TemplateBootstrap.tsx`）**：空状态原来只会让用户「运行 make seed」——生产用户浏览器里没有 make，是死胡同。新组件：模板下拉（动态）→ `install-template`（onConflict=skip，带/不带 If-Match）→ `publish` → `router.refresh()`。接入 7 处：本体概览 amber 横幅 + objects/data/actions/links/map/versions 的 EmptyState。发布成功后横幅随刷新消失、页面直接展示已发布内容。
+
+**verify-email 引导**：验证成功页从孤零零一句提示改为「继续：完成租户初始化」+「去登录」。
+
+**验证（全部真实浏览器 CDP 驱动）**：注册 → 跳过改名 → 填项目/选模板 → 创建 → 跳过对象类型 → 发布 v1 → 「本体已发布（v1）！」全流程截图；blank-demo 空状态页点击「安装模板并发布」→ 服务端 install 200 + publish 200 → 页面刷新后显示 published v1（6 对象/6 关系/5 动作）。`make web-check` 全过（lint/typecheck/build）。测试租户与 blank-demo 已清理。
+
+**手册**：02 章新增「自助 Onboarding：注册 → 发布第一个本体」小节（截图 19/20/21：模板选择、发布按钮、发布成功）；03 章入口节补空状态一键装模板说明（截图 22）；README 截图命令不变。
+
+**遗留（后续轮候选）**：中文项目名 slugify 为空（需手动填 slug，可接受但可加 pinyin/回退）；租户/项目落地页（`/w/[tenant]`、项目根页 404 需精确子路径）；FDE support grant（PRD §5.14，大特性另立轮）。
+
 ### 9.52 交付记录：API Key + scope 程序化访问凭证（2026-11-15）
 
 **目标**：产品化轨道第二项——给 ERP/MES/CRM 集成方安全的最小权限 API 凭证（密钥哈希存储、scope→role 映射、治理不变量保持、全程审计）。
@@ -2198,7 +2223,7 @@ npm run build
 
 - [x] REST OpenAPI 文档（§9.51：106 端点 schema + Swagger UI/ReDoc + 19 个分组描述 + 门禁测试 `tests/test_openapi_docs.py` 6 项）
 - [x] API Key + scope（§9.52：迁移 0020 + ApiKeyService + 管理/使用端点 + 2 项 PG 测试 + 全量门禁 635 passed + 快照 meta 0020 + 手册 09/08 章更新）
-- [ ] FDE support（首次部署体验：onboarding 向导打磨、模板选择、seed 体验）
+- [x] FDE support 首次发布闭环（§9.53：向导发布步骤 + tenantId camelCase 静默失败修复 + TemplateBootstrap 空状态一键装模板×7 处 + verify-email 引导 + CDP 全流程验证 + 手册 02/03 章截图 19–22；support grant 大特性与租户/项目落地页另立轮）
 - [ ] 审批箱细节补全（分页、多审批人投票明细、超时自动失效的可见性）
 - [ ] D5 搜索增强 / 扩展分面（tsvector/中文分词、多值/区间分面——功能属性，可穿插）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）

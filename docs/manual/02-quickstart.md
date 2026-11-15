@@ -25,6 +25,26 @@ make demo-reset
 
 开发模式（`AUTH_MODE=dev`）下可直接点击「注册新账号」创建账号，或用开发上下文直接浏览演示工作台；生产环境使用邮箱密码或 OIDC 登录（见 [08 认证与组织](./08-auth-and-org.md)）。
 
+## 自助 Onboarding：注册 → 发布第一个本体
+
+生产模式（`AUTH_MODE=jwt`）注册后自动进入四步 onboarding 向导，全程无代码：
+
+1. **确认租户信息**：注册时已自动创建组织，可直接改名或跳过。
+2. **创建项目（选模板）**：模板下拉动态读取 `GET /api/v1/templates`（离散制造 31 对象 / 零售供应链 6 对象），选中后展示模板说明；创建项目时模板装入草稿：
+
+![Onboarding 模板选择](./images/19-onboarding-template.png)
+
+3. **建第一个对象类型**（可选）：填 apiName 与 1–2 个属性，追加到草稿。
+4. **发布上线**：一键发布草稿为 v1——发布前工作台是空的，发布后数据录入与动作才可用：
+
+![Onboarding 发布](./images/20-onboarding-publish.png)
+
+发布成功后直接给出后续入口（录数据 / 建动作 / MCP 配置）：
+
+![Onboarding 完成](./images/21-onboarding-published.png)
+
+> 邮箱验证页验证成功后，也有「继续：完成租户初始化」按钮回到向导。
+
 ## 工作台导航
 
 登录后进入工作台，左侧主导航覆盖全部功能域：

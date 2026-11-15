@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { Badge, EmptyState, InlineCode, PageHeader, StatusBadge } from "@/components/ontology/ui";
+import { TemplateBootstrap } from "@/components/ontology/TemplateBootstrap";
 import { formatCardinality } from "@/lib/format";
 import { getDevContext, loadPublishedLinkTypes } from "@/lib/ontology";
 import type { LinkTypeIndex } from "@/lib/api";
@@ -40,14 +41,14 @@ export default async function LinksPage({ params }: LinksPageProps) {
       {linkTypes.length === 0 ? (
         <EmptyState
           title="暂无可显示的关系类型"
-          description="当前项目还没有已发布本体。运行 make seed 后查看 retail 模板的 6 个关系。"
+          description="当前项目还没有已发布本体。选择一个起始模板一键安装并发布，即可查看关系类型。"
           action={
-            <Link
-              href="/"
-              className="rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white"
-            >
-              返回首页
-            </Link>
+            <div className="flex flex-col items-center gap-3">
+              <TemplateBootstrap projectId={context.project.id} />
+              <Link href="/" className="text-xs text-ink/50 hover:text-ink">
+                返回首页
+              </Link>
+            </div>
           }
         />
       ) : (

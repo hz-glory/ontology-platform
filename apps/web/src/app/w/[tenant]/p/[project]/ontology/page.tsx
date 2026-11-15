@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { Badge, MetricCard, PageHeader, Panel, StatusBadge } from "@/components/ontology/ui";
+import { TemplateBootstrap } from "@/components/ontology/TemplateBootstrap";
 import { formatChangeSummary, formatDateTime } from "@/lib/format";
 import {
   controlTowerPath,
@@ -206,9 +207,11 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
         <Panel className="border-amber-200 bg-amber-50/70">
           <p className="text-sm font-semibold text-amber-900">当前项目还没有已发布本体</p>
           <p className="mt-2 text-sm leading-6 text-amber-900/70">
-            运行 <code className="rounded bg-white/70 px-1.5 py-0.5 font-mono">make seed</code>{" "}
-            安装 retail 模板并发布 v1，或通过 API 安装模板后发布草稿。
+            选择一个起始模板，一键安装到草稿并发布 v1；也可以在本体编辑器中自行建模后发布。
           </p>
+          <div className="mt-4">
+            <TemplateBootstrap projectId={context.project.id} />
+          </div>
         </Panel>
       ) : null}
 

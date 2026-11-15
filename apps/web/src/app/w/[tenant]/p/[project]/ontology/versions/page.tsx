@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { VersionHistory } from "@/components/ontology/VersionHistory";
 import { Badge, EmptyState, PageHeader } from "@/components/ontology/ui";
+import { TemplateBootstrap } from "@/components/ontology/TemplateBootstrap";
 import { findVersion, getDevContext, getVersions } from "@/lib/ontology";
 
 export const dynamic = "force-dynamic";
@@ -28,14 +29,14 @@ export default async function VersionsPage({ params }: VersionsPageProps) {
       {versions.length === 0 ? (
         <EmptyState
           title="还没有 ontology 版本"
-          description="运行 make seed 创建 demo 项目并发布 v1，即可在这里看到版本记录。"
+          description="还没有 ontology 版本。选择一个起始模板一键安装并发布 v1，即可在这里看到版本记录。"
           action={
-            <Link
-              href="/"
-              className="rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white"
-            >
-              返回首页
-            </Link>
+            <div className="flex flex-col items-center gap-3">
+              <TemplateBootstrap projectId={context.project.id} />
+              <Link href="/" className="text-xs text-ink/50 hover:text-ink">
+                返回首页
+              </Link>
+            </div>
           }
         />
       ) : (

@@ -178,9 +178,23 @@ export function VerifyEmailForm({ initialToken = "" }: { initialToken?: string }
 
   if (done) {
     return (
-      <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs leading-5 text-emerald-700">
-        邮箱验证完成。现在可以回到工作台继续使用完整功能。
-      </p>
+      <div className="flex flex-col gap-3">
+        <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs leading-5 text-emerald-700">
+          邮箱验证完成。现在可以回到工作台继续使用完整功能。
+        </p>
+        <a
+          href="/onboarding"
+          className="rounded-lg bg-ink px-4 py-2 text-center text-sm font-semibold text-white transition hover:bg-ink/85"
+        >
+          继续：完成租户初始化
+        </a>
+        <a
+          href="/login"
+          className="text-center text-xs text-ink/50 hover:text-ink"
+        >
+          已有会话？去登录
+        </a>
+      </div>
     );
   }
 

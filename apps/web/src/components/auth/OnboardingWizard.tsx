@@ -11,7 +11,12 @@ const buttonClass =
 const errorClass =
   "rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-700";
 
-type MePayload = { id?: string; tenant_id?: string | null; email?: string };
+type MePayload = {
+  id?: string;
+  tenantId?: string | null;
+  tenant_id?: string | null;
+  email?: string;
+};
 
 type TenantSummary = { id: string; slug: string; name: string };
 
@@ -26,10 +31,38 @@ type ProjectSummary = {
 
 type DraftPayload = { revision: number; schema?: Record<string, unknown> };
 
-const TEMPLATES = [
-  { value: "", label: "空白项目（自己建模）" },
-  { value: "discrete-manufacturing", label: "离散制造模板（ERP/MES/质量）" },
-  { value: "retail-supply-chain", label: "零售供应链模板（订单/库存/供应商）" },
+type TemplateSummary = {
+  name: string;
+  version: string;
+  industry: string | null;
+  description: string | null;
+  counts: { objectTypes: number; linkTypes: number; actionTypes: number };
+};
+
+type VersionSummary = { version: number; revision: number; status: string };
+
+const FALLBACK_TEMPLATES: TemplateSummary[] = [
+  {
+    name: "",
+    version: "",
+    industry: null,
+    description: "空白项目（自己建模）",
+    counts: { objectTypes: 0, linkTypes: 0, actionTypes: 0 },
+  },
+  {
+    name: "discrete-manufacturing",
+    version: "0.1.0",
+    industry: "manufacturing",
+    description: "离散制造模板（ERP/MES/质量）",
+    counts: { objectTypes: 31, linkTypes: 48, actionTypes: 12 },
+  },
+  {
+    name: "retail-supply-chain",
+    version: "0.1.0",
+    industry: "retail",
+    description: "零售供应链模板（订单/库存/供应商）",
+    counts: { objectTypes: 6, linkTypes: 6, actionTypes: 5 },
+  },
 ];
 
 const DATA_TYPES = ["string", "integer", "double", "boolean", "date", "timestamp"] as const;
@@ -70,7 +103,7 @@ function errorCode(payload: unknown): string {
 }
 
 function stepLabel(step: number): string {
-  return ["租户信息", "创建项目", "首个对象类型", "完成"][step - 1] ?? "";
+  return ["租户信息", "创建项目", "首个对象类型", "发布上线"][step - 1] ?? "";
 }
 
 export function OnboardingWizard() {
@@ -84,6 +117,7 @@ export function OnboardingWizard() {
   const [tenant, setTenant] = useState<TenantSummary | null>(null);
   const [tenantName, setTenantName] = useState("");
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [templates, setTemplates] = useState<TemplateSummary[]>(FALLBACK_TEMPLATES);
 
   const [projectName, setProjectName] = useState("");
   const [projectSlug, setProjectSlug] = useState("");
@@ -94,6 +128,10 @@ export function OnboardingWizard() {
   const [objectDisplayName, setObjectDisplayName] = useState("");
   const [attr1, setAttr1] = useState({ name: "name", type: "string" });
   const [attr2, setAttr2] = useState({ name: "", type: "string" });
+
+  const [draftRevision, setDraftRevision] = useState<number | null>(null);
+  const [draftObjectCount, setDraftObjectCount] = useState(0);
+  const [publishedVersion, setPublishedVersion] = useState<number | null>(null);
 
   const tenantSlug = useMemo(() => tenant?.slug ?? "", [tenant]);
   const workspaceBase = created ? `/w/${tenantSlug}/${created.slug}` : null;
@@ -110,7 +148,7 @@ export function OnboardingWizard() {
     setMe(mePayload);
     const tenantsResponse = await callBackend("v1/tenants");
     const tenantList = Array.isArray(tenantsResponse.payload) ? tenantsResponse.payload : [];
-    const tenantId = mePayload.tenant_id ?? "";
+    const tenantId = mePayload.tenantId ?? mePayload.tenant_id ?? "";
     const match = tenantList.find((item) => (item as TenantSummary).id === tenantId) as
       | TenantSummary
       | undefined;
@@ -121,6 +159,15 @@ export function OnboardingWizard() {
     setProjects(
       projectList.filter((item) => (item as ProjectSummary).tenantId === tenantId) as ProjectSummary[],
     );
+    // 动态模板列表（后端 TemplateInfo 带描述与规模）；失败时退回内置列表。
+    const templatesResponse = await callBackend("v1/templates");
+    if (templatesResponse.ok && Array.isArray((templatesResponse.payload as { templates?: TemplateSummary[] })?.templates)) {
+      const remote = (templatesResponse.payload as { templates: TemplateSummary[] }).templates;
+      setTemplates([
+        FALLBACK_TEMPLATES[0],
+        ...remote.filter((item) => item.name !== ""),
+      ]);
+    }
     setLoading(false);
   }, []);
 
@@ -148,13 +195,13 @@ export function OnboardingWizard() {
   }
 
   async function createProject() {
-    if (!me?.tenant_id) {
+    if (!me?.tenantId && !me?.tenant_id) {
       return;
     }
     setBusy(true);
     setError(null);
     const body: Record<string, unknown> = {
-      tenantId: me.tenant_id,
+      tenantId: me.tenantId ?? me.tenant_id,
       slug: projectSlug,
       name: projectName.trim() || projectSlug,
     };
@@ -242,6 +289,58 @@ export function OnboardingWizard() {
   function skipToStep(target: number) {
     setError(null);
     setStep(target);
+  }
+
+  // 第 4 步：检查草稿与已发布版本，决定显示「发布」还是「已发布」状态。
+  const inspectStep4 = useCallback(async (project: ProjectSummary) => {
+    setError(null);
+    setDraftRevision(null);
+    setDraftObjectCount(0);
+    setPublishedVersion(null);
+    const draft = await callBackend(`v1/projects/${project.id}/ontology/draft`);
+    if (draft.ok) {
+      const payload = draft.payload as DraftPayload & {
+        schema?: { spec?: { objectTypes?: unknown[] } };
+      };
+      setDraftRevision(payload.revision);
+      setDraftObjectCount(payload.schema?.spec?.objectTypes?.length ?? 0);
+      return;
+    }
+    const versions = await callBackend(`v1/projects/${project.id}/ontology/versions`);
+    if (versions.ok) {
+      const list =
+        (versions.payload as { versions?: VersionSummary[] })?.versions ?? [];
+      const published = list.find((item) => item.status === "published");
+      if (published) {
+        setPublishedVersion(published.version);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (step === 4 && created) {
+      void inspectStep4(created);
+    }
+  }, [step, created, inspectStep4]);
+
+  async function publishDraft() {
+    if (!created || draftRevision === null) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const publish = await callBackend(`v1/projects/${created.id}/ontology/draft/publish`, {
+      method: "POST",
+      ifMatch: String(draftRevision),
+    });
+    setBusy(false);
+    if (!publish.ok) {
+      setError(`发布失败（${errorCode(publish.payload)}），可在工作台的版本页重试。`);
+      return;
+    }
+    const published = (publish.payload as { published?: VersionSummary })?.published;
+    setPublishedVersion(published?.version ?? 1);
+    setDraftRevision(null);
   }
 
   if (needsLogin) {
@@ -354,13 +453,24 @@ export function OnboardingWizard() {
               value={template}
               onChange={(event) => setTemplate(event.target.value)}
             >
-              {TEMPLATES.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
+              {templates.map((item) => (
+                <option key={item.name || "blank"} value={item.name}>
+                  {item.name
+                    ? `${item.description}${
+                        item.counts.objectTypes > 0
+                          ? `（${item.counts.objectTypes} 对象 / ${item.counts.actionTypes} 动作）`
+                          : ""
+                      }`
+                    : item.description}
                 </option>
               ))}
             </select>
           </label>
+          {template && templates.find((item) => item.name === template) ? (
+            <p className="rounded-lg border border-ink/10 bg-ink/[0.03] px-3 py-2 text-xs leading-5 text-ink/60">
+              模板会装入项目草稿，最后一步一键发布即可进入工作台。
+            </p>
+          ) : null}
           <div className="flex gap-2">
             <button
               type="button"
@@ -481,9 +591,31 @@ export function OnboardingWizard() {
 
       {step === 4 && workspaceBase ? (
         <section className="flex flex-col gap-3 text-sm leading-6 text-ink/70">
-          <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs leading-5 text-emerald-700">
-            Onboarding 完成！接下来可以：
-          </p>
+          {publishedVersion !== null ? (
+            <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs leading-5 text-emerald-700">
+              本体已发布（v{publishedVersion}）！接下来可以：
+            </p>
+          ) : draftRevision !== null ? (
+            <>
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+                草稿已就绪（revision {draftRevision}
+                {draftObjectCount > 0 ? `，${draftObjectCount} 个对象类型` : ""}）。
+                发布后数据录入与动作才能使用：
+              </p>
+              <button
+                type="button"
+                className={buttonClass}
+                disabled={busy}
+                onClick={publishDraft}
+              >
+                {busy ? "发布中…" : `发布本体 v1`}
+              </button>
+            </>
+          ) : (
+            <p className="rounded-lg border border-ink/10 bg-ink/[0.03] px-3 py-2 text-xs leading-5 text-ink/60">
+              该项目还没有草稿。回到上一步创建对象类型，或在工作台本体编辑器中建模。
+            </p>
+          )}
           <Link className="font-medium text-accent hover:underline" href={`${workspaceBase}/ontology/objects`}>
             → 去导入 / 录入数据
           </Link>

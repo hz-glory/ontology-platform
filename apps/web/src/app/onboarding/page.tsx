@@ -9,7 +9,7 @@ export default function OnboardingPage() {
   return (
     <AuthCard
       title="开始使用"
-      subtitle="四步完成初始化：确认租户信息 → 创建项目 → 建第一个对象类型 → 进入工作台。"
+      subtitle="四步完成初始化：确认租户信息 → 创建项目（选模板）→ 建第一个对象类型 → 发布本体进入工作台。"
     >
       <OnboardingWizard />
     </AuthCard>

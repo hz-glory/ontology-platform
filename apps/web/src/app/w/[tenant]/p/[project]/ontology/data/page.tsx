@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { Badge, EmptyState, PageHeader } from "@/components/ontology/ui";
+import { TemplateBootstrap } from "@/components/ontology/TemplateBootstrap";
 import { fetchObjectEntries } from "@/lib/api";
 import {
   getDevContext,
@@ -50,14 +51,14 @@ export default async function DataIndexPage({ params }: DataIndexPageProps) {
       {objectTypes.length === 0 ? (
         <EmptyState
           title="暂无可浏览的对象类型"
-          description="当前项目还没有已发布本体。运行 make seed 安装 retail 模板并发布 v1 后即可录入数据。"
+          description="当前项目还没有已发布本体。选择一个起始模板一键安装并发布，即可开始录入数据。"
           action={
-            <Link
-              href="/"
-              className="rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white"
-            >
-              返回首页
-            </Link>
+            <div className="flex flex-col items-center gap-3">
+              <TemplateBootstrap projectId={context.project.id} />
+              <Link href="/" className="text-xs text-ink/50 hover:text-ink">
+                返回首页
+              </Link>
+            </div>
           }
         />
       ) : (
