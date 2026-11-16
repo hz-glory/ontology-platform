@@ -21,8 +21,15 @@
 
 ![审批箱](./images/13-approvals-inbox.png)
 
-- 每张卡片展示：动作、目标对象、申请人、**风险等级 badge**、所需角色/组、超时、**法定人数进度条**。
+- 每张卡片展示：动作、目标对象、申请人、**风险等级 badge**、所需角色/组、**超时窗口与预计到期时间**、**法定人数进度条**、已投摘要（如「已投 alice✓」）。
 - 决策支持填写审批意见；达到 quorum 后动作自动继续执行，拒绝则终止（零业务写入）。
+- 审批箱支持**分页**（`?limit=&offset=`，底部「上一页/下一页」，显示「第 X–Y 条，共 Z 条」）。
+
+### 超时窗口与到期可见性
+
+本体声明的 `approval.timeout`（ISO-8601 duration，如 `PT24H`）会显示在审批卡片与执行详情上，并结合审批创建时间换算出**预计到期时间**；超过窗口的待审批项会显示红色**「已超时」**badge，并在执行详情提示：当前版本的超时不会自动失效，需要 owner/管理员手动取消这次执行（超时自动取消的执行逻辑在后续版本提供）：
+
+![审批超时可见性](./images/23-approval-inbox-timeout.png)
 
 ### 高风险动作禁止自批
 
@@ -57,7 +64,10 @@ flowchart TD
 ![执行详情](./images/14-execution-approval.png)
 
 - **提交参数 / 执行结果**：完整留痕。
-- **审批面板**：审批状态、进度、风险等级、决策按钮（待审批时）。
+- **审批面板**：审批状态、进度、风险等级、超时窗口与预计到期、**投票明细**（每位投票人、通过/拒绝、意见、时间）、决策按钮（待审批时）：
+
+![审批投票明细](./images/24-approval-detail-votes.png)
+
 - **外部写回 / outbox**：副作用投递状态机（pending → succeeded/dead）、状态码/响应体/耗时、**页面内重放**失败投递。
 - **审计事件**：该执行关联的全部审计记录 ID，append-only。
 
@@ -72,8 +82,8 @@ flowchart TD
 | 谁能执行 | `permissions.execute.roles/groups` | 无权限 403 FORBIDDEN |
 | 谁能审批 | `governance.autonomy.approval.roles/groups` | 不在角色/组无法决策 |
 | 风险等级 | `governance.riskTier` | high/critical 强制审批 + 禁自批 |
-| 法定人数 | `approval.quorum` | 未达票数不执行 |
-| 超时 | `approval.timeout` | 超时自动失效 |
+| 法定人数 | `approval.quorum` | 未达票数不执行；每票记录投票人/决定/意见，详情页可见 |
+| 超时 | `approval.timeout` | 界面显示窗口与预计到期，超时项标「已超时」；自动取消待后续版本 |
 | 写回外部 | `effects[].delivery` | outbox 重试 + 死信重放 |
 | 补偿 | `governance.compensation` | 窗口期内可恢复 |
 

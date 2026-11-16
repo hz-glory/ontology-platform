@@ -10,6 +10,11 @@ import {
 } from "@/components/ontology/ui";
 import { fetchApprovalInbox, isApiError } from "@/lib/api";
 import type { ActionExecutionListResponse } from "@/lib/api";
+import {
+  approvalTimeoutInfo,
+  timeoutText,
+  voteSummary,
+} from "@/lib/approval-display";
 import { formatDateTime } from "@/lib/format";
 import { getDevContext, ontologyBasePath } from "@/lib/ontology";
 
@@ -17,6 +22,7 @@ export const dynamic = "force-dynamic";
 
 type ApprovalsPageProps = {
   params: Promise<{ tenant: string; project: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 const RISK_TONE: Record<string, "neutral" | "warning" | "danger"> = {
@@ -28,15 +34,18 @@ const RISK_TONE: Record<string, "neutral" | "warning" | "danger"> = {
 
 const HIGH_RISK_TIERS = new Set(["high", "critical"]);
 
-export default async function ApprovalsPage({ params }: ApprovalsPageProps) {
+export default async function ApprovalsPage({ params, searchParams }: ApprovalsPageProps) {
   const { tenant, project } = await params;
+  const sp = await searchParams;
   const context = await getDevContext(tenant, project);
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
+  const limit = clampInt(single(sp.limit), 50, 1, 200);
+  const offset = clampInt(single(sp.offset), 0, 0, 1_000_000);
 
   let page: ActionExecutionListResponse | null = null;
   let failure: string | null = null;
   try {
-    page = await fetchApprovalInbox(context.project.id, { limit: 50 });
+    page = await fetchApprovalInbox(context.project.id, { limit, offset });
   } catch (error) {
     if (isApiError(error)) {
       failure = `${error.code}: ${error.message}`;
@@ -87,6 +96,8 @@ export default async function ApprovalsPage({ params }: ApprovalsPageProps) {
                 100,
                 Math.round((approval.approvalCount / approval.quorum) * 100),
               );
+              const timeoutInfo = approvalTimeoutInfo(approval.timeout, execution.createdAt);
+              const voted = voteSummary(approval.votes);
               return (
                 <Panel key={execution.id}>
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -106,6 +117,9 @@ export default async function ApprovalsPage({ params }: ApprovalsPageProps) {
                         ) : null}
                         {HIGH_RISK_TIERS.has(approval.riskTier ?? "") ? (
                           <Badge tone="danger">禁止自批</Badge>
+                        ) : null}
+                        {timeoutInfo?.expired ? (
+                          <Badge tone="danger">已超时</Badge>
                         ) : null}
                       </div>
                       <p className="text-xs text-ink/55">
@@ -136,7 +150,12 @@ export default async function ApprovalsPage({ params }: ApprovalsPageProps) {
                         {approval.requiredGroups.length > 0 ? (
                           <span>组：{approval.requiredGroups.join("、")}</span>
                         ) : null}
-                        {approval.timeout ? <span>timeout {approval.timeout}</span> : null}
+                        {timeoutInfo ? (
+                          <span>{timeoutText(timeoutInfo)}</span>
+                        ) : approval.timeout ? (
+                          <span>超时窗口 {approval.timeout}（无法解析）</span>
+                        ) : null}
+                        {voted ? <span>{voted}</span> : null}
                       </div>
                       <div className="max-w-sm">
                         <div className="flex items-center justify-between text-[11px] text-ink/45">
@@ -166,9 +185,82 @@ export default async function ApprovalsPage({ params }: ApprovalsPageProps) {
                 </Panel>
               );
             })}
+            <div className="flex flex-col gap-2 border-t border-ink/10 px-1 py-3 text-xs text-ink/50 sm:flex-row sm:items-center sm:justify-between">
+              <p>
+                第 {page.total === 0 ? 0 : offset + 1}–
+                {Math.min(offset + page.items.length, page.total)} 条，共 {page.total} 条
+              </p>
+              <div className="flex items-center gap-2">
+                {offset > 0 ? (
+                  <Link
+                    href={pageHref(basePath, sp, {
+                      limit,
+                      offset: Math.max(0, offset - limit),
+                    })}
+                    className="rounded-lg border border-ink/10 bg-white px-3 py-1.5 font-medium hover:bg-ink/5"
+                  >
+                    上一页
+                  </Link>
+                ) : null}
+                {offset + page.items.length < page.total ? (
+                  <Link
+                    href={pageHref(basePath, sp, {
+                      limit,
+                      offset: offset + limit,
+                    })}
+                    className="rounded-lg border border-ink/10 bg-white px-3 py-1.5 font-medium hover:bg-ink/5"
+                  >
+                    下一页
+                  </Link>
+                ) : null}
+              </div>
+            </div>
           </div>
         )
       ) : null}
     </div>
   );
+}
+
+function single(value: string | string[] | undefined): string | undefined {
+  if (Array.isArray(value)) {
+    return value[0];
+  }
+  return value;
+}
+
+function clampInt(
+  value: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  if (!value) {
+    return fallback;
+  }
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, parsed));
+}
+
+function pageHref(
+  basePath: string,
+  sp: Record<string, string | string[] | undefined>,
+  overrides: { limit: number; offset: number },
+): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(sp)) {
+    if (key === "limit" || key === "offset") {
+      continue;
+    }
+    const current = single(value);
+    if (current) {
+      params.set(key, current);
+    }
+  }
+  params.set("limit", String(overrides.limit));
+  params.set("offset", String(overrides.offset));
+  return `${basePath}/actions/approvals?${params.toString()}`;
 }

@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **审批箱细节补全（2026-11-16，§9.54）**
+  - votes 明细透出：`ActionApprovalVoteView` + `ActionApprovalResponse.votes`（API schema）+ 详情页/审批箱展示；PG quorum-2 与 API 序列化测试断言。
+  - 超时可见性：新 `approval-display.tsx`（ISO duration 解析 + 预计到期换算）；卡片/详情显示「超时窗口 · 预计到期」，过期显红色「已超时」badge + amber 提示（自动取消 worker 拆后续轮）；已投摘要。
+  - 审批箱分页：`?limit=&offset=` + pager（复用执行日志页模式）。
+  - 验证：全量 pytest **635 passed** + make check/web-check 全绿；curl 实测 votes 透出与到期换算；scratch 项目（PT2S 超时）实测「已超时」状态；截图 23/24。
+  - 手册 05 章补「超时窗口与到期可见性」小节 + 投票明细 + 治理速查表修正。
 - **FDE 首次发布闭环（2026-11-15，§9.53）**
   - 修复向导 `me.tenant_id` vs camelCase `tenantId` 的静默失败真 bug；向导第 4 步改为「发布上线」（草稿检查 + 一键 publish + 已发布状态）。
   - 新组件 `TemplateBootstrap`：空状态一键「安装模板并发布」，接入本体概览 amber 横幅 + 6 个 EmptyState；向导模板下拉改动态 `GET /v1/templates`。
@@ -1689,6 +1695,29 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.54 交付记录：审批箱细节补全——votes 明细透出 + 超时可见性 + inbox 分页（2026-11-16）
+
+**目标**：产品化轨道第四项——补全审批箱三个细节：① 多审批人投票明细透出（API + UI）；② `approval.timeout` 的可见性（此前既无展示也无任何超时逻辑）；③ 审批箱分页（此前固定 limit 50 无 offset）。
+
+**votes 明细透出（API + service）**：
+- `ActionApprovalVoteView`（voterSubject/decision/comment/createdAt）+ `ActionApprovalView.votes` 字段（`with_votes` helper，frozen dataclass replace）；`_execution_view` 按 `approval_id` 查询 votes（order by created_at）——inbox/get/list 全部执行视图自动带上。
+- API schema 新增 `ActionApprovalVoteResponse` + `ActionApprovalResponse.votes`；camelCase 别名自动生效。
+- 测试：`test_action_service_pg.py` quorum-2 流程断言两票明细（voter 顺序、decision、comment、timeout 原样）；`test_api_actions.py` inbox 序列化断言 votes camelCase 字段。
+
+**超时可见性（纯展示层，新 `apps/web/src/lib/approval-display.tsx`）**：ISO-8601 duration 解析（P nD T nH nM nS）→ 由 `execution.createdAt` 换算预计到期时间；审批箱卡片与执行详情都显示「超时窗口 PT24H · 预计到期 …」，过期项加红色「已超时」badge；详情页过期且仍 pending 时显示 amber 提示「当前版本的超时不会自动失效，需要 owner/管理员手动取消」。**超时自动取消的 worker 逻辑未实现**（有意拆出，见遗留）。审批箱卡片另加已投摘要（「已投 alice✓、bob✗」）。
+
+**inbox 分页**：审批箱页接 `?limit=&offset=` searchParams + 底部 pager（复用执行日志页的 single/clampInt/pageHref 模式），`fetchApprovalInbox` 本就支持 offset。
+
+**验证**：
+- 全量 `pytest`（带测试库）**635 passed**；`make check` + `make web-check` 全绿。
+- curl 实测：votes `[]` → 透出；制造 demo pending 审批（QuarantineBatch PT24H）到期时间换算正确。
+- dev 模式双用户自批实测确认：AUTH_MODE=dev 下所有请求都解析为同一 development principal（`get_principal` 直接短路），owner A 与被邀请的 admin B 是同一 principal → SELF_APPROVAL_FORBIDDEN 拦截是**正确行为**；真实双用户投票路径由 PG/API 测试覆盖（jwt 模式 + register/invite 流程）。
+- 「已超时」实测：acme 下建 scratch 项目 approval-demo（自定义 pack：ApproveTicket high 风险 + approval quorum 1 timeout PT2S + audit.enabled 必需）→ publish → execute → 等 3 秒 → 审批箱/详情页均显示「已超时」badge + amber 提示；截图 23/24。两个真 bug 排查收获：PUT draft 空项目需先 install-template 建 draft（DraftNotFound）；高风险动作 publish 必须 `audit.enabled`（HIGH_RISK_AUDIT_REQUIRED）。
+
+**手册**：05 章审批箱节补「超时窗口与到期可见性」小节（截图 23）+ 执行详情补投票明细（截图 24）+ 治理速查表修正（超时行为如实描述为「自动取消待后续版本」）。
+
+**遗留（后续轮候选）**：超时自动取消 worker（worker 周期扫描 pending 且过期 approval → cancelled + 审计，需评估与 quorum 并发）；dev 模式双用户演示路径（jwt 模式演示脚本）。
+
 ### 9.53 交付记录：FDE 首次发布闭环（TTFO）——onboarding 发布步骤 + 空状态一键装模板（2026-11-15）
 
 **目标**：产品化轨道第三项——修复「注册 → 建项目 → 进工作台全是空状态死胡同」的首次体验断裂（PRD：自助客户首次发布本体 ≤30 分钟）。纯 Web + 手册轮（API 的 templates/install-template/publish 均已具备，无后端改动）。
@@ -2224,7 +2253,7 @@ npm run build
 - [x] REST OpenAPI 文档（§9.51：106 端点 schema + Swagger UI/ReDoc + 19 个分组描述 + 门禁测试 `tests/test_openapi_docs.py` 6 项）
 - [x] API Key + scope（§9.52：迁移 0020 + ApiKeyService + 管理/使用端点 + 2 项 PG 测试 + 全量门禁 635 passed + 快照 meta 0020 + 手册 09/08 章更新）
 - [x] FDE support 首次发布闭环（§9.53：向导发布步骤 + tenantId camelCase 静默失败修复 + TemplateBootstrap 空状态一键装模板×7 处 + verify-email 引导 + CDP 全流程验证 + 手册 02/03 章截图 19–22；support grant 大特性与租户/项目落地页另立轮）
-- [ ] 审批箱细节补全（分页、多审批人投票明细、超时自动失效的可见性）
+- [x] 审批箱细节补全（§9.54：votes 明细透出 API+UI、超时窗口/预计到期/已超时 badge 可见性、inbox 分页；全量 635 passed + 截图 23/24；超时自动取消 worker 拆后续轮）
 - [ ] D5 搜索增强 / 扩展分面（tsvector/中文分词、多值/区间分面——功能属性，可穿插）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 

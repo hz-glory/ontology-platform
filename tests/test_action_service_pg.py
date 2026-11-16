@@ -1860,6 +1860,12 @@ def test_approval_quorum_requires_two_distinct_votes(
     assert after_first.status == "pending_approval"
     assert after_first.approval is not None
     assert after_first.approval.approval_count == 1
+    # §9.54：投票明细透出——第一票可见（voter/决定），timeout 声明原样保留。
+    assert len(after_first.approval.votes) == 1
+    first_vote = after_first.approval.votes[0]
+    assert first_vote.voter_subject == "e3-quorum-a"
+    assert first_vote.decision == "approve"
+    assert after_first.approval.timeout == "PT24H"
 
     with _session() as session:
         shipment = session.scalar(
@@ -1889,6 +1895,13 @@ def test_approval_quorum_requires_two_distinct_votes(
     assert after_second.approval is not None
     assert after_second.approval.status == "approved"
     assert after_second.approval.approval_count == 2
+    # 两票都可见，顺序按投票时间；第二票带意见。
+    assert [vote.voter_subject for vote in after_second.approval.votes] == [
+        "e3-quorum-a",
+        "e3-quorum-b",
+    ]
+    assert all(vote.decision == "approve" for vote in after_second.approval.votes)
+    assert after_second.approval.votes[1].comment == "second approval"
 
     with _session() as session:
         shipment = session.scalar(

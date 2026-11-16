@@ -5,6 +5,11 @@ import { Badge, PageHeader, Panel, StatusBadge } from "@/components/ontology/ui"
 import { ApprovalDecisionButtons } from "@/components/ontology/actions/ApprovalDecisionButtons";
 import { OutboxReplayButton } from "@/components/ontology/actions/OutboxReplayButton";
 import {
+  approvalTimeoutInfo,
+  timeoutText,
+  VoteList,
+} from "@/lib/approval-display";
+import {
   fetchActionExecution,
   fetchExecutionOutboxEvents,
   isApiError,
@@ -42,6 +47,10 @@ export default async function ExecutionDetailPage({
         target.primaryKey,
       )}`
     : null;
+  const timeoutInfo = approvalTimeoutInfo(
+    execution.approval?.timeout,
+    execution.createdAt,
+  );
 
   let outboxEvents: OutboxEvent[] = [];
   try {
@@ -320,6 +329,7 @@ export default async function ExecutionDetailPage({
                       风险 {execution.approval.riskTier}
                     </Badge>
                   ) : null}
+                  {timeoutInfo?.expired ? <Badge tone="danger">已超时</Badge> : null}
                 </div>
                 <p className="text-xs leading-5 text-ink/55">
                   申请人 {execution.approval.requestedBy}
@@ -334,11 +344,29 @@ export default async function ExecutionDetailPage({
                     组：{execution.approval.requiredGroups.join("、")}
                   </p>
                 ) : null}
-                {execution.approval.timeout ? (
+                {timeoutInfo ? (
                   <p className="text-xs leading-5 text-ink/45">
-                    timeout {execution.approval.timeout}
+                    {timeoutText(timeoutInfo)}
+                  </p>
+                ) : execution.approval.timeout ? (
+                  <p className="text-xs leading-5 text-ink/45">
+                    超时窗口 {execution.approval.timeout}（无法解析）
                   </p>
                 ) : null}
+                {timeoutInfo?.expired && execution.approval.status === "pending" ? (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-800">
+                    该审批已超过声明窗口。当前版本的超时不会自动失效，需要
+                    owner/管理员手动取消这次执行。
+                  </p>
+                ) : null}
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink/35">
+                    投票明细
+                  </p>
+                  <div className="mt-2">
+                    <VoteList votes={execution.approval.votes} />
+                  </div>
+                </div>
                 {execution.approval.decidedAt ? (
                   <p className="text-xs leading-5 text-ink/45">
                     决策时间 {formatDateTime(execution.approval.decidedAt)}

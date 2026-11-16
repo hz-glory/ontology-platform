@@ -9,7 +9,7 @@ import re
 import uuid
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -399,6 +399,22 @@ class ActionParameterView:
 
 
 @dataclass(frozen=True, slots=True)
+class ActionApprovalVoteView:
+    voter_subject: str
+    decision: str
+    comment: str | None
+    created_at: datetime
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "voterSubject": self.voter_subject,
+            "decision": self.decision,
+            "comment": self.comment,
+            "createdAt": _utc(self.created_at).isoformat(),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class ActionApprovalView:
     id: uuid.UUID
     status: str
@@ -410,6 +426,12 @@ class ActionApprovalView:
     requested_by: str
     decided_at: datetime | None
     risk_tier: str | None = None
+    votes: tuple[ActionApprovalVoteView, ...] = ()
+
+    def with_votes(self, votes: tuple[ActionApprovalVoteView, ...]) -> ActionApprovalView:
+        """Return a copy of this view with vote details attached."""
+
+        return replace(self, votes=votes)
 
     @classmethod
     def from_record(cls, record: ActionApproval) -> ActionApprovalView:
@@ -438,6 +460,7 @@ class ActionApprovalView:
             "requestedBy": self.requested_by,
             "decidedAt": _utc(self.decided_at).isoformat() if self.decided_at else None,
             "riskTier": self.risk_tier,
+            "votes": [vote.to_dict() for vote in self.votes],
         }
 
 
@@ -2943,6 +2966,24 @@ class ActionService:
             approval = self.session.scalar(
                 select(ActionApproval).where(ActionApproval.execution_id == execution.id)
             )
+        approval_view: ActionApprovalView | None = None
+        if approval is not None:
+            vote_rows = self.session.execute(
+                select(ActionApprovalVote)
+                .where(ActionApprovalVote.approval_id == approval.id)
+                .order_by(ActionApprovalVote.created_at, ActionApprovalVote.id)
+            ).scalars()
+            approval_view = ActionApprovalView.from_record(approval).with_votes(
+                tuple(
+                    ActionApprovalVoteView(
+                        voter_subject=vote.voter_subject,
+                        decision=vote.decision,
+                        comment=vote.comment,
+                        created_at=vote.created_at,
+                    )
+                    for vote in vote_rows
+                )
+            )
         target: ActionTargetView | None = None
         if (
             execution.target_object_id is not None
@@ -2967,7 +3008,7 @@ class ActionService:
             result=copy.deepcopy(execution.result),
             error=copy.deepcopy(execution.error),
             audit_event_ids=tuple(execution.audit_event_ids),
-            approval=(ActionApprovalView.from_record(approval) if approval is not None else None),
+            approval=approval_view,
             requested_by=execution.actor_subject,
             created_at=execution.created_at,
             updated_at=execution.updated_at,

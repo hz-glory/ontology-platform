@@ -286,6 +286,13 @@ export type ActionPreview = ActionContract & {
   warnings?: unknown[];
 };
 
+export type ActionApprovalVote = {
+  voterSubject: string;
+  decision: string;
+  comment: string | null;
+  createdAt: string;
+};
+
 export type ActionApproval = {
   id: string;
   status: string;
@@ -297,6 +304,7 @@ export type ActionApproval = {
   requestedBy: string;
   decidedAt: string | null;
   riskTier: string | null;
+  votes: ActionApprovalVote[];
 };
 
 export type ActionExecution = {

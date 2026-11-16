@@ -235,6 +235,13 @@ class ActionCompensateRequest(ApiModel):
     reason: str | None = Field(default=None, max_length=2048)
 
 
+class ActionApprovalVoteResponse(ApiModel):
+    voter_subject: str
+    decision: str
+    comment: str | None = None
+    created_at: datetime
+
+
 class ActionApprovalResponse(ApiModel):
     id: uuid.UUID
     status: str
@@ -246,6 +253,7 @@ class ActionApprovalResponse(ApiModel):
     requested_by: str
     decided_at: datetime | None = None
     risk_tier: str | None = None
+    votes: list[ActionApprovalVoteResponse] = Field(default_factory=list)
 
 
 class ActionExecutionResponse(ApiModel):

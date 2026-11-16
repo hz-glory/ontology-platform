@@ -15,6 +15,7 @@ from odp_core.enums import ActorType, Role
 from odp_db.action_service import (
     ActionAlreadyCompensated,
     ActionApprovalView,
+    ActionApprovalVoteView,
     ActionCancellationForbidden,
     ActionCompensationReasonRequired,
     ActionCompensationUnavailable,
@@ -606,6 +607,14 @@ def _approval(status: str = "pending") -> ActionApprovalView:
         timeout="PT24H",
         requested_by="action-api-test",
         decided_at=None,
+        votes=(
+            ActionApprovalVoteView(
+                voter_subject="finance-lead",
+                decision="approve",
+                comment="looks good",
+                created_at=datetime.now(UTC),
+            ),
+        ),
     )
 
 
@@ -671,6 +680,11 @@ def test_inbox_endpoint_returns_pending_approvals(client: TestClient) -> None:
     assert payload["items"][0]["approval"]["status"] == "pending"
     assert payload["items"][0]["approval"]["requestedBy"] == "action-api-test"
     assert payload["items"][0]["approval"]["quorum"] == 2
+    # §9.54：投票明细随审批快照透出（camelCase 别名）。
+    votes = payload["items"][0]["approval"]["votes"]
+    assert votes[0]["voterSubject"] == "finance-lead"
+    assert votes[0]["decision"] == "approve"
+    assert votes[0]["comment"] == "looks good"
     assert calls["project_id"] == project_id
     assert calls["limit"] == 20
     assert calls["offset"] == 5
