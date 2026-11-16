@@ -53,7 +53,9 @@ const OPERATOR_LABELS: Record<string, string> = {
   in: "属于",
   contains: "包含",
   gt: "大于",
+  gte: "大于等于",
   lt: "小于",
+  lte: "小于等于",
 };
 
 export function resolveDataType(
@@ -203,6 +205,57 @@ export function filterableFields(fields: ObjectField[]): ObjectField[] {
   return fields.filter((field) => field.inputKind !== "json" && !field.derived);
 }
 
+const SCALAR_ITEM_TYPES = new Set([
+  "string",
+  "enum",
+  "integer",
+  "long",
+  "double",
+  "decimal",
+  "boolean",
+  "date",
+  "timestamp",
+  "time",
+]);
+
+/** 标量数组字段（array + 标量 itemType），支持 eq/neq/in 过滤与分面（§9.55）。 */
+export function isScalarArrayField(field: ObjectField): boolean {
+  const type = field.resolvedType ?? field.dataType;
+  if (type?.type !== "array") {
+    return false;
+  }
+  const itemType = type.itemType?.type;
+  return !!itemType && SCALAR_ITEM_TYPES.has(itemType);
+}
+
+const NUMERIC_INPUT_KINDS = new Set(["integer", "number"]);
+
+/** 分面候选字段：枚举/布尔、数值（区间分面）、标量数组（§9.55）。 */
+export function facetCandidateFields(fields: ObjectField[]): ObjectField[] {
+  const rank = (field: ObjectField): number => {
+    if (field.values.length > 0 || field.inputKind === "boolean") {
+      return 0;
+    }
+    if (isScalarArrayField(field)) {
+      return 1;
+    }
+    return 2;
+  };
+  return fields
+    .filter(
+      (field) =>
+        !field.sensitive &&
+        !field.derived &&
+        (field.values.length > 0 ||
+          field.inputKind === "boolean" ||
+          NUMERIC_INPUT_KINDS.has(field.inputKind) ||
+          isScalarArrayField(field)),
+    )
+    .map((field, index) => ({ field, index }))
+    .sort((a, b) => rank(a.field) - rank(b.field) || a.index - b.index)
+    .map((item) => item.field);
+}
+
 export function operatorsForField(field: ObjectField): Array<{
   value: string;
   label: string;
@@ -213,7 +266,9 @@ export function operatorsForField(field: ObjectField): Array<{
   } else if (
     ["integer", "number", "date", "timestamp", "time"].includes(field.inputKind)
   ) {
-    operators = ["eq", "neq", "in", "gt", "lt"];
+    operators = ["eq", "neq", "in", "gt", "gte", "lt", "lte"];
+  } else if (isScalarArrayField(field)) {
+    operators = ["eq", "neq", "in"];
   } else {
     operators = ["eq", "neq", "in", "contains", "gt", "lt"];
   }

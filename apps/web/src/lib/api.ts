@@ -441,7 +441,7 @@ export type ObjectAggregateFunction = "count" | "sum" | "avg" | "min" | "max";
 
 export type ObjectAggregateFilter = {
   property: string;
-  operator: "eq" | "neq" | "in" | "contains" | "gt" | "lt";
+  operator: "eq" | "neq" | "in" | "contains" | "gt" | "gte" | "lt" | "lte";
   value: string;
 };
 
@@ -501,7 +501,7 @@ export type ObjectListOptions = {
 
 export type ObjectSetFilter = {
   property: string;
-  operator: "eq" | "neq" | "in" | "contains" | "gt" | "lt";
+  operator: "eq" | "neq" | "in" | "contains" | "gt" | "gte" | "lt" | "lte";
   value: string;
 };
 
@@ -555,10 +555,14 @@ export type ObjectSetRunResponse = {
 export type ObjectFacetValue = {
   value: string;
   count: number;
+  lower?: number | null;
+  upper?: number | null;
+  upperInclusive?: boolean;
 };
 
 export type ObjectFacet = {
   property: string;
+  kind?: string;
   values: ObjectFacetValue[];
 };
 

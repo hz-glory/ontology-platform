@@ -71,6 +71,7 @@ def test_facet_endpoint_forwards_query_filters_and_properties(
                 facets=(
                     ObjectFacet(
                         property="status",
+                        kind="scalar",
                         values=(
                             ObjectFacetValue("active", 4),
                             ObjectFacetValue("suspended", 2),
@@ -103,9 +104,22 @@ def test_facet_endpoint_forwards_query_filters_and_properties(
     assert payload["facets"] == [
         {
             "property": "status",
+            "kind": "scalar",
             "values": [
-                {"value": "active", "count": 4},
-                {"value": "suspended", "count": 2},
+                {
+                    "value": "active",
+                    "count": 4,
+                    "lower": None,
+                    "upper": None,
+                    "upperInclusive": False,
+                },
+                {
+                    "value": "suspended",
+                    "count": 2,
+                    "lower": None,
+                    "upper": None,
+                    "upperInclusive": False,
+                },
             ],
         }
     ]

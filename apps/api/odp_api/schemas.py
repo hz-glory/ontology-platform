@@ -323,7 +323,7 @@ class ObjectListResponse(ApiModel):
 
 class ObjectAggregateFilterRequest(ApiModel):
     property: str
-    operator: Literal["eq", "neq", "in", "contains", "gt", "lt"]
+    operator: Literal["eq", "neq", "in", "contains", "gt", "gte", "lt", "lte"]
     value: str
 
 
@@ -372,10 +372,14 @@ class ObjectFacetRequest(ApiModel):
 class ObjectFacetValueResponse(ApiModel):
     value: str
     count: int
+    lower: float | None = None
+    upper: float | None = None
+    upper_inclusive: bool = False
 
 
 class ObjectFacetResponse(ApiModel):
     property: str
+    kind: str = "scalar"
     values: list[ObjectFacetValueResponse]
 
 
@@ -506,7 +510,7 @@ class ImportJobListResponse(ApiModel):
 
 class ObjectSetFilterRequest(ApiModel):
     property: str = Field(min_length=1, max_length=100)
-    operator: Literal["eq", "neq", "in", "contains", "gt", "lt"]
+    operator: Literal["eq", "neq", "in", "contains", "gt", "gte", "lt", "lte"]
     value: str = Field(max_length=2000)
 
 

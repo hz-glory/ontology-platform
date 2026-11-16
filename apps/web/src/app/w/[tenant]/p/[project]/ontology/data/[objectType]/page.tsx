@@ -22,6 +22,7 @@ import {
 import {
   canWriteObjectType,
   defaultListColumns,
+  facetCandidateFields,
   filterableFields,
   formatFilter,
   formatObjectValue,
@@ -111,7 +112,7 @@ export default async function ObjectDataPage({
             </div>
             <p className="mt-2 text-sm leading-6 text-rose-900/70">
               筛选格式为 <code className="font-mono">property:operator:value</code>，
-              operator 支持 eq / neq / in / contains / gt / lt；排序格式为{" "}
+              operator 支持 eq / neq / in / contains / gt / gte / lt / lte；排序格式为{" "}
               <code className="font-mono">property:asc|desc</code>。
             </p>
             <Link
@@ -129,13 +130,7 @@ export default async function ObjectDataPage({
 
   const canWrite = canWriteObjectType(objectType);
   const savedViews = await loadSavedViews(context.project.id, objectType.apiName);
-  const facetFields = filterFields
-    .filter(
-      (field) =>
-        !field.sensitive &&
-        (field.values.length > 0 || field.inputKind === "boolean"),
-    )
-    .slice(0, 3);
+  const facetFields = facetCandidateFields(allFields).slice(0, 3);
   const facetResponse = await loadFacets(
     context.project.id,
     objectType.apiName,

@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-15
+> 最后更新：2026-11-16
 
 ## 1. 当前状态
 
@@ -21,6 +21,13 @@
 
 ### 本轮已完成
 
+- **D5 扩展分面：多值 + 区间 + gte/lte（2026-11-16，§9.55）**
+  - 数值属性分面改为 **4 等宽区间桶**（PG `width_bucket`，等于上界的值收拢回最后一桶），`ObjectFacetValue` 增加 `lower/upper/upperInclusive`，`ObjectFacet` 增加 `kind`（scalar/range/array）；min==max 单桶 inclusive。
+  - **多值（array）分面**：scalar itemType 数组按元素展开计数（`jsonb_array_elements_text` LATERAL join，一行可贡献多个值）；非 scalar itemType / sensitive / derived 仍拒绝（INVALID_FACET）。
+  - **筛选算子**：`_FILTER_OPERATORS` + `gte/lte`（数值/时间类型）；array 属性支持 `eq/neq/in`（JSONB `@>` containment，右侧以 String 绑定再 CAST 成 JSONB，规避 psycopg 双重序列化）；API schema 的 filter operator Literal 两处同步 + Web 类型/算子下拉同步。
+  - Web：分面面板 kind 徽标（区间/多值）、区间点击 → `gte`+`lte/lt` 两个 filter、数组点击 → `eq`；分面候选改为 `facetCandidateFields`（枚举/布尔 → 数组 → 数值排序，含敏感/派生排除），修复数组字段（inputKind=json）被 filterableFields 排除的遗漏。
+  - 验证：全量 pytest **639 passed**（新增 array/range/gte-lte/分桶断言）+ make check/web-check 全绿；live curl：WorkOrder.plannedQuantity 20000 条 4 桶计数和精确、区间过滤闭环（1044）、scratch 项目（acme/facet-demo，可删）capabilities 数组分面 oem3/qa2/odm1 + eq/neq/in 过滤正确；截图 25/26/27。
+  - 手册 04 章补「三种分面」「点击分面之后」小节 + 技术边界更新。
 - **审批箱细节补全（2026-11-16，§9.54）**
   - votes 明细透出：`ActionApprovalVoteView` + `ActionApprovalResponse.votes`（API schema）+ 详情页/审批箱展示；PG quorum-2 与 API 序列化测试断言。
   - 超时可见性：新 `approval-display.tsx`（ISO duration 解析 + 预计到期换算）；卡片/详情显示「超时窗口 · 预计到期」，过期显红色「已超时」badge + amber 提示（自动取消 worker 拆后续轮）；已投摘要。
@@ -1695,6 +1702,37 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.55 交付记录：D5 扩展分面——多值（array）+ 数值区间 + gte/lte（2026-11-16）
+
+**目标**：产品化轨道第五项——分面从「3 个标量属性计数」扩展到三种分面（标量/区间/多值），并补齐范围筛选算子。无迁移（分面在查询时计算，meta 仍为 `0020_api_keys`，无需刷快照）。
+
+**service（`packages/db/odp_db/object_service.py`）**：
+- `_FILTER_OPERATORS` + `gte/lte`；`_filter_expression` 对数值/时间类型支持 `>=/<=`（text 仍只允许 gt/lt）。
+- `_filter_expression` 分派：`type == "array"` → `_array_filter_expression`（eq/neq/in via JSONB `@>` containment；contains/gt/lt 等对 array 报 INVALID_OBJECT_QUERY）。**PG quirk**：右侧 JSON 字面量必须以 `String` 类型 `bindparam` 再 `CAST(... AS JSONB)`——若直接按 JSONB 绑定，psycopg 会把已序列化的 JSON 字符串再包一层引号导致 0 命中。
+- `_validate_facets` 返回 `(name, kind)` 列表：array（要求 `_is_scalar_array`，即 itemType 为标量）/ range（numeric）/ scalar；敏感/derived/复杂类型/嵌套 shared 拒绝不变。
+- `ObjectFacetValue` + `lower/upper/upper_inclusive`；`ObjectFacet` + `kind`（默认 "scalar"，to_dict 输出 `upperInclusive`）。
+- `facet_objects` 三分支：scalar（原逻辑不变）；range → `_range_facet_values`（min/max + PG `width_bucket` 4 等宽桶；**width_bucket 对 ==max 的值返回 n+1，需 clamp 合并回最后一桶**；min==max 单桶 inclusive；桶内 label 用 `_format_number` 去尾零）；array → `_array_facet_values`（`jsonb_array_elements_text(...).table_valued("value", lateral=True)` + 显式 `select_from(ObjectRecord).join(elements, data[key].is_not(null))`——表必须在 set-returning function 之前，PG 才做隐式 LATERAL；显式 join 同时消除 cartesian product SAWarning）。
+
+**API（`apps/api/odp_api/schemas.py`）**：`ObjectFacetValueResponse` + `lower/upper/upper_inclusive`（camelCase `upperInclusive` 自动）；`ObjectFacetResponse` + `kind`；`ObjectAggregateFilterRequest`/`ObjectSetFilterRequest` 的 operator Literal 两处 + `gte/lte`。
+
+**Web**：
+- `lib/api.ts`：`ObjectFacetValue` + `lower/upper/upperInclusive`、`ObjectFacet` + `kind`；filter operator 类型两处 + gte/lte。
+- `lib/object-data.ts`：`isScalarArrayField`（resolvedType/dataType 为 array 且 itemType 标量）、`facetCandidateFields`（枚举/布尔 → 数组 → 数值排序，排除敏感/派生，数组字段不再被 `filterableFields` 的 inputKind=json 过滤误伤——data 页 facetFields 改从 allFields 取）；算子下拉数值类 + gte/lte；OPERATOR_LABELS + 大于等于/小于等于。
+- `ObjectFacets.tsx`：kind 徽标（区间/多值）；区间值点击 → `p:gte:lower` + `p:lt|lte:upper` 两个 filter（多值/标量点击 → `p:eq:value` 不变）；「清除本属性」startsWith 前缀匹配天然覆盖同属性多个 filter；面板说明文案更新。
+- data 页错误提示文案 + `facetCandidateFields(allFields).slice(0, 3)`。
+
+**测试**：`test_object_facets_pg.py` 断言全部更新（kind + lower/upper/upperInclusive）；新增 `test_numeric_facets_use_range_buckets`（10–60 → 4 桶，末桶 upper_inclusive）、`test_numeric_range_facet_applies_filters`、`test_range_filters_gte_lte`、`test_array_filters_eq_neq_in`、`test_array_facet_counts_elements`（fixture `_EXTRA_PROPERTIES` + `capabilities array<string>`）；`test_api_object_facets.py` FakeService 返回 kind=scalar + 序列化断言更新。
+
+**验证**：
+- 全量 pytest（带 `ODP_TEST_DATABASE_URL`）**639 passed**；`make check`（356 passed/283 skipped + schema OK）与 `make web-check`（lint/typecheck/build）全绿；web build 后已重启 dev（:3000 200）。
+- live curl（dev 模式，api :8000）：manufacturing-demo WorkOrder.plannedQuantity 区间分面 20000 条 4 桶（5–18.75:10408 / 18.75–32.5:5600 / 32.5–46.25:2948 / 46.25–60:1044，计数和精确）；区间过滤 gte 46.25 + lte 60 → total 1044 且分面按子集重新分桶。数组：scratch 项目 acme/facet-demo（「分面演示（可删）」，retail 模板 + PUT draft 给 Supplier 加 capabilities array<string> + publish + 5 个供应商）——分面 oem 3 / qa 2 / odm 1（total 5，按元素计数）；eq oem→3 / neq qa→3 / in oem,odm→3 全对。
+- Web 截图（1440×1700 headless）：25 WorkOrder 区间分面（「区间」徽标 + 4 桶）、26 facet-demo Supplier 多值分面（「多值」徽标 oem/qa/odm）、27 区间过滤后 1044 条 + 分面重算 + 清除本属性。
+- 调试期间 odp_test 库残留 dbg/dbg2/dbg3 租户与 SUP-DBG 行（污染 `test_execute_applies_rules_audit_and_is_idempotent` 的全表计数断言）已清理；演示库新增 scratch 项目 acme/facet-demo（可删）。
+
+**手册**：`docs/manual/04-object-data.md`——分面条目改写为三种分面（标量/区间/多值）+ 截图 25/26 + 新小节「点击分面之后」（截图 27，分面导航语义 + 清除本属性）+ 技术边界更新（算子表、边界跟随数据分布、复杂/敏感/派生不参与）。
+
+**遗留/后续**：D5 搜索增强（tsvector/中文分词/搜索范围配置）；分面 limit 仍限 3（`_MAX_FACETS`）；`width_bucket` 桶边界跟随数据分布（筛选后重算），如需固定边界要另做配置；facet-demo scratch 项目截图后未删（演示库略增噪）。
+
 ### 9.54 交付记录：审批箱细节补全——votes 明细透出 + 超时可见性 + inbox 分页（2026-11-16）
 
 **目标**：产品化轨道第四项——补全审批箱三个细节：① 多审批人投票明细透出（API + UI）；② `approval.timeout` 的可见性（此前既无展示也无任何超时逻辑）；③ 审批箱分页（此前固定 limit 50 无 offset）。
@@ -2216,7 +2254,7 @@ npm run build
 - [x] D5-T5 对象搜索：标题/主键/文本属性匹配、相关度排序、pg_trgm 索引、通配符转义
 - [x] D5-T6 对象分面：最多 3 个标量属性计数、复用筛选/搜索、稳定排序、分面 API 与 Web 分面面板
 - [ ] D5 搜索增强：tsvector/中文分词、搜索范围配置
-- [ ] D5 扩展分面：多值/区间/跨类型分面、权限裁剪
+- [x] D5 扩展分面（§9.55）：多值（array 元素计数 + eq/neq/in）、数值区间分面（4 等宽桶）、gte/lte 算子、Web 分面面板适配（权限裁剪由既有 sensitive/derived 排除覆盖；跨类型分面 = shared 属性已通过 resolve 支持）
 - [x] D5-T7 运营指标：OTIF/OEE/缺陷率/库存可用率/供应商满足率、项目隔离 SQL、可用性与无数据处理、指标 API 与 Web 指标页
 - [x] D5-T8 性能基线：10 万对象列表 p95 41.8–42.8ms、聚合 p95 254–418ms、搜索/分面延迟记录、`make bench`
 - [ ] D6 AI 运行时：模型网关、Agent、MCP、RAG、评测
@@ -2254,7 +2292,8 @@ npm run build
 - [x] API Key + scope（§9.52：迁移 0020 + ApiKeyService + 管理/使用端点 + 2 项 PG 测试 + 全量门禁 635 passed + 快照 meta 0020 + 手册 09/08 章更新）
 - [x] FDE support 首次发布闭环（§9.53：向导发布步骤 + tenantId camelCase 静默失败修复 + TemplateBootstrap 空状态一键装模板×7 处 + verify-email 引导 + CDP 全流程验证 + 手册 02/03 章截图 19–22；support grant 大特性与租户/项目落地页另立轮）
 - [x] 审批箱细节补全（§9.54：votes 明细透出 API+UI、超时窗口/预计到期/已超时 badge 可见性、inbox 分页；全量 635 passed + 截图 23/24；超时自动取消 worker 拆后续轮）
-- [ ] D5 搜索增强 / 扩展分面（tsvector/中文分词、多值/区间分面——功能属性，可穿插）
+- [x] D5 扩展分面（§9.55：多值 array 分面 + eq/neq/in 过滤、数值 4 等宽区间分面、gte/lte 算子、Web kind 徽标/点击语义、全量 639 passed + 截图 25/26/27；搜索增强 tsvector/中文分词留下一轮）
+- [ ] D5 搜索增强（tsvector/中文分词、搜索范围配置）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：

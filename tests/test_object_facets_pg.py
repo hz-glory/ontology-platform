@@ -58,6 +58,11 @@ _EXTRA_PROPERTIES = [
             "values": ["enterprise", "smb"],
         },
     },
+    {
+        "apiName": "capabilities",
+        "displayName": "Capabilities",
+        "dataType": {"type": "array", "itemType": {"type": "string"}},
+    },
 ]
 
 
@@ -253,24 +258,27 @@ def test_facet_counts_exclude_other_projects_and_nulls(
     assert [facet.to_dict() for facet in result.facets] == [
         {
             "property": "status",
+            "kind": "scalar",
             "values": [
-                {"value": "active", "count": 4},
-                {"value": "suspended", "count": 2},
+                {"value": "active", "count": 4, "lower": None, "upper": None, "upperInclusive": False},
+                {"value": "suspended", "count": 2, "lower": None, "upper": None, "upperInclusive": False},
             ],
         },
         {
             "property": "riskTier",
+            "kind": "scalar",
             "values": [
-                {"value": "low", "count": 3},
-                {"value": "medium", "count": 2},
-                {"value": "high", "count": 1},
+                {"value": "low", "count": 3, "lower": None, "upper": None, "upperInclusive": False},
+                {"value": "medium", "count": 2, "lower": None, "upper": None, "upperInclusive": False},
+                {"value": "high", "count": 1, "lower": None, "upper": None, "upperInclusive": False},
             ],
         },
         {
             "property": "segment",
+            "kind": "scalar",
             "values": [
-                {"value": "enterprise", "count": 3},
-                {"value": "smb", "count": 2},
+                {"value": "enterprise", "count": 3, "lower": None, "upper": None, "upperInclusive": False},
+                {"value": "smb", "count": 2, "lower": None, "upper": None, "upperInclusive": False},
             ],
         },
     ]
@@ -283,16 +291,18 @@ def test_facets_apply_object_filters_and_search(project_context: ProjectContext)
         filters=(ObjectFilter("status", "eq", "active"),),
     )
     assert filtered.total == 4
-    assert filtered.facets[0].to_dict()["values"] == [
+    assert [
+        {"value": v.value, "count": v.count} for v in filtered.facets[0].values
+    ] == [
         {"value": "low", "count": 3},
         {"value": "medium", "count": 1},
     ]
 
     searched = _facets(project_context, facets=("status",), query="Supplier 3")
     assert searched.total == 1
-    assert searched.facets[0].to_dict()["values"] == [
-        {"value": "active", "count": 1}
-    ]
+    assert [
+        {"value": v.value, "count": v.count} for v in searched.facets[0].values
+    ] == [{"value": "active", "count": 1}]
 
 
 def test_facet_limit_keeps_top_values_with_deterministic_ties(
@@ -300,7 +310,9 @@ def test_facet_limit_keeps_top_values_with_deterministic_ties(
 ) -> None:
     result = _facets(project_context, facets=("riskTier",), limit=1)
 
-    assert result.facets[0].to_dict()["values"] == [{"value": "low", "count": 3}]
+    assert [
+        {"value": v.value, "count": v.count} for v in result.facets[0].values
+    ] == [{"value": "low", "count": 3}]
 
 
 def test_empty_facet_list_returns_total_only(project_context: ProjectContext) -> None:
@@ -310,12 +322,134 @@ def test_empty_facet_list_returns_total_only(project_context: ProjectContext) ->
     assert result.facets == ()
 
 
-def test_numeric_facet_values_are_strings(project_context: ProjectContext) -> None:
-    result = _facets(project_context, facets=("leadTimeDays",), limit=2)
+def test_numeric_facets_use_range_buckets(project_context: ProjectContext) -> None:
+    """数值分面改为等宽区间桶（§9.55）：leadTimeDays 10–60 → 4 桶。"""
 
-    assert [value.to_dict() for value in result.facets[0].values] == [
-        {"value": "10", "count": 1},
-        {"value": "20", "count": 1},
+    result = _facets(project_context, facets=("leadTimeDays",))
+
+    assert result.facets[0].kind == "range"
+    assert [
+        {"value": v.value, "count": v.count} for v in result.facets[0].values
+    ] == [
+        {"value": "10 – 22.5", "count": 2},
+        {"value": "22.5 – 35", "count": 1},
+        {"value": "35 – 47.5", "count": 1},
+        {"value": "47.5 – 60", "count": 2},
+    ]
+    last = result.facets[0].values[-1]
+    assert last.lower == 47.5
+    assert last.upper == 60.0
+    assert last.upper_inclusive is True
+
+
+def test_numeric_range_facet_applies_filters(project_context: ProjectContext) -> None:
+    filtered = _facets(
+        project_context,
+        facets=("leadTimeDays",),
+        filters=(ObjectFilter("status", "eq", "active"),),
+    )
+    # active suppliers: 10, 20, 30, 60 → 桶 [10–22.5):2, [22.5–35):1, [47.5–60]:1
+    assert [
+        {"value": v.value, "count": v.count} for v in filtered.facets[0].values
+    ] == [
+        {"value": "10 – 22.5", "count": 2},
+        {"value": "22.5 – 35", "count": 1},
+        {"value": "47.5 – 60", "count": 1},
+    ]
+
+
+def test_range_filters_gte_lte(project_context: ProjectContext) -> None:
+    filtered = _facets(
+        project_context,
+        facets=("status",),
+        filters=(ObjectFilter("leadTimeDays", "gte", "30"),),
+    )
+    assert filtered.total == 4
+
+    inclusive = _facets(
+        project_context,
+        facets=("status",),
+        filters=(ObjectFilter("leadTimeDays", "lte", "30"),),
+    )
+    assert inclusive.total == 3
+
+
+def test_array_filters_eq_neq_in(project_context: ProjectContext) -> None:
+    with _session() as session:
+        objects = ObjectService(session)
+        principal = project_context.principal
+        for index, capabilities in enumerate(
+            (["oem", "odm"], ["oem"], ["qa"]),
+            start=7,
+        ):
+            objects.create_object(
+                project_context.project_id,
+                "Supplier",
+                {
+                    "supplierId": f"SUP-{index}",
+                    "name": f"Supplier {index}",
+                    "status": "active",
+                    "riskTier": "low",
+                    "leadTimeDays": 70,
+                    "segment": "smb",
+                    "capabilities": capabilities,
+                },
+                principal,
+                idempotency_key=f"d5-facet-arr-{index}",
+            )
+
+    assert _total_with(project_context, "capabilities", "eq", "oem") == 2
+    assert _total_with(project_context, "capabilities", "neq", "oem") == 1
+    assert _total_with(project_context, "capabilities", "in", "oem,qa") == 3
+
+
+def _total_with(
+    project_context: ProjectContext,
+    property_name: str,
+    operator: str,
+    value: str,
+) -> int:
+    result = _facets(
+        project_context,
+        facets=("status",),
+        filters=(ObjectFilter(property_name, operator, value),),
+    )
+    return result.total
+
+
+def test_array_facet_counts_elements(project_context: ProjectContext) -> None:
+    with _session() as session:
+        objects = ObjectService(session)
+        principal = project_context.principal
+        for index, capabilities in enumerate(
+            (["oem", "odm"], ["oem"], ["qa", "oem"]),
+            start=10,
+        ):
+            objects.create_object(
+                project_context.project_id,
+                "Supplier",
+                {
+                    "supplierId": f"SUP-{index}",
+                    "name": f"Supplier {index}",
+                    "status": "active",
+                    "riskTier": "low",
+                    "leadTimeDays": 80,
+                    "segment": "smb",
+                    "capabilities": capabilities,
+                },
+                principal,
+                idempotency_key=f"d5-facet-arrf-{index}",
+            )
+
+    result = _facets(project_context, facets=("capabilities",))
+
+    assert result.facets[0].kind == "array"
+    assert [
+        {"value": v.value, "count": v.count} for v in result.facets[0].values
+    ] == [
+        {"value": "oem", "count": 3},
+        {"value": "odm", "count": 1},
+        {"value": "qa", "count": 1},
     ]
 
 
@@ -335,7 +469,9 @@ def test_archived_objects_are_excluded_from_facets(
     result = _facets(project_context, facets=("status",))
 
     assert result.total == 5
-    assert result.facets[0].to_dict()["values"] == [
+    assert [
+        {"value": v.value, "count": v.count} for v in result.facets[0].values
+    ] == [
         {"value": "active", "count": 4},
         {"value": "suspended", "count": 1},
     ]

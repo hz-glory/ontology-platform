@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { Panel } from "@/components/ontology/ui";
-import type { ObjectFacetResponse } from "@/lib/api";
+import type { ObjectFacetResponse, ObjectFacetValue } from "@/lib/api";
 
 type FacetField = {
   apiName: string;
@@ -44,7 +44,7 @@ export function ObjectFacets({
             筛选分面
           </p>
           <p className="mt-1 text-sm text-ink/60">
-            基于当前搜索与筛选，点击分面值快速收窄结果。
+            基于当前搜索与筛选，点击分面值快速收窄结果；区间分面整段过滤，多值分面按元素计数。
           </p>
         </div>
         <span className="rounded-full border border-ink/10 bg-paper px-2.5 py-1 text-xs font-medium text-ink/50">
@@ -57,10 +57,21 @@ export function ObjectFacets({
           const hasFilter = filters.some((filter) =>
             filter.startsWith(`${facet.property}:`),
           );
+          const kindLabel =
+            facet.kind === "range"
+              ? "区间"
+              : facet.kind === "array"
+                ? "多值"
+                : null;
           return (
             <div key={facet.property} className="flex flex-wrap items-center gap-2">
               <span className="min-w-24 text-xs font-semibold text-ink/55">
                 {labels.get(facet.property) ?? facet.property}
+                {kindLabel ? (
+                  <span className="ml-1.5 rounded bg-ink/5 px-1 py-0.5 text-[10px] font-medium text-ink/40">
+                    {kindLabel}
+                  </span>
+                ) : null}
               </span>
               {facet.values.length === 0 ? (
                 <span className="text-xs text-ink/35">没有可选值</span>
@@ -71,7 +82,8 @@ export function ObjectFacets({
                     href={facetHref(
                       { basePath, objectType, query, filters, sorts, columns, limit },
                       facet.property,
-                      value.value,
+                      value,
+                      facet.kind,
                     )}
                     className="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-white px-3 py-1 text-xs text-ink/65 transition hover:border-accent/30 hover:bg-accent/5 hover:text-accent"
                   >
@@ -111,13 +123,26 @@ type HrefContext = {
   limit: number;
 };
 
-function facetHref(context: HrefContext, property: string, value: string): string {
+function facetHref(
+  context: HrefContext,
+  property: string,
+  value: ObjectFacetValue,
+  kind: string | undefined,
+): string {
   const remaining = context.filters.filter(
     (filter) => !filter.startsWith(`${property}:`),
   );
+  if (kind === "range" && typeof value.lower === "number" && typeof value.upper === "number") {
+    const upperOperator = value.upperInclusive ? "lte" : "lt";
+    return buildHref(context, [
+      ...remaining,
+      `${property}:gte:${value.lower}`,
+      `${property}:${upperOperator}:${value.upper}`,
+    ]);
+  }
   return buildHref(context, [
     ...remaining,
-    `${property}:eq:${value}`,
+    `${property}:eq:${value.value}`,
   ]);
 }
 

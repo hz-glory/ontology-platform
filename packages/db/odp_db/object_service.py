@@ -14,7 +14,21 @@ from datetime import UTC, date, datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
-from sqlalchemy import Boolean, Date, DateTime, Numeric, Time, case, cast, func, or_, select
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    Numeric,
+    String,
+    Time,
+    bindparam,
+    case,
+    cast,
+    func,
+    or_,
+    select,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -161,7 +175,7 @@ class InvalidFacetQuery(InvalidObjectQuery):
     status_code = 400
 
 
-_FILTER_OPERATORS = frozenset({"eq", "neq", "in", "contains", "gt", "lt"})
+_FILTER_OPERATORS = frozenset({"eq", "neq", "in", "contains", "gt", "gte", "lt", "lte"})
 _SORT_DIRECTIONS = frozenset({"asc", "desc"})
 _MAX_FILTERS = 5
 _MAX_SORTS = 2
@@ -267,19 +281,30 @@ class ObjectAggregateResult:
 class ObjectFacetValue:
     value: str
     count: int
+    lower: float | None = None
+    upper: float | None = None
+    upper_inclusive: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        return {"value": self.value, "count": self.count}
+        return {
+            "value": self.value,
+            "count": self.count,
+            "lower": self.lower,
+            "upper": self.upper,
+            "upperInclusive": self.upper_inclusive,
+        }
 
 
 @dataclass(frozen=True, slots=True)
 class ObjectFacet:
     property: str
     values: tuple[ObjectFacetValue, ...]
+    kind: str = "scalar"
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "property": self.property,
+            "kind": self.kind,
             "values": [value.to_dict() for value in self.values],
         }
 
@@ -512,6 +537,8 @@ def _filter_expression(
     """Build a type-aware JSONB comparison for one filter."""
 
     type_name = data_type.get("type")
+    if type_name == "array":
+        return _array_filter_expression(data_type, operator, value, field)
     if not isinstance(type_name, str) or type_name in _COMPLEX_TYPE_NAMES or type_name == "shared":
         raise InvalidObjectQuery(
             "filtering is not supported for this property type",
@@ -564,25 +591,76 @@ def _filter_expression(
             return or_(text.is_(None), comparison)
         return comparison
 
-    if operator in {"gt", "lt"}:
+    if operator in {"gt", "gte", "lt", "lte"}:
         if type_name in _NUMERIC_TYPE_NAMES:
             left: Any = cast(text, Numeric)
             right: Any = _parse_number(value, field)
         elif type_name in _TEMPORAL_TYPE_NAMES:
             left = cast(text, _temporal_sql_type(type_name))
             right = _parse_temporal(type_name, value, field)
-        elif type_name in _TEXT_TYPE_NAMES:
+        elif type_name in _TEXT_TYPE_NAMES and operator in {"gt", "lt"}:
             left = text
             right = value
         else:
             raise InvalidObjectQuery(
-                "gt/lt is only supported for text, numeric, or temporal properties",
+                "range operators are only supported for numeric or temporal properties "
+                "(gt/lt also accept text)",
                 details=[{"field": field, "operator": operator}],
             )
-        return left > right if operator == "gt" else left < right
+        if operator == "gt":
+            return left > right
+        if operator == "gte":
+            return left >= right
+        if operator == "lt":
+            return left < right
+        return left <= right
 
     raise InvalidObjectQuery(
         "unsupported filter operator",
+        details=[{"field": field, "operator": operator}],
+    )
+
+
+def _array_filter_expression(
+    data_type: dict[str, Any],
+    operator: str,
+    value: str,
+    field: str,
+) -> Any:
+    """Filter on a scalar array property via JSONB containment (§9.55)."""
+
+    item_type = data_type.get("itemType")
+    item_name = item_type.get("type") if isinstance(item_type, dict) else None
+    if (
+        not isinstance(item_name, str)
+        or item_name in _COMPLEX_TYPE_NAMES
+        or item_name == "shared"
+    ):
+        raise InvalidObjectQuery(
+            "filtering is not supported for arrays of this item type",
+            details=[{"field": field, "itemType": item_name}],
+        )
+
+    def containment(raw: str) -> Any:
+        # 以 String 绑定再 CAST 成 JSONB：若直接按 JSONB 类型绑定，
+        # psycopg 会把已序列化的 JSON 字符串再包一层引号（§9.55）。
+        payload = cast(bindparam(None, json.dumps([raw]), String), JSONB)
+        return ObjectRecord.data[field].contains(payload)
+
+    if operator == "eq":
+        return containment(value)
+    if operator == "neq":
+        return ~containment(value)
+    if operator == "in":
+        raw_values = [item.strip() for item in value.split(",")]
+        if not raw_values or any(item == "" for item in raw_values):
+            raise InvalidObjectQuery(
+                "in filter requires a comma-separated list",
+                details=[{"field": field}],
+            )
+        return or_(*(containment(item) for item in raw_values))
+    raise InvalidObjectQuery(
+        "operator is only supported for eq, neq, and in on array properties",
         details=[{"field": field, "operator": operator}],
     )
 
@@ -743,17 +821,19 @@ def _validate_facets(
     facets: Sequence[str],
     properties: dict[str, dict[str, Any]],
     shared_types: dict[str, dict[str, Any]],
-) -> list[str]:
+) -> list[tuple[str, str]]:
+    """Validate facet properties and classify them as scalar/array/range (§9.55)."""
+
     if len(facets) > _MAX_FACETS:
         raise InvalidFacetQuery(
             f"at most {_MAX_FACETS} facets are allowed",
             details=[{"count": len(facets)}],
         )
-    normalized: list[str] = []
+    normalized: list[tuple[str, str]] = []
     for name in facets:
         if not isinstance(name, str) or not name:
             raise InvalidFacetQuery("facet property must be a non-empty string")
-        if name in normalized:
+        if any(existing == name for existing, _ in normalized):
             raise InvalidFacetQuery(
                 "facet properties must be unique",
                 details=[{"field": name}],
@@ -776,17 +856,51 @@ def _validate_facets(
             )
         data_type = resolve_data_type(property_config.get("dataType"), shared_types)
         type_name = data_type.get("type")
-        if (
-            not isinstance(type_name, str)
-            or type_name in _COMPLEX_TYPE_NAMES
-            or type_name == "shared"
-        ):
+        if not isinstance(type_name, str):
             raise InvalidFacetQuery(
                 "facets are not supported for this property type",
                 details=[{"field": name, "dataType": type_name}],
             )
-        normalized.append(name)
+        if type_name == "array":
+            if not _is_scalar_array(data_type):
+                raise InvalidFacetQuery(
+                    "facets are only supported for arrays of scalar items",
+                    details=[{"field": name, "itemType": data_type.get("itemType")}],
+                )
+            normalized.append((name, "array"))
+            continue
+        if type_name in _COMPLEX_TYPE_NAMES or type_name == "shared":
+            raise InvalidFacetQuery(
+                "facets are not supported for this property type",
+                details=[{"field": name, "dataType": type_name}],
+            )
+        if type_name in _NUMERIC_TYPE_NAMES:
+            normalized.append((name, "range"))
+            continue
+        normalized.append((name, "scalar"))
     return normalized
+
+
+def _is_scalar_array(data_type: dict[str, Any]) -> bool:
+    item_type = data_type.get("itemType")
+    item_name = item_type.get("type") if isinstance(item_type, dict) else None
+    return (
+        isinstance(item_name, str)
+        and item_name not in _COMPLEX_TYPE_NAMES
+        and item_name != "shared"
+    )
+
+
+def _format_number(value: Any) -> str:
+    """Render a bucket bound without trailing zeros (§9.55)."""
+
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    if number == int(number) and abs(number) < 1e15:
+        return str(int(number))
+    return f"{number:g}"
 
 
 def _validate_group_by(
@@ -1618,29 +1732,47 @@ class ObjectService:
         )
 
         result_facets: list[ObjectFacet] = []
-        for name in normalized_facets:
-            value = ObjectRecord.data[name].astext
-            count = func.count().label("facet_count")
-            statement = (
-                select(value.label("facet_value"), count)
-                .where(*query_filters, value.is_not(None))
-                .group_by(value)
-                .order_by(count.desc(), value.asc())
-                .limit(limit)
-            )
-            rows = self.session.execute(statement).all()
-            result_facets.append(
-                ObjectFacet(
-                    property=name,
-                    values=tuple(
-                        ObjectFacetValue(
-                            value=str(row._mapping["facet_value"]),
-                            count=int(row._mapping["facet_count"]),
-                        )
-                        for row in rows
-                    ),
+        for name, kind in normalized_facets:
+            if kind == "array":
+                result_facets.append(
+                    ObjectFacet(
+                        property=name,
+                        kind="array",
+                        values=self._array_facet_values(name, query_filters, limit),
+                    )
                 )
-            )
+            elif kind == "range":
+                result_facets.append(
+                    ObjectFacet(
+                        property=name,
+                        kind="range",
+                        values=self._range_facet_values(name, query_filters),
+                    )
+                )
+            else:
+                value = ObjectRecord.data[name].astext
+                count = func.count().label("facet_count")
+                statement = (
+                    select(value.label("facet_value"), count)
+                    .where(*query_filters, value.is_not(None))
+                    .group_by(value)
+                    .order_by(count.desc(), value.asc())
+                    .limit(limit)
+                )
+                rows = self.session.execute(statement).all()
+                result_facets.append(
+                    ObjectFacet(
+                        property=name,
+                        kind="scalar",
+                        values=tuple(
+                            ObjectFacetValue(
+                                value=str(row._mapping["facet_value"]),
+                                count=int(row._mapping["facet_count"]),
+                            )
+                            for row in rows
+                        ),
+                    )
+                )
 
         return ObjectFacetResult(
             object_type=object_type,
@@ -1648,6 +1780,106 @@ class ObjectService:
             facets=tuple(result_facets),
             limit=limit,
         )
+
+    _RANGE_BUCKET_COUNT = 4
+
+    def _array_facet_values(
+        self,
+        name: str,
+        query_filters: list[Any],
+        limit: int,
+    ) -> tuple[ObjectFacetValue, ...]:
+        """Count per-element values of a scalar array property (§9.55)."""
+
+        elements = func.jsonb_array_elements_text(ObjectRecord.data[name]).table_valued(
+            "value", lateral=True
+        )
+        count = func.count().label("facet_count")
+        statement = (
+            select(elements.c.value.label("facet_value"), count)
+            .select_from(ObjectRecord)
+            .join(elements, ObjectRecord.data[name].is_not(None))
+            .where(*query_filters)
+            .group_by(elements.c.value)
+            .order_by(count.desc(), elements.c.value.asc())
+            .limit(limit)
+        )
+        rows = self.session.execute(statement).all()
+        return tuple(
+            ObjectFacetValue(
+                value=str(row._mapping["facet_value"]),
+                count=int(row._mapping["facet_count"]),
+            )
+            for row in rows
+        )
+
+    def _range_facet_values(
+        self,
+        name: str,
+        query_filters: list[Any],
+    ) -> tuple[ObjectFacetValue, ...]:
+        """Bucket a numeric property into equal-width ranges (§9.55)."""
+
+        numeric = cast(ObjectRecord.data[name].astext, Numeric)
+        bounds = self.session.execute(
+            select(func.min(numeric), func.max(numeric)).where(
+                *query_filters,
+                numeric.is_not(None),
+            )
+        ).one()
+        minimum = bounds._mapping["min"]
+        maximum = bounds._mapping["max"]
+        if minimum is None or maximum is None:
+            return ()
+        total_count = self.session.scalar(
+            select(func.count()).select_from(ObjectRecord).where(
+                *query_filters,
+                numeric.is_not(None),
+            )
+        )
+        if minimum == maximum:
+            return (
+                ObjectFacetValue(
+                    value=f"{_format_number(minimum)} – {_format_number(maximum)}",
+                    count=int(total_count or 0),
+                    lower=float(minimum),
+                    upper=float(maximum),
+                    upper_inclusive=True,
+                ),
+            )
+        bucket_index = func.width_bucket(numeric, minimum, maximum, self._RANGE_BUCKET_COUNT)
+        count = func.count().label("facet_count")
+        rows = self.session.execute(
+            select(bucket_index.label("bucket"), count)
+            .where(*query_filters, numeric.is_not(None))
+            .group_by(bucket_index)
+            .order_by(bucket_index)
+        ).all()
+        # PostgreSQL 的 width_bucket 把等于上界的值放进 n+1 桶——收拢回最后一桶。
+        bucket_counts: dict[int, int] = {}
+        for row in rows:
+            index = min(int(row._mapping["bucket"]), self._RANGE_BUCKET_COUNT)
+            bucket_counts[index] = bucket_counts.get(index, 0) + int(
+                row._mapping["facet_count"]
+            )
+        width = (maximum - minimum) / self._RANGE_BUCKET_COUNT
+        values: list[ObjectFacetValue] = []
+        for index in sorted(bucket_counts):
+            count_value = bucket_counts[index]
+            lower = minimum + (index - 1) * width
+            is_last = index == self._RANGE_BUCKET_COUNT
+            upper = maximum if is_last else minimum + index * width
+            label = f"{_format_number(lower)} – {_format_number(upper)}"
+            values.append(
+                ObjectFacetValue(
+                    value=label,
+                    count=count_value,
+                    lower=float(lower),
+                    upper=float(upper),
+                    upper_inclusive=is_last,
+                )
+            )
+        return tuple(values)
 
     def get_object(
         self,
