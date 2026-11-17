@@ -51,6 +51,7 @@ from odp_db.object_service import (
     ObjectValidationFailed,
     ObjectValidationIssue,
     ObjectView,
+    _search_vector_expression,
     build_object_data,
     property_map,
     shared_types_for,
@@ -2028,6 +2029,13 @@ class ActionService:
                 now = datetime.now(UTC)
                 record.data = data
                 record.title = title_for(type_index.config_json, data, primary_key)
+                record.search_vector = _search_vector_expression(
+                    property_map(type_index.config_json),
+                    dict(shared_types),
+                    record.title,
+                    primary_key,
+                    data,
+                )
                 record.revision += 1
                 record.updated_at = now
                 self.session.flush()
@@ -2097,6 +2105,13 @@ class ActionService:
                     revision=1,
                     created_at=now,
                     updated_at=now,
+                    search_vector=_search_vector_expression(
+                        property_map(type_index.config_json),
+                        dict(shared_types),
+                        title_for(type_index.config_json, data, primary_key),
+                        primary_key,
+                        data,
+                    ),
                 )
                 self.session.add(record)
                 try:

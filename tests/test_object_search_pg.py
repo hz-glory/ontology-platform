@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import uuid
 from collections.abc import Iterator
@@ -279,3 +280,103 @@ def test_blank_query_keeps_default_listing(project_context: ProjectContext) -> N
     result = _search(project_context, "   ")
 
     assert result.total == 5
+
+
+def test_multi_word_query_matches_across_properties(
+    project_context: ProjectContext,
+) -> None:
+    """词级匹配走 tsvector：跨属性的多词查询（ILIKE 做不到）也能命中（§9.56）。"""
+
+    result = _search(project_context, "NEEDLE SUP-A")
+
+    assert [item.primary_key for item in result.items] == ["O-1"]
+
+
+def test_prefix_query_still_matches_via_tsvector(
+    project_context: ProjectContext,
+) -> None:
+    # O-1/O-2 同为 title/主键前缀命中（rank 1），并列时按更新时间倒序
+    assert [item.primary_key for item in _search(project_context, "NEE").items] == [
+        "O-2",
+        "O-1",
+        "O-3",
+    ]
+
+
+def test_cjk_search_matches_substring_and_split_words(
+    project_context: ProjectContext,
+) -> None:
+    """中文按 bigram 分词：连续子串与空格分词都能命中（§9.56）。"""
+
+    with _session() as session:
+        service = OntologyService(session)
+        draft = service.get_draft(project_context.project_id, project_context.principal)
+        pack = json.loads(json.dumps(draft.schema_json))
+        order = next(
+            item
+            for item in pack["spec"]["objectTypes"]
+            if item["apiName"] == "Order"
+        )
+        order["properties"].extend(
+            [
+                {
+                    "apiName": "notes",
+                    "displayName": "Notes",
+                    "dataType": {"type": "string"},
+                },
+                {
+                    "apiName": "hiddenNote",
+                    "displayName": "Hidden note",
+                    "dataType": {"type": "string"},
+                    "projections": {"search": False},
+                },
+            ]
+        )
+        draft = service.put_draft(
+            project_context.project_id,
+            pack,
+            draft.revision,
+            project_context.principal,
+        )
+        service.publish(
+            project_context.project_id, draft.revision, project_context.principal
+        )
+
+    with _session() as session:
+        objects = ObjectService(session)
+        base = _order("O-CJK-1", "CJK-1")
+        base.update(
+            {
+                "notes": "表面划伤严重",
+                "hiddenNote": "secret-abc",
+                "status": "submitted",
+            }
+        )
+        objects.create_object(
+            project_context.project_id,
+            "Order",
+            base,
+            project_context.principal,
+            idempotency_key="d5-search-cjk-1",
+        )
+        second = _order("O-CJK-2", "CJK-2")
+        second.update({"notes": "划伤在表面涂层", "status": "submitted"})
+        objects.create_object(
+            project_context.project_id,
+            "Order",
+            second,
+            project_context.principal,
+            idempotency_key="d5-search-cjk-2",
+        )
+
+    # 连续子串：整体 bigram 短语匹配（等价 ILIKE 语义）
+    assert _search(project_context, "表面划伤").total == 1
+    # 空格分词：AND 召回
+    assert _search(project_context, "表面 划伤").total == 2
+    assert _search(project_context, "划伤 表面").total == 2
+    assert _search(project_context, "涂层").total == 1
+    # 无关词不命中
+    assert _search(project_context, "接线故障").total == 0
+    # projections.search=false 的属性不参与搜索
+    assert _search(project_context, "secret-abc").total == 0
+    assert _search(project_context, "secret").total == 0

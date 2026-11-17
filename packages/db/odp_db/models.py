@@ -21,7 +21,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from odp_core.enums import ActionApprovalStatus, ActionExecutionStatus, OntologyVersionStatus
@@ -244,6 +244,11 @@ class ObjectRecord(TimestampMixin, Base):
         ),
         Index("ix_objects_data_gin", "data", postgresql_using="gin"),
         Index(
+            "ix_objects_search_vector",
+            "search_vector",
+            postgresql_using="gin",
+        ),
+        Index(
             "ix_objects_title_trgm",
             "title",
             postgresql_using="gin",
@@ -276,6 +281,9 @@ class ObjectRecord(TimestampMixin, Base):
     data: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Maintained at write time by the object services (§9.56): segmented text
+    # over title/primary key and searchable text-like property values.
+    search_vector: Mapped[Any] = mapped_column(TSVECTOR, nullable=True)
 
     project: Mapped[Project] = relationship()
     tenant: Mapped[Tenant] = relationship()

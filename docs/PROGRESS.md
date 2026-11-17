@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-16
+> 最后更新：2026-11-17
 
 ## 1. 当前状态
 
@@ -21,6 +21,13 @@
 
 ### 本轮已完成
 
+- **D5 搜索增强：tsvector 词级索引 + 中文 bigram 分词 + 搜索范围配置（2026-11-17，§9.56）**
+  - 迁移 **0021_object_search_vector**：objects 加 `search_vector tsvector` 列 + GIN 索引 + 纯 SQL 回填（210,481 活动对象 ~90 秒完成，0 漏行）；回填分词在服务端完成（ASCII/digit 词保持整词、CJK 连续段转重叠二字 bigram），Python 只计算各对象类型的可搜索属性名（shared 类型解析）。
+  - **CJK bigram 应用层分词**（无需 zhparser 扩展）：写路径（5 个服务全覆盖：object/action/import/integration）与查询侧同一套规则（`_segment_search_text`/`_search_tsquery`），连续中文查询等价子串匹配、空格分词按词 AND 召回；英文支持前缀（`tok:*`）。
+  - 查询分支改为 `search_vector @@ tsquery OR title ILIKE OR primary_key ILIKE`（纯通配符/标点查询回退 title/pk ILIKE）；**语义变化：属性值跨词中缀子串不再命中**（已写入手册）。
+  - **搜索范围配置**：`projections.search: false` 属性 opt-out（schema 既有字段首次实现）；敏感/派生属性默认排除。
+  - 验证：全量 pytest **642 passed**（新增多词跨属性/前缀/CJK bigram/opt-out 测试 + 独立等价性校验 `artifacts/parity_check.py` 证明 SQL 回填 ≡ Python 写路径分词）+ lint/mypy/schema/`alembic check` 全绿；live curl（210k 对象库）：「划伤」1211 条 ~32ms、「表面 划伤」1211、「装配 超差」1194、D-FIT 前缀正常；快照 meta 已刷 0021。
+  - 手册 04 章新增「搜索如何工作」小节（三层机制 + 中文语义 + 搜索范围配置 + 语义边界）+ 截图 28。
 - **D5 扩展分面：多值 + 区间 + gte/lte（2026-11-16，§9.55）**
   - 数值属性分面改为 **4 等宽区间桶**（PG `width_bucket`，等于上界的值收拢回最后一桶），`ObjectFacetValue` 增加 `lower/upper/upperInclusive`，`ObjectFacet` 增加 `kind`（scalar/range/array）；min==max 单桶 inclusive。
   - **多值（array）分面**：scalar itemType 数组按元素展开计数（`jsonb_array_elements_text` LATERAL join，一行可贡献多个值）；非 scalar itemType / sensitive / derived 仍拒绝（INVALID_FACET）。
@@ -1702,6 +1709,37 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.56 交付记录：D5 搜索增强——tsvector 词级索引 + 中文 bigram 分词 + 搜索范围配置（2026-11-17）
+
+**目标**：产品化轨道第六项——对象搜索从「每查询 ILIKE 全表扫描」升级为写时维护的 tsvector 词级索引（GIN 加速），并解决中文分词（无 zhparser 扩展的环境），加 `projections.search: false` 搜索范围 opt-out。
+
+**迁移（`packages/db/migrations/versions/0021_object_search_vector.py`）**：
+- add_column `objects.search_vector TSVECTOR` + GIN 索引 `ix_objects_search_vector`；downgrade 反向 drop。
+- **回填纯 SQL**：Python 侧只查 `object_types_index.config_json` + `schema_json.spec.sharedPropertyTypes` 算出每个 (version_id, api_name) 的可搜索属性名数组（复用与 `object_service._searchable_text_properties` 相同的排除规则），以 JSON 参数传入一条大 UPDATE——CTE 链 `props → src（lower(title || ' ' || primary_key || ' ' || string_agg(data->>name))） → runs（regexp_matches '[a-z0-9]+|[\u3400-\u9fff\uf900-\ufaff]+' g） → tokens（CJK 且 len>1 → generate_series 二字子串 string_agg；否则整词） → seg（string_agg 按对象聚合） → UPDATE to_tsvector('simple', coalesce(text,''))`，只处理 `search_vector IS NULL` 的活动行。**210,481 行 ~90 秒完成，0 漏行**。
+- 等价性校验：`artifacts/parity_check.py`（artifacts 不入库）——setup 建含 CJK notes + hiddenNote(`projections.search:false`) 的对象（写路径分词）→ alembic downgrade/upgrade 走 SQL 回填 → check 逐行断言 `search_vector = to_tsvector('simple', _searchable_text(...))`，3/3 行 0 mismatch。
+
+**service（`packages/db/odp_db/object_service.py`）**：
+- 新 helper：`_SEARCH_RUN` 正则 + `_search_tokens`（词/CJK 段 + 小写）/`_cjk_bigrams`/`_segment_search_text`（文档侧：CJK 段转 bigram 序列空格分隔）/`_search_tsquery`（查询侧：ASCII 词 `tok:*` 前缀 + CJK bigram，全 `&` AND；无 token 返回 None）/`_searchable_text`/`_search_vector_expression`（写时 `to_tsvector('simple', …)` 表达式）。
+- `_searchable_text_properties` + `projections.search is False` opt-out（schema 既有字段首次实现；敏感/派生默认排除不变）。
+- `_object_query_filters` query 分支重写：有 token → `or_(search_vector @@ tsquery, title ILIKE, primary_key ILIKE)`；纯通配符/标点 → 仅 title/pk ILIKE。**语义变化：属性值跨词中缀子串不再命中**（如搜 `eedle` 不再命中属性值 `NEEDLE`——title/pk 仍有子串回退；手册已说明）。
+- create_object/update_object 维护 search_vector（update 用 `_property_map(type_index.config_json)`，注意此处作用域无 `properties` 变量——曾踩 NameError，PG 测试抓出）。
+
+**写入点全覆盖（5 处）**：`action_service.py`（modifyObject 规则 + createObject 规则，import `_search_vector_expression` + `property_map`）；`import_service.py`（`_process_row` create/update 共用一个 `search_vector` 表达式变量）；`integration_service.py`（`_create_from_row` + `_update_from_row`）。
+
+**性能教训（为什么回填必须纯 SQL）**：第一版 Python 回填 fetchall 210k JSONB 行 —— SELECT 传输 ~9 分钟 + Python 分词循环 ~10 分钟且内存 ~637MB，两次被 SIGKILL（exit 137，事务性 DDL 全部回滚重来）；且 piped python 输出 block-buffered、前台 kill 留下 idle-in-transaction 孤儿连接占 ACCESS EXCLUSIVE 锁（需 `pg_terminate_backend` 清）。SQL 版把分词全部下推服务端后一次成功。**教训：大批量数据迁移一律服务端计算，Python 只做元数据准备。**
+
+**测试（`tests/test_object_search_pg.py`，新增 3 个）**：`test_multi_word_query_matches_across_properties`（"NEEDLE SUP-A" 跨属性 AND → O-1）、`test_prefix_query_still_matches_via_tsvector`（"NEE" → O-2/O-1/O-3，同 rank 按更新时间倒序）、`test_cjk_search_matches_substring_and_split_words`（draft 加 notes + hiddenNote(search:false) 后：「表面划伤」连续子串=1、「表面 划伤」/「划伤 表面」分词 AND=2、「涂层」=1、「secret」=0）。fixture 用 `get_draft`→`put_draft`→`publish`（install_template 会与既有 draft 冲突）。
+
+**验证**：
+- 全量 pytest（带 `ODP_TEST_DATABASE_URL`）**642 passed**；make lint/schema 全绿；`alembic check`（odp_test）No new upgrade operations detected。
+- 演示库 odp：迁移 0021 完成、210,481 活动对象 search_vector 全非空；`make demo-snapshot` 刷 meta（`artifacts/demo-snapshot.json` → alembicRevision 0021，42MB）。
+- live curl（dev 模式，api :8000，manufacturing-demo）：Defect「划伤」total 1211 ~32ms（与 DB `sv @@ '划伤'` 精确一致）、「表面 划伤」1211、「装配 超差」1194、D-FIT 正常。**注意：objects 列表搜索参数 alias 是 `q` 不是 `query`**（用错参数会静默返回全量）。
+- Web 截图（1440×1700 headless）：28 Defect 数据页搜索「划伤」——1211 条对象、分面计数联动（critical 427/major 399/minor 385 + Quantity 区间）、结果 表面划伤。
+
+**手册**：`docs/manual/04-object-data.md`——搜索条目改写（词级 tsvector + bigram）+ 新小节「搜索如何工作」（截图 28 + 三层机制 + 中文 bigram 语义 + `projections.search: false` YAML 示例 + 中缀语义边界）+ 技术边界更新（bigram 无需 zhparser、跨词转述走语义检索）。
+
+**遗留/后续**：pg_trgm 相关手册描述已随旧实现移除；demo 库无 pg_trgm 扩展的 seq-scan 顾虑随 tsvector GIN 索引消解；下一轮候选：超时自动取消 worker / FDE support grant（PRD §5.14）/ 租户·项目落地页。
+
 ### 9.55 交付记录：D5 扩展分面——多值（array）+ 数值区间 + gte/lte（2026-11-16）
 
 **目标**：产品化轨道第五项——分面从「3 个标量属性计数」扩展到三种分面（标量/区间/多值），并补齐范围筛选算子。无迁移（分面在查询时计算，meta 仍为 `0020_api_keys`，无需刷快照）。
@@ -2253,7 +2291,7 @@ npm run build
 - [x] D5-T4 保存对象集：项目级 CRUD/运行、定义校验、ETag/revision、Web 保存视图
 - [x] D5-T5 对象搜索：标题/主键/文本属性匹配、相关度排序、pg_trgm 索引、通配符转义
 - [x] D5-T6 对象分面：最多 3 个标量属性计数、复用筛选/搜索、稳定排序、分面 API 与 Web 分面面板
-- [ ] D5 搜索增强：tsvector/中文分词、搜索范围配置
+- [x] D5 搜索增强（§9.56）：objects.search_vector tsvector + GIN（迁移 0021 + 纯 SQL 回填 210k 行 ~90s）、中文 bigram 应用层分词（查询 `@@ to_tsquery` OR title/pk ILIKE 回退）、`projections.search: false` opt-out、写路径 5 服务全覆盖、等价性校验 artifacts/parity_check.py、全量 642 passed + live ~32ms + 快照 meta 0021
 - [x] D5 扩展分面（§9.55）：多值（array 元素计数 + eq/neq/in）、数值区间分面（4 等宽桶）、gte/lte 算子、Web 分面面板适配（权限裁剪由既有 sensitive/derived 排除覆盖；跨类型分面 = shared 属性已通过 resolve 支持）
 - [x] D5-T7 运营指标：OTIF/OEE/缺陷率/库存可用率/供应商满足率、项目隔离 SQL、可用性与无数据处理、指标 API 与 Web 指标页
 - [x] D5-T8 性能基线：10 万对象列表 p95 41.8–42.8ms、聚合 p95 254–418ms、搜索/分面延迟记录、`make bench`
@@ -2293,7 +2331,7 @@ npm run build
 - [x] FDE support 首次发布闭环（§9.53：向导发布步骤 + tenantId camelCase 静默失败修复 + TemplateBootstrap 空状态一键装模板×7 处 + verify-email 引导 + CDP 全流程验证 + 手册 02/03 章截图 19–22；support grant 大特性与租户/项目落地页另立轮）
 - [x] 审批箱细节补全（§9.54：votes 明细透出 API+UI、超时窗口/预计到期/已超时 badge 可见性、inbox 分页；全量 635 passed + 截图 23/24；超时自动取消 worker 拆后续轮）
 - [x] D5 扩展分面（§9.55：多值 array 分面 + eq/neq/in 过滤、数值 4 等宽区间分面、gte/lte 算子、Web kind 徽标/点击语义、全量 639 passed + 截图 25/26/27；搜索增强 tsvector/中文分词留下一轮）
-- [ ] D5 搜索增强（tsvector/中文分词、搜索范围配置）
+- [x] D5 搜索增强（§9.56：tsvector 词级索引 + 中文 bigram 分词 + 搜索范围配置，迁移 0021 + 纯 SQL 回填 + 写路径 5 服务全覆盖 + 等价性校验 + 全量 642 passed + 截图 28 + 快照 meta 0021）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：

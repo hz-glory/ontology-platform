@@ -504,6 +504,82 @@ def _escape_like(query: str) -> str:
     return query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+_SEARCH_RUN = re.compile(r"[A-Za-z0-9]+|[\u3400-\u9fff\uf900-\ufaff]+")
+
+
+def _search_tokens(text: str) -> list[tuple[str, bool]]:
+    """Split text into alphanumeric words and CJK runs, lowercased (§9.56)."""
+
+    tokens: list[tuple[str, bool]] = []
+    for match in _SEARCH_RUN.finditer(text):
+        run = match.group()
+        tokens.append((run.lower(), not run.isascii()))
+    return tokens
+
+
+def _cjk_bigrams(run: str) -> list[str]:
+    """CJK runs are indexed as overlapping bigrams (no zhparser needed, §9.56)."""
+
+    if len(run) <= 1:
+        return [run]
+    return [run[index : index + 2] for index in range(len(run) - 1)]
+
+
+def _segment_search_text(text: str) -> str:
+    """Render document text as space-joined tokens for to_tsvector('simple')."""
+
+    parts: list[str] = []
+    for run, is_cjk in _search_tokens(text):
+        parts.extend(_cjk_bigrams(run) if is_cjk else [run])
+    return " ".join(parts)
+
+
+def _search_tsquery(query: str) -> Any | None:
+    """Build an AND-of-tokens tsquery; None when the query has no tokens."""
+
+    parts: list[str] = []
+    for run, is_cjk in _search_tokens(query):
+        if is_cjk:
+            parts.extend(_cjk_bigrams(run))
+        else:
+            parts.append(f"{run}:*")
+    if not parts:
+        return None
+    return func.to_tsquery("simple", " & ".join(parts))
+
+
+def _searchable_text(
+    properties: dict[str, dict[str, Any]],
+    shared_types: dict[str, dict[str, Any]],
+    title: Any,
+    primary_key: Any,
+    data: dict[str, Any],
+) -> str:
+    """Assemble and segment the text that feeds a record's search vector."""
+
+    values = [
+        str(data[name])
+        for name in _searchable_text_properties(properties, shared_types)
+        if data.get(name) is not None
+    ]
+    return _segment_search_text(" ".join([str(title), str(primary_key), *values]))
+
+
+def _search_vector_expression(
+    properties: dict[str, dict[str, Any]],
+    shared_types: dict[str, dict[str, Any]],
+    title: Any,
+    primary_key: Any,
+    data: dict[str, Any],
+) -> Any:
+    """SQL expression computing a record's tsvector at write time (§9.56)."""
+
+    return func.to_tsvector(
+        "simple",
+        _searchable_text(properties, shared_types, title, primary_key, data),
+    )
+
+
 def resolve_data_type(
     data_type: dict[str, Any] | None,
     shared_types: dict[str, dict[str, Any]],
@@ -733,6 +809,9 @@ def _searchable_text_properties(
             continue
         if isinstance(config.get("derived"), dict) or config.get("sensitive") is True:
             continue
+        projections = config.get("projections")
+        if isinstance(projections, dict) and projections.get("search") is False:
+            continue
         data_type = resolve_data_type(config.get("dataType"), shared_types)
         if data_type.get("type") in _TEXT_TYPE_NAMES:
             names.append(name)
@@ -788,16 +867,27 @@ def _object_query_filters(
         ObjectRecord.deleted_at.is_(None),
     ]
     if query and query.strip():
-        pattern = _like_pattern(query.strip())
-        search_conditions: list[Any] = [
-            ObjectRecord.title.ilike(pattern, escape="\\"),
-            ObjectRecord.primary_key.ilike(pattern, escape="\\"),
-        ]
-        search_conditions.extend(
-            ObjectRecord.data[name].astext.ilike(pattern, escape="\\")
-            for name in _searchable_text_properties(properties, shared_types)
-        )
-        query_filters.append(or_(*search_conditions))
+        term = query.strip()
+        tsquery = _search_tsquery(term)
+        if tsquery is not None:
+            # 词级匹配走 GIN 索引的 tsvector（含 CJK bigram，§9.56）；
+            # 剩下的 title/主键子串匹配保留 ILIKE 回退。
+            query_filters.append(
+                or_(
+                    ObjectRecord.search_vector.op("@@")(tsquery),
+                    ObjectRecord.title.ilike(_like_pattern(term), escape="\\"),
+                    ObjectRecord.primary_key.ilike(_like_pattern(term), escape="\\"),
+                )
+            )
+        else:
+            # 纯通配符/标点查询没有 token，退回 title/主键 ILIKE。
+            pattern = _like_pattern(term)
+            query_filters.append(
+                or_(
+                    ObjectRecord.title.ilike(pattern, escape="\\"),
+                    ObjectRecord.primary_key.ilike(pattern, escape="\\"),
+                )
+            )
     for item in filters:
         property_config = properties.get(item.property)
         if property_config is None:
@@ -2034,6 +2124,7 @@ class ObjectService:
             if issues:
                 raise ObjectValidationFailed(issues)
 
+            properties = _property_map(type_index.config_json)
             primary_key = str(validated[type_index.primary_key])
             self._check_unique(type_index, project.id, validated, primary_key)
             now = datetime.now(UTC)
@@ -2047,6 +2138,13 @@ class ObjectService:
                 revision=1,
                 created_at=now,
                 updated_at=now,
+                search_vector=_search_vector_expression(
+                    properties,
+                    shared_types,
+                    title_for(type_index.config_json, validated, primary_key),
+                    primary_key,
+                    validated,
+                ),
             )
             self.session.add(record)
             try:
@@ -2133,6 +2231,13 @@ class ObjectService:
             now = datetime.now(UTC)
             record.data = validated
             record.title = title_for(type_index.config_json, validated, validated_key)
+            record.search_vector = _search_vector_expression(
+                _property_map(type_index.config_json),
+                shared_types,
+                record.title,
+                validated_key,
+                validated,
+            )
             record.revision += 1
             record.updated_at = now
             self.session.flush()

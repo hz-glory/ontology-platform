@@ -55,6 +55,7 @@ from odp_db.models import (
 )
 from odp_db.object_service import (
     ObjectValidationIssue,
+    _search_vector_expression,
     build_object_data,
     property_map,
     shared_types_for,
@@ -973,10 +974,18 @@ class ImportService:
         now = datetime.now(UTC)
         try:
             with self.session.begin_nested():
+                search_vector = _search_vector_expression(
+                    property_map(type_index.config_json),
+                    shared_types,
+                    title_for(type_index.config_json, validated, primary_key),
+                    primary_key,
+                    validated,
+                )
                 if existing is not None:
                     before = self._object_snapshot(existing)
                     existing.data = copy.deepcopy(validated)
                     existing.title = title_for(type_index.config_json, validated, primary_key)
+                    existing.search_vector = search_vector
                     existing.revision += 1
                     existing.updated_at = now
                     record = existing
@@ -993,6 +1002,7 @@ class ImportService:
                         revision=1,
                         created_at=now,
                         updated_at=now,
+                        search_vector=search_vector,
                     )
                     self.session.add(record)
                     outcome = "created"

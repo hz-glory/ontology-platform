@@ -66,6 +66,7 @@ from odp_db.models import (
 )
 from odp_db.object_service import (
     ObjectValidationIssue,
+    _search_vector_expression,
     build_object_data,
     property_map,
     resolve_data_type,
@@ -3311,6 +3312,13 @@ class IntegrationService:
             revision=1,
             created_at=now,
             updated_at=now,
+            search_vector=_search_vector_expression(
+                property_map(config),
+                shared_types,
+                title_for(config, validated, primary_key),
+                primary_key,
+                validated,
+            ),
         )
         self.session.add(record)
         self._audit_object(project, principal, record, None, validated, run, row_number)
@@ -3354,6 +3362,9 @@ class IntegrationService:
         before = copy.deepcopy(record.data)
         record.data = validated
         record.title = title
+        record.search_vector = _search_vector_expression(
+            property_map(config), shared_types, title, primary_key, validated
+        )
         record.revision += 1
         record.deleted_at = None
         record.updated_at = datetime.now(UTC)
