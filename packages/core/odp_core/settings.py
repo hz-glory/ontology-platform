@@ -97,6 +97,9 @@ class Settings(BaseSettings):
     worker_max_attempts: int = 8
     worker_id: str = "worker-local"
     sync_schedule_interval: float = 30.0
+    # Approval timeout sweep (§9.57): pending approvals whose declared timeout
+    # window elapsed are auto-cancelled with a system audit event.
+    approval_sweep_interval: float = 30.0
 
     # Outbox delivery. Each event may override maxAttempts/backoff through its
     # side-effect contract; these values are the fallback used by the worker.

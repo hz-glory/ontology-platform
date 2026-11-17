@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from odp_core.logging import configure_logging
 from odp_core.settings import get_settings
+from odp_db.action_service import ActionService
 from odp_db.import_service import (
     materialize_links_job,
     purge_expired_job,
@@ -86,6 +87,18 @@ def deliver_outbox() -> None:
                 "retried": batch.retried,
                 "dead": batch.dead,
             },
+        )
+
+
+def sweep_expired_approvals() -> None:
+    """Auto-cancel approvals whose timeout window elapsed (§9.57)."""
+
+    with SessionLocal() as session:
+        cancelled = ActionService(session).cancel_expired_approvals()
+    if cancelled:
+        logger.info(
+            "approval.expired_cancelled",
+            extra={"count": len(cancelled)},
         )
 
 
@@ -161,12 +174,20 @@ def run_forever() -> None:
             "worker_id": _worker_id(),
             "poll_interval": settings.worker_poll_interval,
             "schedule_interval": settings.sync_schedule_interval,
+            "approval_sweep_interval": settings.approval_sweep_interval,
         },
     )
 
     next_schedule_tick = 0.0
+    next_approval_tick = 0.0
     while not stop:
         now = time.monotonic()
+        if now >= next_approval_tick:
+            next_approval_tick = now + settings.approval_sweep_interval
+            try:
+                sweep_expired_approvals()
+            except Exception:
+                logger.exception("approval.sweep_error")
         if now >= next_schedule_tick:
             next_schedule_tick = now + settings.sync_schedule_interval
             try:

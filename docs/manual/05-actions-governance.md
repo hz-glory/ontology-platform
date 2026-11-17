@@ -25,11 +25,19 @@
 - 决策支持填写审批意见；达到 quorum 后动作自动继续执行，拒绝则终止（零业务写入）。
 - 审批箱支持**分页**（`?limit=&offset=`，底部「上一页/下一页」，显示「第 X–Y 条，共 Z 条」）。
 
-### 超时窗口与到期可见性
+### 超时窗口与自动取消
 
-本体声明的 `approval.timeout`（ISO-8601 duration，如 `PT24H`）会显示在审批卡片与执行详情上，并结合审批创建时间换算出**预计到期时间**；超过窗口的待审批项会显示红色**「已超时」**badge，并在执行详情提示：当前版本的超时不会自动失效，需要 owner/管理员手动取消这次执行（超时自动取消的执行逻辑在后续版本提供）：
+本体声明的 `approval.timeout`（ISO-8601 duration，如 `PT24H`）会显示在审批卡片与执行详情上，并结合审批创建时间换算出**预计到期时间**；超过窗口的待审批项会显示红色**「已超时」**badge：
 
 ![审批超时可见性](./images/23-approval-inbox-timeout.png)
+
+**超时自动取消（§9.57）**：后台 worker 每 30 秒扫描一次超时的待审批项，到点自动取消——执行与审批状态变为**已取消**，写入一条 system 审计事件（标记 `auto: true`，备注超时窗口），收件箱随即清空，不能再投票：
+
+![超时自动取消](./images/29-approval-timeout-cancelled.png)
+
+- 取消由系统执行，审计里可与人手取消区分（actor = system）。
+- 业务规则不因超时运行——目标对象数据保持原状，由管理员决定后续处理。
+- 扫描间隔可在部署配置里调整（`APPROVAL_SWEEP_INTERVAL`，默认 30 秒）。
 
 ### 高风险动作禁止自批
 
@@ -83,7 +91,7 @@ flowchart TD
 | 谁能审批 | `governance.autonomy.approval.roles/groups` | 不在角色/组无法决策 |
 | 风险等级 | `governance.riskTier` | high/critical 强制审批 + 禁自批 |
 | 法定人数 | `approval.quorum` | 未达票数不执行；每票记录投票人/决定/意见，详情页可见 |
-| 超时 | `approval.timeout` | 界面显示窗口与预计到期，超时项标「已超时」；自动取消待后续版本 |
+| 超时 | `approval.timeout` | 显示窗口与预计到期，超时项标「已超时」；**worker 每 30s 扫描自动取消**（system 审计事件） |
 | 写回外部 | `effects[].delivery` | outbox 重试 + 死信重放 |
 | 补偿 | `governance.compensation` | 窗口期内可恢复 |
 

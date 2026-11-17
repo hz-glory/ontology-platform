@@ -28,6 +28,7 @@ from odp_core.enums import (
     OPERATOR_ROLES,
     ActionApprovalStatus,
     ActionExecutionStatus,
+    ActorType,
     OntologyVersionStatus,
     ProjectStatus,
 )
@@ -1448,6 +1449,63 @@ class ActionService:
             self.session.flush()
             return self._execution_view(execution, approval=approval)
 
+    def cancel_expired_approvals(self) -> list[uuid.UUID]:
+        """Auto-cancel pending approvals whose timeout window has elapsed.
+
+        Called by the worker sweep across all tenants and projects; the audit
+        trail records a system actor with ``auto: true`` so automated cancels
+        stay distinguishable from human ones.
+        """
+
+        system = Principal(
+            subject="odp-system",
+            actor_type=ActorType.SYSTEM,
+            roles=frozenset(),
+        )
+        cancelled: list[uuid.UUID] = []
+        with self._write():
+            now = datetime.now(UTC)
+            rows = self.session.execute(
+                select(ActionApproval, ActionExecution, Project)
+                .join(ActionExecution, ActionApproval.execution_id == ActionExecution.id)
+                .join(Project, ActionExecution.project_id == Project.id)
+                .where(
+                    ActionApproval.status == ActionApprovalStatus.PENDING.value,
+                    ActionExecution.status == ActionExecutionStatus.PENDING_APPROVAL.value,
+                    ActionApproval.timeout.is_not(None),
+                )
+                .order_by(ActionApproval.created_at)
+                .with_for_update(of=[ActionApproval, ActionExecution], skip_locked=True)
+            ).all()
+            for approval, execution, project in rows:
+                seconds = parse_duration_seconds(approval.timeout)
+                if seconds is None:
+                    continue
+                expires_at = _utc(approval.created_at) + timedelta(seconds=seconds)
+                if now < expires_at:
+                    continue
+                approval.status = ActionApprovalStatus.CANCELLED.value
+                approval.decided_at = now
+                execution.status = ActionExecutionStatus.CANCELLED.value
+                execution.finished_at = now
+                execution.updated_at = now
+                self._approval_audit(
+                    project,
+                    system,
+                    execution,
+                    approval,
+                    event_type="action.cancelled",
+                    decision="cancel",
+                    comment=f"超时自动取消（timeout {approval.timeout}）",
+                    before_status=ActionExecutionStatus.PENDING_APPROVAL.value,
+                    before_count=approval.approval_count,
+                    auto=True,
+                )
+                cancelled.append(execution.id)
+            if cancelled:
+                self.session.flush()
+            return cancelled
+
     def _lock_pending_approval(
         self,
         project_id: uuid.UUID,
@@ -1534,6 +1592,7 @@ class ActionService:
         comment: str | None,
         before_status: str,
         before_count: int,
+        auto: bool = False,
     ) -> None:
         audit = AuditEvent(
             tenant_id=project.tenant_id,
@@ -1559,6 +1618,7 @@ class ActionService:
                 "actionType": execution.action_type,
                 "actionVersion": execution.action_version,
                 "approvalId": str(approval.id),
+                **({"auto": True} if auto else {}),
             },
         )
         self.session.add(audit)

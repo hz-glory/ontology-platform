@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **审批超时自动取消 worker（2026-11-17，§9.57）**
+  - `ActionService.cancel_expired_approvals()`：跨租户扫描 pending 审批（join execution `pending_approval` + timeout 非空），`FOR UPDATE OF ... SKIP LOCKED` 锁行，逐条解析 ISO duration（复用 `odp_core.duration.parse_duration_seconds`），`created_at + timeout` 已过即取消：审批/执行 → cancelled + decided_at/finished_at，审计事件 `action.cancelled`（actor = **system**，metadata `auto: true`，备注「超时自动取消（timeout PT…）」）。
+  - Worker 新 tick：`approval_sweep_interval`（settings，默认 30s），独立于 sync schedule；启动即扫一次，日志 `approval.expired_cancelled {count}`。
+  - 无 timeout 声明的审批永不自动取消（测试覆盖）；取消后不可再投票（ApprovalNotPending）、收件箱清空、重复 sweep 幂等。
+  - 验证：全量 pytest **644 passed**（新增 2 个 PG 测试）+ make lint 全绿；live 实测：approval-demo `ApproveTicket`（PT2S）execute → 30s 内自动 cancelled，审计 system + auto:true；worker 首次 sweep 清掉 3 条历史遗留过期审批。
+  - 手册 05 章「超时窗口与到期可见性」→「超时窗口与自动取消」+ 截图 29 + 治理速查表更新。
 - **D5 搜索增强：tsvector 词级索引 + 中文 bigram 分词 + 搜索范围配置（2026-11-17，§9.56）**
   - 迁移 **0021_object_search_vector**：objects 加 `search_vector tsvector` 列 + GIN 索引 + 纯 SQL 回填（210,481 活动对象 ~90 秒完成，0 漏行）；回填分词在服务端完成（ASCII/digit 词保持整词、CJK 连续段转重叠二字 bigram），Python 只计算各对象类型的可搜索属性名（shared 类型解析）。
   - **CJK bigram 应用层分词**（无需 zhparser 扩展）：写路径（5 个服务全覆盖：object/action/import/integration）与查询侧同一套规则（`_segment_search_text`/`_search_tsquery`），连续中文查询等价子串匹配、空格分词按词 AND 召回；英文支持前缀（`tok:*`）。
@@ -1709,6 +1715,35 @@ PRD 对应：5.1–5.3、5.9（组权限）、7.3（auth/tenants/members/groups/
 - 验证：`demo_reindex.py` live 3.3s；compose/Dockerfile 静态测试 4 passed；全量 pytest 550（546+4）、ruff/mypy、alembic check。Docker build 本身维持 CI 环境检查约定。
 - 遗留：D8 验收最后一行（连续 3 次完整彩排无手工修数据、断网/重启后状态一致）需要真实服务在场，作为 D8 收口轮独立执行——§9.34 完成。
 
+### 9.57 交付记录：审批超时自动取消 worker（2026-11-17）
+
+**目标**：§9.54 拆出的后续轮——`approval.timeout` 窗口过后的待审批项由后台 worker 自动取消（此前只有红色「已超时」badge + 需手动取消的 amber 提示）。
+
+**service（`packages/db/odp_db/action_service.py`）**：
+- 新方法 `cancel_expired_approvals() -> list[uuid.UUID]`：一条 select join `ActionApproval（pending） × ActionExecution（pending_approval） × Project`，`timeout IS NOT NULL`，`with_for_update(of=[ActionApproval, ActionExecution], skip_locked=True)`（不阻塞并发的 approve/reject）；逐条 `parse_duration_seconds(approval.timeout)`，`_utc(created_at) + seconds <= now` 才取消。
+- 状态转换与人工 `cancel_execution` 完全一致（approval cancelled + decided_at；execution cancelled + finished_at/updated_at）；审计走 `_approval_audit`，**新增 `auto: bool` 参数** → event_metadata 加 `"auto": True`；system principal（`ActorType.SYSTEM`，subject `odp-system`）；event_type 仍为 `action.cancelled`（Web 事件映射不变），comment「超时自动取消（timeout {PT…}）」。
+- 返回取消的 execution id 列表（幂等：已取消的下次 sweep 不会命中）。
+
+**worker（`apps/worker/odp_worker/main.py` + `odp_core/settings.py`）**：
+- 新设置 `approval_sweep_interval: float = 30.0`（env `APPROVAL_SWEEP_INTERVAL`，无前缀约定）。
+- 主循环新增独立 tick（与 sync schedule 同构，启动即扫一次）：`sweep_expired_approvals()` → 成功且非空记 `approval.expired_cancelled {count}`；异常 `approval.sweep_error` 不中断循环。
+
+**测试（`tests/test_action_service_pg.py` 新增 2 个）**：
+- `_timeout_action(timeout)` helper（ExpireShipment，PT1S/PT24H 可配；注意 rule 的 `object` 直接字面量过不了 pack 校验——改成 `$shipment` objectRef 参数后通过）。
+- `test_expired_approval_auto_cancelled_by_sweep`：未到期 sweep 不动（[] + inbox 有 1 条）→ sleep 1.2s → sweep 返回 [exec_id]，断言 execution/approval cancelled、审计 actor_type=system + metadata.auto=True + decision=cancel、approve 抛 ApprovalNotPending、inbox 清空、重复 sweep 幂等。
+- `test_sweep_skips_approvals_without_timeout`：`_custom_actions()`（PT24H）执行后 sweep 返回 []，状态仍 pending_approval。
+
+**验证**：
+- 全量 pytest **644 passed**（642 + 2）；`make lint`（ruff/mypy 95 files）全绿。无迁移（approval.timeout 字段 §9.54 已有，meta 仍 0021，无需刷快照）。
+- **live 实测**（dev 栈）：重启 worker（旧 worker 是周日启动的进程，需手动 kill 重启加载新代码）后首个 sweep 即清掉 **3 条历史遗留过期审批**；approval-demo `ApproveTicket`（PT2S）——execute → pending_approval（Idempotency-Key + `{"parameters": {...}}` 包一层，直接顶层参数会 ACTION_VALIDATION_FAILED）→ 40s 后 GET execution：status=**cancelled**、approval cancelled + decidedAt；DB 审计：`action.cancelled` / actor_type=system / metadata `auto: True` / comment「超时自动取消（timeout PT2S）」/ finished_at 已写。
+- Web 截图（1440×1700 headless）：29 执行详情——顶部「已取消」badge + 审批面板「已取消 / 已超时（红）/ 风险 high」+ 超时窗口 PT2S + 决策时间。
+
+**运维注意**：dev.sh 的 api/worker/web 同 shell 启动——kill worker 进程会导致整个 dev.sh shell 退出（本轮实际发生：两个 dev.sh 后台 shell 随 worker SIGTERM 一起退出，api/web 由第三个更早的 dev 栈继续服务）。**新 worker 已单独后台启动（uv run python -m odp_worker，shell sh_1e8017226001TpxIPFCT7NoHOL）**。
+
+**手册**：`docs/manual/05-actions-governance.md`——「超时窗口与到期可见性」改写为「超时窗口与自动取消」（截图 29 + worker 行为三条说明 + `APPROVAL_SWEEP_INTERVAL` 配置）；治理速查表「超时」行更新为「worker 每 30s 扫描自动取消」。
+
+**遗留/后续**：ActionExecution API 视图不暴露 `finishedAt`（人工取消同样缺失，本轮未动）；PRD「审批超时 MVP 不自动过期」条目随本轮升级为已实现（PRD 文档约定不动不提交，客户手册已按新行为描述）；下一轮候选：FDE support grant（PRD §5.14）/ 租户·项目落地页 / execution finishedAt 透出小补。
+
 ### 9.56 交付记录：D5 搜索增强——tsvector 词级索引 + 中文 bigram 分词 + 搜索范围配置（2026-11-17）
 
 **目标**：产品化轨道第六项——对象搜索从「每查询 ILIKE 全表扫描」升级为写时维护的 tsvector 词级索引（GIN 加速），并解决中文分词（无 zhparser 扩展的环境），加 `projections.search: false` 搜索范围 opt-out。
@@ -2332,6 +2367,7 @@ npm run build
 - [x] 审批箱细节补全（§9.54：votes 明细透出 API+UI、超时窗口/预计到期/已超时 badge 可见性、inbox 分页；全量 635 passed + 截图 23/24；超时自动取消 worker 拆后续轮）
 - [x] D5 扩展分面（§9.55：多值 array 分面 + eq/neq/in 过滤、数值 4 等宽区间分面、gte/lte 算子、Web kind 徽标/点击语义、全量 639 passed + 截图 25/26/27；搜索增强 tsvector/中文分词留下一轮）
 - [x] D5 搜索增强（§9.56：tsvector 词级索引 + 中文 bigram 分词 + 搜索范围配置，迁移 0021 + 纯 SQL 回填 + 写路径 5 服务全覆盖 + 等价性校验 + 全量 642 passed + 截图 28 + 快照 meta 0021）
+- [x] 审批超时自动取消 worker（§9.57：`cancel_expired_approvals` 扫描 + worker 30s tick（`APPROVAL_SWEEP_INTERVAL`）+ system 审计 `auto: true` + 全量 644 passed + live 实测自动取消 + 截图 29 + 手册 05 章改写）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import os
+import time
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -2578,3 +2579,146 @@ def test_compensation_that_needs_approval_audits_request_and_completion(
             idempotency_key="comp-reverse-approval-second",
             reason="customer returned the item",
         )
+
+
+def _timeout_action(timeout: str) -> list[dict[str, Any]]:
+    return [
+        {
+            "apiName": "ExpireShipment",
+            "displayName": "Ship after timed approval",
+            "description": "Deliver a shipment after a human approval that can time out.",
+            "status": "active",
+            "parameters": [
+                {
+                    "name": "shipment",
+                    "displayName": "Shipment",
+                    "dataType": {"type": "objectRef", "objectType": "Shipment"},
+                    "required": True,
+                }
+            ],
+            "rules": [
+                {
+                    "type": "modifyObject",
+                    "object": "$shipment",
+                    "assignments": {"status": "delivered"},
+                }
+            ],
+            "permissions": {"execute": {"roles": ["logistics-operator"]}},
+            "governance": {
+                "riskTier": "medium",
+                "autonomy": {
+                    "requiresHumanApproval": True,
+                    "approval": {
+                        "roles": ["logistics-approver"],
+                        "quorum": 1,
+                        "timeout": timeout,
+                    },
+                },
+            },
+        }
+    ]
+
+
+def test_expired_approval_auto_cancelled_by_sweep(
+    project_context: ProjectContext,
+) -> None:
+    """§9.57：timeout 窗口过后，worker sweep 自动取消 pending 审批。"""
+
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        _timeout_action("PT1S"),
+    )
+    approver = _principal(project_context.tenant_id, "e3-timeout-approver")
+
+    with _session() as session:
+        pending = ActionService(session).execute(
+            project_context.project_id,
+            "ExpireShipment",
+            {"shipment": {"objectType": "Shipment", "primaryKey": "SH-1"}},
+            project_context.principal,
+            idempotency_key="timeout-1",
+        )
+    assert pending.status == "pending_approval"
+    assert pending.approval is not None
+    assert pending.approval.timeout == "PT1S"
+
+    # 未到期：sweep 不动它。
+    with _session() as session:
+        assert ActionService(session).cancel_expired_approvals() == []
+    with _session() as session:
+        service = ActionService(session)
+        inbox = service.list_approval_inbox(project_context.project_id, approver)
+        assert inbox.total == 1
+
+    time.sleep(1.2)
+
+    with _session() as session:
+        cancelled = ActionService(session).cancel_expired_approvals()
+    assert cancelled == [pending.id]
+
+    with _session() as session:
+        execution = session.get(ActionExecution, pending.id)
+        approval = session.scalar(
+            select(ActionApproval).where(ActionApproval.execution_id == pending.id)
+        )
+        assert execution is not None and approval is not None
+        assert execution.status == "cancelled"
+        assert execution.finished_at is not None
+        assert approval.status == "cancelled"
+        assert approval.decided_at is not None
+        audit = session.scalar(
+            select(AuditEvent)
+            .where(AuditEvent.event_type == "action.cancelled")
+            .where(AuditEvent.resource_id == str(pending.id))
+            .order_by(AuditEvent.created_at.desc())
+        )
+        assert audit is not None
+        assert audit.actor_type == "system"
+        assert audit.event_metadata.get("auto") is True
+        assert audit.after.get("decision") == "cancel"
+
+    # 取消后不可再投票，收件箱清空。
+    with pytest.raises(ApprovalNotPending), _session() as session:
+        ActionService(session).approve_execution(
+            project_context.project_id,
+            pending.id,
+            approver,
+        )
+    with _session() as session:
+        inbox = ActionService(session).list_approval_inbox(
+            project_context.project_id, approver
+        )
+        assert inbox.total == 0
+
+    # 再次 sweep：已取消的不再重复处理。
+    with _session() as session:
+        assert ActionService(session).cancel_expired_approvals() == []
+
+
+def test_sweep_skips_approvals_without_timeout(
+    project_context: ProjectContext,
+) -> None:
+    """§9.57：无 timeout 声明的审批永不自动取消。"""
+
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        _custom_actions(),
+    )
+    with _session() as session:
+        pending = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveRefund",
+            _parameters(),
+            project_context.principal,
+            idempotency_key="no-timeout-1",
+        )
+    assert pending.status == "pending_approval"
+
+    with _session() as session:
+        assert ActionService(session).cancel_expired_approvals() == []
+    with _session() as session:
+        execution = session.get(ActionExecution, pending.id)
+        assert execution is not None
+        assert execution.status == "pending_approval"
