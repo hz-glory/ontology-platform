@@ -20,6 +20,20 @@ MEMBER_ROLES: frozenset[Role] = OPERATOR_ROLES | {Role.VIEWER, Role.AUDITOR}
 MANAGER_ROLES: frozenset[Role] = frozenset({Role.OWNER, Role.ADMIN})
 
 
+class GrantScope(StrEnum):
+    """FDE support-grant scopes (PRD §5.14); resolved onto fde_support principals."""
+
+    PROJECT_READ = "project:read"
+    ONTOLOGY_WRITE_DRAFT = "ontology:write_draft"
+    DATA_IMPORT = "data:import"
+    ACTIONS_EXECUTE = "actions:execute"
+    AUDIT_READ = "audit:read"
+
+
+SUPPORT_GRANT_SCOPES: frozenset[str] = frozenset(scope.value for scope in GrantScope)
+SUPPORT_GRANT_MAX_DAYS = 30
+
+
 class UserStatus(StrEnum):
     PENDING_VERIFICATION = "pending_verification"
     ACTIVE = "active"

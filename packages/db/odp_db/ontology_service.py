@@ -17,11 +17,12 @@ import yaml
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from odp_core.auth import Principal, require_role
+from odp_core.auth import Principal, require_role, require_role_or_grant_scope
 from odp_core.enums import (
     BUILDER_ROLES,
     MANAGER_ROLES,
     MEMBER_ROLES,
+    GrantScope,
     OntologyVersionStatus,
     ProjectStatus,
 )
@@ -509,7 +510,9 @@ class OntologyService:
         expected_revision: int,
         principal: Principal,
     ) -> OntologyVersion:
-        require_role(principal, BUILDER_ROLES)
+        require_role_or_grant_scope(
+            principal, BUILDER_ROLES, GrantScope.ONTOLOGY_WRITE_DRAFT
+        )
         if not isinstance(pack, dict):
             raise InvalidPack()
         with self._write():

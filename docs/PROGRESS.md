@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-17
+> 最后更新：2026-11-18
 
 ## 1. 当前状态
 
@@ -21,6 +21,17 @@
 
 ### 本轮已完成
 
+- **FDE Support Grant（PRD §5.14，2026-11-18，§9.58）**
+  - 迁移 **0022_support_grants**：`support_grants` 表（tenant/project/user 可空/email/scopes JSONB/expires_at/status active|revoked|expired/created_by/revoked_at/revoked_by + status CHECK + 4 索引）+ `memberships.grant_id` FK（SET NULL）+ `audit_events.grant_id` 可空列；downgrade 完整；`alembic check` 干净；已应用到 odp_test 与 odp 演示库，快照 meta 刷至 **0022**。
+  - **身份解析**：`resolve_access_token` 识别 FDE——user 在租户内只有 viewer 角色 + 存在激活 grant 时 → `ActorType.FDE_SUPPORT`；`Principal` 新增 `grant_id`/`grant_scopes`。grant context 在 roles 之前解析（惰性过期先生效，"API/UI 立即拒绝"）；grant context 查询顺序：先过期过期 grant（worker sweep 同款逻辑），再查激活 grant。
+  - **作用域门**：`require_role_or_grant_scope(principal, allowed, scope)`（`odp_core/auth.py`），仅 3 个点放行 FDE——ontology `put_draft`（`ontology:write_draft`）、import `_require_builder`（`data:import`，preview/create 共用）、action `execute`+`compensate`（`actions:execute`）。viewer 角色天然挡住发布、对象写、邀请、API key、组管理——grant 不改变这些角色门。
+  - **生命周期**（`packages/db/odp_db/support_grant_service.py` 新服务）：`create_grant`（owner/admin；email 已是成员 → 409 CONFLICT；已存在 disabled 旧 membership → 复用行绑定新 grant（唯一约束保护）；无账号 → 复用 `create_invitation(role=viewer)` 并返回 `inviteToken`）+ `list_grants` + `revoke_grant`（停用 grant membership + 撤销该租户 sessions + 撤销 pending invitation + 审计）；`expire_due_support_grants(session)` worker sweep 可复用；`accept_invitation` 自动按 email 绑定开放 grant（update user_id + membership.grant_id）。同一用户同租户同一时间只有一个激活 grant。
+  - **审计 stamping**：`grant_id=principal.grant_id` 注入 13 处 AuditEvent 构造（object×1 / action×5（含 `_execution_audit`/`_compensation_audit` 新增 grant_id 参数）/ import×2 / integration×2 / mcp / agent / tenant / support_grant 自身）；FDE 操作 actor_type=fde_support 全部带 grantId。
+  - **API**：`POST/GET /api/v1/tenants/{id}/support-grants` + `POST .../{grant_id}/revoke`（dependencies `SupportGrantServiceDep`；`SupportGrantError` 注册统一错误 handler，404/409/400 语义）；schemas `CreateSupportGrantRequest`（email/scopes/days 1–30/projectId）/`SupportGrantResponse`（inviteToken 可空）/`ListSupportGrantsResponse`。
+  - **worker sweep**：`expire_due_support_grants` 挂到 worker tick（复用 sync schedule 循环前的 sweep 点）——由于 resolve 惰性过期已保证即时拒绝，worker sweep 只负责把状态显式置为 expired + 写审计。
+  - **验证**：新增 `tests/test_support_grant_pg.py` **9 个 PG 测试**（创建/FDE 解析/冲突/非法输入/5 作用域门/邀请绑定/惰性过期/撤销杀会话/审计 grantId/管理端 403），全量 pytest **653 passed**（644+9）+ make lint/mypy/schema/alembic check 全绿。
+  - **live 实测**（dev 栈，acme tenant）：创建 grant（含 inviteToken）→ accept-invite 自动绑定（user_id + membership.grant_id）→ 列表端点 → revoke → DB 断言 session=revoked、membership=disabled、审计 support_grant.revoked/created；FDE 旧 access token resolve 抛 SESSION_REVOKED。（dev 模式 bearer 被 dev principal 覆盖，FDE 门禁由 PG 测试覆盖。）
+  - 手册 08 章新增「FDE 支持授权（Support Grant）」小节 + 运行时权限表 3 行；09 章新增端点速查。UI 支持模式横幅 = 下一轮。
 - **审批超时自动取消 worker（2026-11-17，§9.57）**
   - `ActionService.cancel_expired_approvals()`：跨租户扫描 pending 审批（join execution `pending_approval` + timeout 非空），`FOR UPDATE OF ... SKIP LOCKED` 锁行，逐条解析 ISO duration（复用 `odp_core.duration.parse_duration_seconds`），`created_at + timeout` 已过即取消：审批/执行 → cancelled + decided_at/finished_at，审计事件 `action.cancelled`（actor = **system**，metadata `auto: true`，备注「超时自动取消（timeout PT…）」）。
   - Worker 新 tick：`approval_sweep_interval`（settings，默认 30s），独立于 sync schedule；启动即扫一次，日志 `approval.expired_cancelled {count}`。
@@ -2368,6 +2379,7 @@ npm run build
 - [x] D5 扩展分面（§9.55：多值 array 分面 + eq/neq/in 过滤、数值 4 等宽区间分面、gte/lte 算子、Web kind 徽标/点击语义、全量 639 passed + 截图 25/26/27；搜索增强 tsvector/中文分词留下一轮）
 - [x] D5 搜索增强（§9.56：tsvector 词级索引 + 中文 bigram 分词 + 搜索范围配置，迁移 0021 + 纯 SQL 回填 + 写路径 5 服务全覆盖 + 等价性校验 + 全量 642 passed + 截图 28 + 快照 meta 0021）
 - [x] 审批超时自动取消 worker（§9.57：`cancel_expired_approvals` 扫描 + worker 30s tick（`APPROVAL_SWEEP_INTERVAL`）+ system 审计 `auto: true` + 全量 644 passed + live 实测自动取消 + 截图 29 + 手册 05 章改写）
+- [x] FDE support grant（§9.58：PRD §5.14 迁移 0022 + grant 身份/作用域门/生命周期服务 + 3 点放行 + 审计 grantId stamping + 管理 API 3 端点 + worker sweep `support_grant.expired` + 全量 653 passed + 快照 meta 0022 + 手册 08/09 章；UI 支持模式横幅下一轮）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：

@@ -56,6 +56,35 @@ class UpdateMemberRequest(ApiModel):
     role: str = Field(pattern="^(owner|admin|builder|operator|viewer|auditor)$")
 
 
+class CreateSupportGrantRequest(ApiModel):
+    """FDE support grant creation (PRD §5.14): scoped, max 30 days."""
+
+    email: str = Field(min_length=5, max_length=255)
+    scopes: list[str] = Field(min_length=1)
+    days: int = Field(ge=1, le=30)
+    project_id: uuid.UUID
+
+
+class SupportGrantResponse(ApiModel):
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    email: str
+    user_id: uuid.UUID | None = None
+    scopes: list[str]
+    expires_at: datetime
+    status: str
+    created_at: datetime
+    revoked_at: datetime | None = None
+    # Returned on creation when the FDE had no account yet: the owner should
+    # hand this token to the FDE to accept the viewer invitation.
+    invite_token: str | None = None
+
+
+class ListSupportGrantsResponse(ApiModel):
+    grants: list[SupportGrantResponse]
+
+
 class GroupResponse(ApiModel):
     id: uuid.UUID
     name: str

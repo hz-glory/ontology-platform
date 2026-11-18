@@ -30,6 +30,7 @@ from odp_db.integration_service import IntegrationService, run_sync_job
 from odp_db.models import JobQueue
 from odp_db.outbox_service import OutboxService
 from odp_db.session import SessionLocal
+from odp_db.support_grant_service import expire_due_support_grants
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +100,19 @@ def sweep_expired_approvals() -> None:
         logger.info(
             "approval.expired_cancelled",
             extra={"count": len(cancelled)},
+        )
+
+
+def sweep_expired_support_grants() -> None:
+    """Auto-expire support grants past their expiry (PRD §5.14, §9.58)."""
+
+    with SessionLocal() as session:
+        expired = expire_due_support_grants(session)
+        session.commit()
+    if expired:
+        logger.info(
+            "support_grant.expired",
+            extra={"count": expired},
         )
 
 
@@ -186,6 +200,7 @@ def run_forever() -> None:
             next_approval_tick = now + settings.approval_sweep_interval
             try:
                 sweep_expired_approvals()
+                sweep_expired_support_grants()
             except Exception:
                 logger.exception("approval.sweep_error")
         if now >= next_schedule_tick:

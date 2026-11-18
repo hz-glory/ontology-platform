@@ -26,6 +26,29 @@
 - **组（Group）**：动作权限可绑定组（如 `finance-approver`），审批网关同样按角色/组校验——"不在组里的人"无法审批，即使他的角色够高。
 - **会话治理**：移除成员会立即撤销其在本租户的全部会话（SESSION_REVOKED）。
 
+## FDE 支持授权（Support Grant）
+
+客户（owner/admin）可以为外部实施工程师（FDE）开一个**限时、限权**的项目访问授权，用于驻场支持期间安全地代操作：
+
+- **创建**：`POST /api/v1/tenants/{tenant_id}/support-grants`，指定 FDE 邮箱、项目、作用域与天数（最长 30 天）。FDE 无账号时会自动发出邀请（响应带 `inviteToken`，接受后自动绑定授权）。
+- **五种作用域**：`project:read`（只读）、`ontology:write_draft`（改本体草稿）、`data:import`（导入数据）、`actions:execute`（执行动作）、`audit:read`（读审计）。
+- **身份识别**：FDE 登录后所有操作以 `fde_support` 身份记录，审计事件带 `grantId`，客户可在审计中看到 FDE 的每一步。
+- **硬边界**：FDE 不能发布本体（owner/admin 才能发布）、不能创建/改对象数据、不能邀请成员、不能创建 API Key——授权不改变这些角色门。
+- **随时可撤**：owner/admin 撤销（`POST .../support-grants/{id}/revoke`）后，FDE 的会话立即失效（401 `SESSION_REVOKED`）、成员资格停用；到期由后台任务自动过期，API/UI 即时拒绝。
+- 同一用户在同一租户同一时间只有一个激活授权。
+
+```bash
+# 创建授权（未注册的 FDE 会收到邀请邮件，响应含 inviteToken）
+curl -X POST "http://localhost:8000/api/v1/tenants/{tenant_id}/support-grants" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"email": "fde@odp.dev", "scopes": ["project:read", "actions:execute"],
+       "days": 14, "projectId": "..." }'
+
+# 撤销（即时生效）
+curl -X POST "http://localhost:8000/api/v1/tenants/{tenant_id}/support-grants/{grant_id}/revoke" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
 ## 权限在运行时的样子
 
 | 场景 | 行为 |
@@ -35,6 +58,9 @@
 | 高风险动作申请人 = 审批人 | 403 SELF_APPROVAL_FORBIDDEN（见 [05](./05-actions-governance.md)） |
 | 第三方账号访问租户 | 404 TENANT_NOT_FOUND（不泄露存在性） |
 | API Key 以 `read` 作用域写数据 | 403 FORBIDDEN（作用域映射为 viewer 角色，见 [09](./09-api-and-mcp.md)） |
+| FDE 授权尝试发布本体 | 403 FORBIDDEN（发布永远是 owner/admin） |
+| FDE 授权尝试邀请成员/建 API Key | 403 FORBIDDEN（授权不含管理权） |
+| 过期/撤销的 FDE 会话 | 401 SESSION_REVOKED（即时失效，见上文支持授权） |
 
 ## Onboarding
 

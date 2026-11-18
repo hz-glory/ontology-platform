@@ -517,6 +517,7 @@ class McpRuntime:
                     project_id=project.id,
                     actor_type=principal.actor_type.value,
                     actor_id=principal.actor_id,
+                    grant_id=principal.grant_id,
                     event_type="mcp.tool_called",
                     resource_type="action_execution",
                     resource_id=str(execution.id),

@@ -32,6 +32,7 @@ from odp_db.outbox_service import OutboxService
 from odp_db.project_service import ProjectService
 from odp_db.query_service import QueryService
 from odp_db.session import get_session
+from odp_db.support_grant_service import SupportGrantService
 from odp_db.tenant_service import TenantService
 
 
@@ -142,6 +143,12 @@ def get_tenant_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> TenantService:
     return TenantService(session)
+
+
+def get_support_grant_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> SupportGrantService:
+    return SupportGrantService(session)
 
 
 def get_project_service(
@@ -258,6 +265,7 @@ KpiServiceDep = Annotated[KpiService, Depends(get_kpi_service)]
 SemanticServiceDep = Annotated[SemanticSearchService, Depends(get_semantic_service)]
 AgentServiceDep = Annotated[AgentService, Depends(get_agent_service)]
 TenantServiceDep = Annotated[TenantService, Depends(get_tenant_service)]
+SupportGrantServiceDep = Annotated[SupportGrantService, Depends(get_support_grant_service)]
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 ApiKeyServiceDep = Annotated[ApiKeyService, Depends(get_api_key_service)]
 RequiredRevision = Annotated[int, Depends(require_if_match)]

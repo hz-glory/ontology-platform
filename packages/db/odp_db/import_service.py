@@ -18,7 +18,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from odp_core.auth import Principal, require_role
+from odp_core.auth import Principal, require_role_or_grant_scope
 from odp_core.csv_import import (
     CellIssue,
     CsvDocument,
@@ -34,6 +34,7 @@ from odp_core.csv_import import (
 from odp_core.enums import (
     BUILDER_ROLES,
     ActorType,
+    GrantScope,
     OntologyVersionStatus,
     ProjectStatus,
 )
@@ -1359,6 +1360,7 @@ class ImportService:
                 project_id=job.project_id,
                 actor_type=principal.actor_type.value,
                 actor_id=principal.actor_id,
+                grant_id=principal.grant_id,
                 event_type="object.imported",
                 resource_type="object",
                 resource_id=str(record.id),
@@ -1414,6 +1416,7 @@ class ImportService:
                 project_id=project.id,
                 actor_type=principal.actor_type.value,
                 actor_id=principal.actor_id,
+                grant_id=principal.grant_id,
                 event_type=event_type,
                 resource_type="import_job",
                 resource_id=str(job.id),
@@ -1618,7 +1621,7 @@ class ImportService:
 
     @staticmethod
     def _require_builder(principal: Principal) -> None:
-        require_role(principal, BUILDER_ROLES)
+        require_role_or_grant_scope(principal, BUILDER_ROLES, GrantScope.DATA_IMPORT)
 
     @staticmethod
     def _validate_page(limit: int, offset: int) -> None:

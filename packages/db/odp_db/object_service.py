@@ -2575,6 +2575,7 @@ class ObjectService:
                 resource_id=str(view.id),
                 before=before.to_dict() if before is not None else None,
                 after=view.to_dict(),
+                grant_id=principal.grant_id,
                 event_metadata={
                     "objectType": view.object_type,
                     "primaryKey": view.primary_key,

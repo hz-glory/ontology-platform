@@ -794,6 +794,9 @@ class AuditEvent(Base):
     before: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     after: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     event_metadata: Mapped[dict[str, Any] | None] = mapped_column("metadata", JSONB, nullable=True)
+    # Set for actions performed under an FDE support grant (PRD §5.14) so the
+    # customer can trace every grant operation in the audit trail.
+    grant_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -1603,9 +1606,63 @@ class Membership(TimestampMixin, Base):
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    # Set when this membership was created for an FDE support grant (§9.58);
+    # grant revocation/expiry deactivates exactly this membership.
+    grant_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("support_grants.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
     tenant: Mapped[Tenant] = relationship()
     user: Mapped[User] = relationship(back_populates="memberships")
+
+
+class SupportGrant(TimestampMixin, Base):
+    """A time-boxed FDE support grant over one project (PRD §5.14).
+
+    The customer owner/admin creates the grant for an FDE's email; access is
+    enforced through a viewer membership tied to the grant (``grant_id``) plus
+    the scopes resolved onto ``fde_support`` principals at token resolution.
+    """
+
+    __tablename__ = "support_grants"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active', 'revoked', 'expired')",
+            name="ck_support_grants_status",
+        ),
+        Index("ix_support_grants_tenant_status", "tenant_id", "status"),
+        Index("ix_support_grants_user_status", "user_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # The FDE's email; the binding fact before the invited account exists.
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    scopes: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="active", server_default="active"
+    )
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+    tenant: Mapped[Tenant] = relationship()
+    project: Mapped[Project] = relationship()
 
 
 class Group(TimestampMixin, Base):

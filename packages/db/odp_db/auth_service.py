@@ -44,6 +44,7 @@ from odp_db.models import (
     LoginAttempt,
     Membership,
     Project,
+    SupportGrant,
     Tenant,
     User,
 )
@@ -402,6 +403,42 @@ class AuthService:
         ).all()
         return frozenset(Role(role) for role in rows)
 
+    def _support_grant_context(
+        self, user: User, tenant_id: uuid.UUID | None
+    ) -> tuple[uuid.UUID, frozenset[str]] | None:
+        """Active FDE support grant for this user+tenant, if any (PRD §5.14).
+
+        Grants found expired here are transitioned lazily so API access stops
+        immediately even between worker sweeps.
+        """
+
+        from odp_db.support_grant_service import expire_due_support_grants
+
+        if tenant_id is None:
+            return None
+        now = datetime.now(UTC)
+        stale = self.session.scalars(
+            select(SupportGrant).where(
+                SupportGrant.tenant_id == tenant_id,
+                SupportGrant.user_id == user.id,
+                SupportGrant.status == "active",
+                SupportGrant.expires_at <= now,
+            )
+        ).all()
+        if stale:
+            expire_due_support_grants(self.session)
+        grant = self.session.scalar(
+            select(SupportGrant).where(
+                SupportGrant.tenant_id == tenant_id,
+                SupportGrant.user_id == user.id,
+                SupportGrant.status == "active",
+                SupportGrant.expires_at > now,
+            )
+        )
+        if grant is None:
+            return None
+        return grant.id, frozenset(grant.scopes or [])
+
     def refresh(self, refresh_token: str) -> SessionIssued:
         digest = _sha256_hex(refresh_token)
         session = self.session.scalar(
@@ -480,15 +517,30 @@ class AuthService:
         session.last_seen_at = datetime.now(UTC)
 
         tenant_id = uuid.UUID(tid) if isinstance(tid, str) else None
+        # Resolve the grant context first: grants found expired here are
+        # transitioned lazily, so role computation below already sees the
+        # deactivated grant membership ("API/UI immediately reject", §5.14).
+        grant_context = self._support_grant_context(user, tenant_id)
+        roles = self.roles_for_tenant(user.id, tenant_id)
+        actor_type = ActorType.USER
+        grant_id: uuid.UUID | None = None
+        grant_scopes: frozenset[str] = frozenset()
+        if grant_context is not None and roles == frozenset({Role.VIEWER}):
+            # Access rests on a support grant: act as fde_support so audit
+            # rows carry the actor type and every service can scope-gate.
+            grant_id, grant_scopes = grant_context
+            actor_type = ActorType.FDE_SUPPORT
         return Principal(
             subject=user.email,
-            actor_type=ActorType.USER,
-            roles=self.roles_for_tenant(user.id, tenant_id),
+            actor_type=actor_type,
+            roles=roles,
             tenant_id=tenant_id,
             actor_id=user.id,
             display_name=user.display_name,
             is_development=False,
             groups=self.groups_for_member(user.id, tenant_id),
+            grant_id=grant_id,
+            grant_scopes=grant_scopes,
         )
 
     def require_bearer_principal(self, authorization: str | None) -> Principal:
@@ -696,6 +748,28 @@ class AuthService:
         elif membership.status != MembershipStatus.ACTIVE.value:
             membership.status = MembershipStatus.ACTIVE.value
             membership.role = invitation.role
+        # Bind open FDE support grants for this email so the accepted
+        # membership is tied to the grant (§9.58).
+        self.session.execute(
+            update(SupportGrant)
+            .where(
+                SupportGrant.tenant_id == invitation.tenant_id,
+                SupportGrant.email == invitation.email,
+                SupportGrant.user_id.is_(None),
+                SupportGrant.status == "active",
+            )
+            .values(user_id=user.id)
+        )
+        grant_id = self.session.scalar(
+            select(SupportGrant.id).where(
+                SupportGrant.tenant_id == invitation.tenant_id,
+                SupportGrant.email == invitation.email,
+                SupportGrant.user_id == user.id,
+                SupportGrant.status == "active",
+            )
+        )
+        if grant_id is not None and membership.grant_id is None:
+            membership.grant_id = grant_id
         self.session.flush()
 
         invitation.status = InvitationStatus.ACCEPTED.value

@@ -12,22 +12,27 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Response
 
-from odp_api.dependencies import PrincipalDep, TenantServiceDep
+from odp_api.dependencies import PrincipalDep, SupportGrantServiceDep, TenantServiceDep
 from odp_api.tenant_schemas import (
+    CreateSupportGrantRequest,
     InvitationResponse,
     InviteMemberRequest,
+    ListSupportGrantsResponse,
     MemberResponse,
+    SupportGrantResponse,
     TenantResponse,
     UpdateMemberRequest,
     UpdateTenantRequest,
 )
 from odp_core.enums import Role
+from odp_db.support_grant_service import SupportGrantCreated, SupportGrantView
 from odp_db.tenant_service import InviteIssued, TenantView
 
 router = APIRouter(prefix="/api/v1/tenants", tags=["tenants"])
 
 PathTenantId = Annotated[uuid.UUID, Path()]
 PathUserId = Annotated[uuid.UUID, Path()]
+PathGrantId = Annotated[uuid.UUID, Path()]
 
 
 @router.get("", response_model=list[TenantResponse], responses=None)
@@ -113,6 +118,59 @@ def remove_member(
     return Response(status_code=204)
 
 
+# -- FDE support grants (PRD §5.14) --------------------------------------------
+
+
+@router.post("/{tenant_id}/support-grants", response_model=SupportGrantResponse, responses=None)
+def create_support_grant(
+    tenant_id: PathTenantId,
+    body: CreateSupportGrantRequest,
+    service: SupportGrantServiceDep,
+    principal: PrincipalDep,
+) -> SupportGrantResponse:
+    created = service.create_grant(
+        principal,
+        tenant_id,
+        email=body.email,
+        scopes=body.scopes,
+        days=body.days,
+        project_id=body.project_id,
+    )
+    service.session.commit()
+    return _grant_response(created)
+
+
+@router.get(
+    "/{tenant_id}/support-grants",
+    response_model=ListSupportGrantsResponse,
+    responses=None,
+)
+def list_support_grants(
+    tenant_id: PathTenantId,
+    service: SupportGrantServiceDep,
+    principal: PrincipalDep,
+) -> ListSupportGrantsResponse:
+    views = service.list_grants(principal, tenant_id)
+    service.session.rollback()
+    return ListSupportGrantsResponse(grants=[_grant_view_response(view) for view in views])
+
+
+@router.post(
+    "/{tenant_id}/support-grants/{grant_id}/revoke",
+    response_model=SupportGrantResponse,
+    responses=None,
+)
+def revoke_support_grant(
+    tenant_id: PathTenantId,
+    grant_id: PathGrantId,
+    service: SupportGrantServiceDep,
+    principal: PrincipalDep,
+) -> SupportGrantResponse:
+    view = service.revoke_grant(principal, tenant_id, grant_id)
+    service.session.commit()
+    return _grant_view_response(view)
+
+
 # -- helpers -------------------------------------------------------------------
 
 
@@ -156,4 +214,28 @@ def _invitation_response(issued: InviteIssued) -> InvitationResponse:
         expires_at=invitation.expires_at,
         token=issued.token,
         invite_url=invite_url,
+    )
+
+
+def _grant_response(created: SupportGrantCreated) -> SupportGrantResponse:
+    return _grant_view_response(created.grant, invite_token=created.invite_token)
+
+
+def _grant_view_response(
+    view: SupportGrantView,
+    *,
+    invite_token: str | None = None,
+) -> SupportGrantResponse:
+    return SupportGrantResponse(
+        id=view.id,
+        tenant_id=view.tenant_id,
+        project_id=view.project_id,
+        email=view.email,
+        user_id=view.user_id,
+        scopes=view.scopes,
+        expires_at=view.expires_at,
+        status=view.status,
+        created_at=view.created_at,
+        revoked_at=view.revoked_at,
+        invite_token=invite_token,
     )

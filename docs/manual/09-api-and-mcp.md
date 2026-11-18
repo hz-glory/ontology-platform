@@ -42,6 +42,7 @@ API 遵循 **OpenAPI 3.1** 规范，108 个端点全部自动生成文档：
 | outbox 重放 | `/api/v1/projects/{id}/outbox-events/*` | [05](./05-actions-governance.md) |
 | 认证/成员/租户 | `/api/v1/auth/*`、`/api/v1/tenants/*` | [08](./08-auth-and-org.md) |
 | **API Key 管理** | `POST/GET/DELETE /api/v1/tenants/{id}/api-keys` | 本章下节 |
+| **FDE 支持授权** | `POST/GET /api/v1/tenants/{id}/support-grants`、`POST .../{grant_id}/revoke` | [08](./08-auth-and-org.md) |
 
 ## 认证模式
 
@@ -94,6 +95,18 @@ curl -X POST "http://localhost:8000/api/v1/projects/{project_id}/objects/Supplie
 ```
 
 错误码：`API_KEY_INVALID`(401) / `API_KEY_EXPIRED`(401) / `API_KEY_REVOKED`(401) / `API_KEY_ERROR`(400)。**安全提示**：同一请求同时带 `Authorization: Bearer` 与 `X-API-Key` 会被拒绝（401 `AUTH_REQUIRED`）——凭证不可混用。
+
+## FDE 支持授权（Support Grant）端点
+
+见 [08 · 认证与组织](./08-auth-and-org.md)。速查：
+
+| 端点 | 说明 |
+| --- | --- |
+| `POST /api/v1/tenants/{id}/support-grants` | 创建授权（email/scopes/days≤30/projectId）；未注册邮箱返回 `inviteToken` |
+| `GET /api/v1/tenants/{id}/support-grants` | 列出全部授权（含状态 active/revoked/expired） |
+| `POST /api/v1/tenants/{id}/support-grants/{grant_id}/revoke` | 撤销，会话即时失效 |
+
+FDE 的操作以 `fde_support` 身份写审计并带 `grantId`；作用域之外的写操作一律 403。
 
 ## MCP 工具服务（端口 8001）
 

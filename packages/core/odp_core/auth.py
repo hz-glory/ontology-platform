@@ -55,6 +55,10 @@ class Principal:
     # with ``roles`` on every request (E3 action permissions execute.groups
     # and approval requiredGroups check these).
     groups: frozenset[str] = frozenset()
+    # FDE support grant context (PRD §5.14): set when the principal's tenant
+    # access comes from an active support grant instead of a staff membership.
+    grant_id: uuid.UUID | None = None
+    grant_scopes: frozenset[str] = frozenset()
 
     def has_role(self, role: Role) -> bool:
         return role in self.roles
@@ -71,6 +75,20 @@ def require_role(principal: Principal, allowed: Collection[Role]) -> None:
             "principal does not have a role required for this operation",
             required_roles=allowed_roles,
         )
+
+
+def require_role_or_grant_scope(
+    principal: Principal, allowed: Collection[Role], scope: str
+) -> None:
+    """Role check with an FDE support-grant scope alternative (PRD §5.14).
+
+    Support-grant principals carry no staff roles; a matching active-grant
+    scope authorizes the operation in place of the role requirement.
+    """
+
+    if scope in principal.grant_scopes:
+        return
+    require_role(principal, allowed)
 
 
 def get_development_principal(

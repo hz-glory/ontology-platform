@@ -19,7 +19,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from odp_core.auth import Principal, require_role
+from odp_core.auth import Principal, require_role, require_role_or_grant_scope
 from odp_core.cel import CelError, evaluate_cel
 from odp_core.duration import parse_duration_seconds
 from odp_core.enums import (
@@ -29,6 +29,7 @@ from odp_core.enums import (
     ActionApprovalStatus,
     ActionExecutionStatus,
     ActorType,
+    GrantScope,
     OntologyVersionStatus,
     ProjectStatus,
 )
@@ -802,7 +803,9 @@ class ActionService:
         compensates_execution_id: uuid.UUID | None = None,
         compensation_reason: str | None = None,
     ) -> ActionExecutionView:
-        require_role(principal, OPERATOR_ROLES)
+        require_role_or_grant_scope(
+            principal, OPERATOR_ROLES, GrantScope.ACTIONS_EXECUTE
+        )
         request_hash = _request_hash(action_type, parameters)
 
         with self._write():
@@ -950,7 +953,9 @@ class ActionService:
         explicit reason; both modes enforce ``governance.compensation.window``.
         """
 
-        require_role(principal, OPERATOR_ROLES)
+        require_role_or_grant_scope(
+            principal, OPERATOR_ROLES, GrantScope.ACTIONS_EXECUTE
+        )
         project = self._project(project_id, principal)
         original = self.session.scalar(
             select(ActionExecution).where(
@@ -1042,6 +1047,7 @@ class ActionService:
                     source,
                     current,
                     event_type="action.compensation_requested",
+                    grant_id=principal.grant_id,
                 )
                 self.session.add(audit)
                 self.session.flush()
@@ -1086,12 +1092,14 @@ class ActionService:
         compensation: ActionExecution,
         *,
         event_type: str,
+        grant_id: uuid.UUID | None = None,
     ) -> AuditEvent:
         return AuditEvent(
             tenant_id=project.tenant_id,
             project_id=project.id,
             actor_type=compensation.actor_type,
             actor_id=compensation.actor_id,
+            grant_id=grant_id,
             event_type=event_type,
             resource_type="action_execution",
             resource_id=str(original.id),
@@ -1599,6 +1607,7 @@ class ActionService:
             project_id=project.id,
             actor_type=principal.actor_type.value,
             actor_id=principal.actor_id,
+            grant_id=principal.grant_id,
             event_type=event_type,
             resource_type="action_execution",
             resource_id=str(execution.id),
@@ -1715,6 +1724,7 @@ class ActionService:
             execution,
             event_type="action.succeeded",
             after={"result": copy.deepcopy(result)},
+            grant_id=principal.grant_id,
         )
         self.session.add(audit)
         self.session.flush()
@@ -1727,6 +1737,7 @@ class ActionService:
                     source,
                     execution,
                     event_type="action.compensated",
+                    grant_id=principal.grant_id,
                 )
                 self.session.add(compensation_audit)
                 self.session.flush()
@@ -1775,12 +1786,14 @@ class ActionService:
         *,
         event_type: str,
         after: dict[str, Any],
+        grant_id: uuid.UUID | None = None,
     ) -> AuditEvent:
         return AuditEvent(
             tenant_id=project.tenant_id,
             project_id=project.id,
             actor_type=execution.actor_type,
             actor_id=execution.actor_id,
+            grant_id=grant_id,
             event_type=event_type,
             resource_type="action_execution",
             resource_id=str(execution.id),
@@ -2741,6 +2754,7 @@ class ActionService:
             project_id=project.id,
             actor_type=principal.actor_type.value,
             actor_id=principal.actor_id,
+            grant_id=principal.grant_id,
             event_type=event_type,
             resource_type="object",
             resource_id=str(record.id),
@@ -3110,6 +3124,7 @@ class ActionService:
             project_id=project.id,
             actor_type=principal.actor_type.value,
             actor_id=principal.actor_id,
+            grant_id=principal.grant_id,
             event_type="action.requested",
             resource_type="action_execution",
             resource_id=str(execution.id),

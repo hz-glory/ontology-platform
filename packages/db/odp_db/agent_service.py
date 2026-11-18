@@ -1100,6 +1100,7 @@ class AgentService:
                 project_id=project.id,
                 actor_type=principal.actor_type.value,
                 actor_id=principal.actor_id,
+                grant_id=principal.grant_id,
                 event_type=event_type,
                 resource_type=resource_type,
                 resource_id=resource_id,
