@@ -68,5 +68,6 @@ make demo-reset
 
 ## 下一步
 
+- 不知道自己该读什么：[10 角色工作手册](./10-role-playbook.md)（按身份找路径）
 - 想改本体结构：[03 本体建模](./03-ontology-modeling.md)
 - 想接入自己的数据：[07 集成中心](./07-integrations.md)

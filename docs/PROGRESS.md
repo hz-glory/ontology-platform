@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **手册升级：用户视角的角色工作手册（2026-11-18，§9.60）**
+  - 新增 **`docs/manual/10-role-playbook.md`「角色工作手册」**——按「你是谁」组织的手册入口，补齐功能型手册缺的用户视角：六类身份（operator / builder / owner-admin / viewer-auditor / 外部 FDE / API 集成开发者）各一节，含「你的一天/第一天路径、常用页面、能做什么、不能做什么（权限边界速记）、常见 403/404/409 解读表」。
+  - **FDE 完整旅程**（本章核心）：收到邀请令牌 → accept-invite 自动绑定 → 登录见支持授权模式横幅 → 按作用域能做（read/draft/import/execute）与永远不能做（发布/对象写/邀请/API Key）→ 到期/撤销即时失效。与 08 章 FDE 小节双向链接。
+  - **错误码心法**收尾：403=你是谁、404=不属于你、409=业务状态、401=凭证失效；全部错误码经代码核实（`MANAGER_ROLES`=发布门、`VERSION_CONFLICT`、`PROJECT_ARCHIVED`、`ACTION_PERMISSION_DENIED`、`SELF_APPROVAL_FORBIDDEN`）。
+  - **一致性修复**：README「106 端点」与 09 章「108 端点」→ 统一为 **110**（openapi 实测 110 paths / 135 ops）；「保存视图」表述纠正为项目级（非个人）；审计表述对齐实际（对象详情页时间线 + API 查询，无独立 Settings 审计页）。
+  - README 阅读指南加第 10 章 + 「不确定从哪读起」引导；02 章「下一步」加入口。本轮纯文档，无新截图。
 - **FDE 支持授权 UI（2026-11-18，§9.59）**——Settings「支持授权」管理页 + FDE 运行时横幅 + `/me` 身份字段：
   - **`/me` 扩展**（`MeResponse`）：新增 `roles`/`actorType`/`grantId`/`grantScopes`/`grantExpiresAt`；`Principal` 新增 `grant_expires_at`（`_support_grant_context` 返回三元组）。PG 测试补 `grant_expires_at` 断言（9 个全绿）。
   - **Settings「支持授权」页**（`/w/{tenant}/settings/support`）：`SupportGrantsManager` 表单式创建（邮箱/项目下拉/天数≤30/5 作用域卡片多选）+ 授权记录列表（active/revoked/expired 徽标 + 一键撤销）；未注册邮箱创建后页面直接展示 `inviteToken`（创建走组件内 fetch 读取响应体，撤销走 `apiPost`）。Settings 导航加「支持授权」项。
@@ -2388,6 +2394,7 @@ npm run build
 - [x] 审批超时自动取消 worker（§9.57：`cancel_expired_approvals` 扫描 + worker 30s tick（`APPROVAL_SWEEP_INTERVAL`）+ system 审计 `auto: true` + 全量 644 passed + live 实测自动取消 + 截图 29 + 手册 05 章改写）
 - [x] FDE support grant（§9.58：PRD §5.14 迁移 0022 + grant 身份/作用域门/生命周期服务 + 3 点放行 + 审计 grantId stamping + 管理 API 3 端点 + worker sweep `support_grant.expired` + 全量 653 passed + 快照 meta 0022 + 手册 08/09 章；UI 支持模式横幅下一轮）
 - [x] FDE 支持授权 UI（§9.59：Settings「支持授权」管理页（创建表单/作用域卡片/状态徽标/一键撤销/inviteToken 透出）+ FDE 运行时横幅（ontology layout + SettingsShell）+ `/me` 补 roles/actorType/grant 字段 + 全量 653 passed + 截图 30 + 手册 08 章 UI 小节）
+- [x] 手册用户视角升级（§9.60：新增 10 章「角色工作手册」按身份组织——六类角色路径 + FDE 完整旅程 + 错误码心法；端点数 106/108→110 统一；README/02/08 章交叉链接）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：
