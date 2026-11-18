@@ -21,6 +21,13 @@
 
 ### 本轮已完成
 
+- **Agent 数据录入：data:write scope + MCP 类型化写工具（2026-11-18，§9.61，PRD §5.12 P1）**
+  - **API Key scope**：`SCOPE_ROLES` 加 `data:write`（映射 OPERATOR+VIEWER 角色但限对象写）；`Principal` 新增 `api_key_scopes`（`resolve_api_key` 填充）；新 `ScopeRequiredError`（403 `SCOPE_REQUIRED`，`errors.py` 详情带 `requiredScopes`）与 helpers `require_api_key_scope` / `OBJECT_WRITE_KEY_SCOPES` / `ACTION_KEY_SCOPES`。
+  - **服务层门**：object create/update/archive 要求 `write` 或 `data:write`；action execute/compensate 仍要求 `write`——data:write key 可录数据但不能发起动作。`_require_human` 与角色门保持原样（FDE viewer 仍不能写对象）。
+  - **MCP 写工具**：`create_object`（objectType/data/idempotencyKey）与 `update_object`（+primaryKey/expectedRevision 乐观锁）——工具描述按项目已发布 schema 生成类型提示（PRD §5.15），仅写角色可见；与 REST 共用 ObjectService，写 `mcp.tool_called` 审计（resource_type=object）。
+  - **测试**：新增 4 个 PG 测试（viewer 隐藏/被角色门挡、create 幂等 + 审计、update 乐观锁冲突、data:write key 全流程 + SCOPE_REQUIRED）；适配 catalog 顺序断言（PG+unit）与旧 object-service 测试的 api key principal；全量 **657 passed** + ruff/mypy(packages+apps)/schema 全绿。
+  - **live 实测**：MCP HTTP `tools/list` 已含两工具（required 参数正确）、`tools/call create_object` 真实创建对象（O-MCP-LIVE-1）；REST 侧因 acme 演示租户无活跃 owner 成员无法建 key（service 层已由 PG 测试覆盖）。
+  - 手册 09 章补 data:write scope / SCOPE_REQUIRED / MCP 写工具说明；10 章 API 开发者小节同步。无新截图（无新页面）。
 - **手册升级：用户视角的角色工作手册（2026-11-18，§9.60）**
   - 新增 **`docs/manual/10-role-playbook.md`「角色工作手册」**——按「你是谁」组织的手册入口，补齐功能型手册缺的用户视角：六类身份（operator / builder / owner-admin / viewer-auditor / 外部 FDE / API 集成开发者）各一节，含「你的一天/第一天路径、常用页面、能做什么、不能做什么（权限边界速记）、常见 403/404/409 解读表」。
   - **FDE 完整旅程**（本章核心）：收到邀请令牌 → accept-invite 自动绑定 → 登录见支持授权模式横幅 → 按作用域能做（read/draft/import/execute）与永远不能做（发布/对象写/邀请/API Key）→ 到期/撤销即时失效。与 08 章 FDE 小节双向链接。
@@ -2395,6 +2402,7 @@ npm run build
 - [x] FDE support grant（§9.58：PRD §5.14 迁移 0022 + grant 身份/作用域门/生命周期服务 + 3 点放行 + 审计 grantId stamping + 管理 API 3 端点 + worker sweep `support_grant.expired` + 全量 653 passed + 快照 meta 0022 + 手册 08/09 章；UI 支持模式横幅下一轮）
 - [x] FDE 支持授权 UI（§9.59：Settings「支持授权」管理页（创建表单/作用域卡片/状态徽标/一键撤销/inviteToken 透出）+ FDE 运行时横幅（ontology layout + SettingsShell）+ `/me` 补 roles/actorType/grant 字段 + 全量 653 passed + 截图 30 + 手册 08 章 UI 小节）
 - [x] 手册用户视角升级（§9.60：新增 10 章「角色工作手册」按身份组织——六类角色路径 + FDE 完整旅程 + 错误码心法；端点数 106/108→110 统一；README/02/08 章交叉链接）
+- [x] Agent 数据录入（§9.61：API Key `data:write` scope + 403 `SCOPE_REQUIRED` + Principal `api_key_scopes` + MCP `create_object`/`update_object` 类型化写工具（幂等/乐观锁/mcp.tool_called 审计）+ 4 项 PG 测试 + 全量 657 passed + 手册 09/10 章；live MCP tools/list & create 验证）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：

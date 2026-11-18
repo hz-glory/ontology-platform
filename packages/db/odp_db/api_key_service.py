@@ -26,6 +26,10 @@ API_KEY_PREFIX = "odp_"
 SCOPE_ROLES: dict[str, frozenset[Role]] = {
     "read": frozenset({Role.VIEWER}),
     "write": frozenset({Role.OPERATOR, Role.VIEWER}),
+    # Data-entry scope (PRD §5.12 P1 "Agent 数据录入"): object writes only.
+    # Action execution stays a ``write`` capability — see the
+    # ``require_api_key_scope`` gates in object/action services.
+    "data:write": frozenset({Role.OPERATOR, Role.VIEWER}),
 }
 VALID_SCOPES = tuple(SCOPE_ROLES)
 
@@ -181,6 +185,7 @@ class ApiKeyService:
             actor_id=key.id,
             display_name=key.name,
             is_development=False,
+            api_key_scopes=frozenset(key.scopes),
         )
 
     # -- internals ---------------------------------------------------------------

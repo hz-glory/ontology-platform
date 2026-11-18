@@ -61,6 +61,10 @@ class Principal:
     grant_id: uuid.UUID | None = None
     grant_scopes: frozenset[str] = frozenset()
     grant_expires_at: datetime | None = None
+    # API key scopes (PRD §5.12): resolved from ``api_keys.scopes`` so services
+    # can distinguish e.g. a data-entry key (``data:write``) from a full
+    # ``write`` key at the same operator role level.
+    api_key_scopes: frozenset[str] = frozenset()
 
     def has_role(self, role: Role) -> bool:
         return role in self.roles
@@ -91,6 +95,41 @@ def require_role_or_grant_scope(
     if scope in principal.grant_scopes:
         return
     require_role(principal, allowed)
+
+
+class ScopeRequiredError(AuthorizationError):
+    """API key lacks a required scope (PRD §5.12: 403 ``SCOPE_REQUIRED``)."""
+
+    code = "SCOPE_REQUIRED"
+
+    def __init__(self, message: str, *, required_scopes: Collection[str]) -> None:
+        super().__init__(message)
+        self.required_scopes = tuple(sorted(required_scopes))
+
+
+# API-key scope requirements by capability (PRD §5.12): object writes accept
+# the dedicated data-entry scope (P1) or the full write scope; action
+# execution stays a full-write capability.
+OBJECT_WRITE_KEY_SCOPES = frozenset({"write", "data:write"})
+ACTION_KEY_SCOPES = frozenset({"write"})
+
+
+def require_api_key_scope(principal: Principal, allowed: Collection[str]) -> None:
+    """Scope check for API-key principals (PRD §5.12 / P1 data entry).
+
+    Non-API-key principals (human JWT, support grants, development) are
+    governed by their role/grant checks and pass untouched. API keys must
+    carry one of ``allowed`` scopes, e.g. object writes require ``write`` or
+    ``data:write`` while action execution requires ``write``.
+    """
+
+    if principal.actor_type is not ActorType.API_KEY:
+        return
+    if principal.api_key_scopes.isdisjoint(frozenset(allowed)):
+        raise ScopeRequiredError(
+            "api key lacks required scope",
+            required_scopes=frozenset(allowed),
+        )
 
 
 def get_development_principal(

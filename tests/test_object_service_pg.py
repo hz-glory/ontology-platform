@@ -484,6 +484,7 @@ def test_risk_tier_and_human_session_rules(project_context: ProjectContext) -> N
         actor_type=ActorType.API_KEY,
         roles=frozenset({Role.OPERATOR}),
         tenant_id=project_context.tenant_id,
+        api_key_scopes=frozenset({"write"}),
     )
     automated = Principal(
         subject="automated",

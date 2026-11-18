@@ -79,8 +79,8 @@
 ## API 与集成开发者
 
 - **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——110 个端点全部可在线调试（[09](./09-api-and-mcp.md)）。
-- **认证**：用户走 Bearer JWT；机器对机器走 `X-API-Key`（owner/admin 在 Settings 里签发，scope 限权）。**两种凭证不可混用**（同请求都带会 401）。
-- **MCP**：Agent / LLM 客户端通过 MCP 工具服务（端口 8001）调用平台能力，走同一套动作契约与权限门（[09](./09-api-and-mcp.md)）。
+- **认证**：用户走 Bearer JWT；机器对机器走 `X-API-Key`（owner/admin 在 Settings 里签发，scope 限权）。**两种凭证不可混用**（同请求都带会 401）。三种 scope：`read`（只读）、`write`（写 + 动作）、`data:write`（Agent 数据录入：只写对象、不能执行动作）。scope 不足返回 403 `SCOPE_REQUIRED`。
+- **MCP**：Agent / LLM 客户端通过 MCP 工具服务（端口 8001）调用平台能力，走同一套动作契约与权限门（[09](./09-api-and-mcp.md)）。`create_object` / `update_object` 两个写工具带幂等键和乐观锁，适合 Agent 把数据录进本体。
 - **约定**：camelCase JSON、稳定错误码、`Idempotency-Key` 幂等、`X-Request-Id` 追踪——写客户端前先读 [09](./09-api-and-mcp.md) 的约定表。
 
 ## 通用错误码心法

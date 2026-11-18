@@ -14,10 +14,11 @@ from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from odp_core.auth import Principal
+from odp_core.auth import AuthorizationError, Principal, ScopeRequiredError
 from odp_core.enums import ActorType, Role
 from odp_core.ontology import load_document
 from odp_db.action_service import ActionService
+from odp_db.api_key_service import ApiKeyService
 from odp_db.embedding_service import SemanticSearchService
 from odp_db.mcp_runtime import McpRuntime, McpToolFailure, ScopedMcpRuntime
 from odp_db.models import (
@@ -240,6 +241,8 @@ def test_catalog_uses_published_retail_ontology(context: Context) -> None:
         "describe_action",
         "get_action_execution",
         "list_audit_events",
+        "create_object",
+        "update_object",
         "approve_refund",
     ]
     query = next(tool for tool in tools if tool.name == "query_objects")
@@ -527,3 +530,182 @@ def test_semantic_search_tool_with_missing_arguments_is_structured_error(
         )
 
     assert exc.value.code == "INVALID_ARGUMENTS"
+
+
+# -- object write tools (PRD §5.12 P1: data:write + typed create/update) -------
+
+
+def _viewer_principal(tenant_id: uuid.UUID) -> Principal:
+    return Principal(
+        subject="mcp-viewer",
+        actor_type=ActorType.USER,
+        roles=frozenset({Role.VIEWER}),
+        tenant_id=tenant_id,
+    )
+
+
+def test_write_tools_hidden_and_blocked_for_viewer(context: Context) -> None:
+    with _session() as session:
+        runtime = McpRuntime(session)
+        names = {tool.name for tool in runtime.list_tools(context.project_id, _viewer_principal(context.tenant_id))}
+        assert "create_object" not in names
+        assert "update_object" not in names
+        assert "query_objects" in names
+
+        with pytest.raises(McpToolFailure) as exc:
+            runtime.call_tool(
+                context.project_id,
+                "create_object",
+                {"objectType": "Order", "data": {}, "idempotencyKey": "viewer-key-1"},
+                _viewer_principal(context.tenant_id),
+            )
+
+    # The handler is discoverable only for writer roles; a direct call is
+    # still caught by the service-layer role gate.
+    assert exc.value.code == "FORBIDDEN"
+
+
+def test_create_object_tool_roundtrip_is_idempotent_and_audited(context: Context) -> None:
+    arguments = {
+        "objectType": "Order",
+        "data": _order_data("O-TOOL-1", "ORD-2001"),
+        "idempotencyKey": "mcp-data-entry-1",
+    }
+    with _session() as session:
+        runtime = McpRuntime(session)
+        created = runtime.call_tool(context.project_id, "create_object", dict(arguments), context.principal)
+        repeated = runtime.call_tool(context.project_id, "create_object", dict(arguments), context.principal)
+
+    assert created["object"]["primaryKey"] == "O-TOOL-1"
+    assert created["object"]["title"] == "ORD-2001"
+    # Same idempotency key + payload returns the original instance.
+    assert repeated["object"]["id"] == created["object"]["id"]
+
+    with _session() as session:
+        audit = (
+            session.query(AuditEvent)
+            .filter(
+                AuditEvent.project_id == context.project_id,
+                AuditEvent.event_type == "mcp.tool_called",
+                AuditEvent.resource_type == "object",
+            )
+            .all()
+        )
+    assert audit, "object write tools must write an mcp.tool_called audit row"
+    metadata = audit[0].event_metadata or {}
+    assert metadata["tool"] == "create_object"
+    assert metadata["primaryKey"] == "O-TOOL-1"
+
+
+def test_update_object_tool_uses_optimistic_revision(context: Context) -> None:
+    with _session() as session:
+        runtime = McpRuntime(session)
+        created = runtime.call_tool(
+            context.project_id,
+            "create_object",
+            {
+                "objectType": "Order",
+                "data": _order_data("O-TOOL-2", "ORD-2002"),
+                "idempotencyKey": "mcp-data-entry-2",
+            },
+            context.principal,
+        )
+        revision = created["object"]["revision"]
+
+        with pytest.raises(McpToolFailure) as conflict:
+            runtime.call_tool(
+                context.project_id,
+                "update_object",
+                {
+                    "objectType": "Order",
+                    "primaryKey": "O-TOOL-2",
+                    "data": {"status": "submitted"},
+                    "expectedRevision": revision + 5,
+                    "idempotencyKey": "mcp-data-entry-3",
+                },
+                context.principal,
+            )
+        assert conflict.value.code == "VERSION_CONFLICT"
+
+        updated = runtime.call_tool(
+            context.project_id,
+            "update_object",
+            {
+                "objectType": "Order",
+                "primaryKey": "O-TOOL-2",
+                "data": {"status": "submitted"},
+                "expectedRevision": revision,
+                "idempotencyKey": "mcp-data-entry-3",
+            },
+            context.principal,
+        )
+
+    assert updated["object"]["revision"] == revision + 1
+    assert updated["object"]["data"]["status"] == "submitted"
+    # Omitted properties keep their values.
+    assert updated["object"]["data"]["orderNumber"] == "ORD-2002"
+
+
+def test_api_key_data_write_scope_gates(context: Context) -> None:
+    owner = context.principal
+    with _session() as session:
+        key_service = ApiKeyService(session)
+        _key, data_raw = key_service.create_key(
+            tenant_id=context.tenant_id,
+            principal=owner,
+            name="agent-data-entry",
+            scopes=["data:write"],
+        )
+        _key, read_raw = key_service.create_key(
+            tenant_id=context.tenant_id,
+            principal=owner,
+            name="agent-readonly",
+            scopes=["read"],
+        )
+        session.commit()
+
+    data_principal = key_service.resolve_api_key(data_raw)
+    read_principal = key_service.resolve_api_key(read_raw)
+    assert data_principal.api_key_scopes == frozenset({"data:write"})
+    assert Role.OPERATOR in data_principal.roles
+    assert Role.OPERATOR not in read_principal.roles
+
+    with _session() as session:
+        runtime = McpRuntime(session)
+        tool_names = {tool.name for tool in runtime.list_tools(context.project_id, data_principal)}
+        assert {"create_object", "update_object"} <= tool_names
+        created = runtime.call_tool(
+            context.project_id,
+            "create_object",
+            {
+                "objectType": "Order",
+                "data": _order_data("O-TOOL-3", "ORD-2003"),
+                "idempotencyKey": "mcp-data-entry-4",
+            },
+            data_principal,
+        )
+        assert created["object"]["primaryKey"] == "O-TOOL-3"
+
+    # A read-only key cannot write objects: the operator role gate fires
+    # first (FORBIDDEN); scope errors surface when the role passes but the
+    # key lacks the write capability (see the action case below).
+    with _session() as session, pytest.raises(AuthorizationError) as role_exc:
+        ObjectService(session).create_object(
+            context.project_id,
+            "Order",
+            _order_data("O-TOOL-4", "ORD-2004"),
+            read_principal,
+            idempotency_key="mcp-data-entry-5",
+        )
+    assert role_exc.value.code == "FORBIDDEN"
+
+    # A data-entry key cannot execute actions (write capability stays keyed).
+    with _session() as session, pytest.raises(ScopeRequiredError) as action_exc:
+        ActionService(session).execute(
+            context.project_id,
+            "ApproveRefund",
+            _refund_data(),
+            data_principal,
+            idempotency_key="mcp-action-key-1",
+        )
+    assert action_exc.value.code == "SCOPE_REQUIRED"

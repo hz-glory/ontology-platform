@@ -32,7 +32,12 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from odp_core.auth import Principal, require_role
+from odp_core.auth import (
+    OBJECT_WRITE_KEY_SCOPES,
+    Principal,
+    require_api_key_scope,
+    require_role,
+)
 from odp_core.cel import CelError, evaluate_cel
 from odp_core.enums import (
     BUILDER_ROLES,
@@ -2101,6 +2106,7 @@ class ObjectService:
 
         self._require_human(principal)
         require_role(principal, OPERATOR_ROLES)
+        require_api_key_scope(principal, OBJECT_WRITE_KEY_SCOPES)
         project = self._project(project_id, principal)
         version = self._require_published(project)
         type_index = self._object_type_index(version, object_type)
@@ -2184,6 +2190,7 @@ class ObjectService:
 
         self._require_human(principal)
         require_role(principal, OPERATOR_ROLES)
+        require_api_key_scope(principal, OBJECT_WRITE_KEY_SCOPES)
         project = self._project(project_id, principal)
         version = self._require_published(project)
         type_index = self._object_type_index(version, object_type)
@@ -2273,6 +2280,7 @@ class ObjectService:
 
         self._require_human(principal)
         require_role(principal, MANAGER_ROLES)
+        require_api_key_scope(principal, OBJECT_WRITE_KEY_SCOPES)
         project = self._project(project_id, principal)
         self._require_published(project)
 

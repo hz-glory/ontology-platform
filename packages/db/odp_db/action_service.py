@@ -19,7 +19,13 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from odp_core.auth import Principal, require_role, require_role_or_grant_scope
+from odp_core.auth import (
+    ACTION_KEY_SCOPES,
+    Principal,
+    require_api_key_scope,
+    require_role,
+    require_role_or_grant_scope,
+)
 from odp_core.cel import CelError, evaluate_cel
 from odp_core.duration import parse_duration_seconds
 from odp_core.enums import (
@@ -806,6 +812,7 @@ class ActionService:
         require_role_or_grant_scope(
             principal, OPERATOR_ROLES, GrantScope.ACTIONS_EXECUTE
         )
+        require_api_key_scope(principal, ACTION_KEY_SCOPES)
         request_hash = _request_hash(action_type, parameters)
 
         with self._write():
@@ -956,6 +963,7 @@ class ActionService:
         require_role_or_grant_scope(
             principal, OPERATOR_ROLES, GrantScope.ACTIONS_EXECUTE
         )
+        require_api_key_scope(principal, ACTION_KEY_SCOPES)
         project = self._project(project_id, principal)
         original = self.session.scalar(
             select(ActionExecution).where(

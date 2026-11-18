@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from odp_core.auth import AuthenticationError, AuthorizationError, Principal
+from odp_core.enums import Role
 from odp_db.action_service import ActionExecutionView, ActionService
 from odp_db.embedding_service import SemanticSearchService
 from odp_db.models import AuditEvent, Project
@@ -24,6 +25,7 @@ from odp_db.object_service import (
     ObjectFilter,
     ObjectService,
     ObjectSort,
+    ObjectView,
 )
 from odp_db.ontology_service import (
     ActionTypeIndex,
@@ -41,6 +43,11 @@ _SORT_DIRECTIONS = ("asc", "desc")
 _MAX_LIMIT = 200
 _MAX_IDEMPOTENCY_KEY_LENGTH = 255
 _DESTRUCTIVE_RISK_TIERS = frozenset({"high", "critical"})
+_OPERATOR_ROLES = frozenset({Role.OWNER, Role.ADMIN, Role.BUILDER, Role.OPERATOR})
+
+
+def _object_type_primary_key(row: ObjectTypeIndex) -> str:
+    return str(row.config_json.get("primaryKey") or "id")
 
 
 class McpToolFailure(Exception):
@@ -363,6 +370,120 @@ class McpRuntime:
         ]
 
         names = {tool.name for tool in tools}
+
+        # Object write tools (PRD §5.12 P1 "Agent 数据录入"): surfaced only to
+        # principals whose roles already allow object writes; the service
+        # layer still gates every call.
+        if not principal.roles.isdisjoint(_OPERATOR_ROLES):
+            object_types_hint = "; ".join(
+                f"{row.api_name} (primaryKey {_object_type_primary_key(row)})"
+                for row in object_types
+            )
+            tools.append(
+                McpTool(
+                    name="create_object",
+                    title="Create object",
+                    description=(
+                        "Create one object instance of a published object type. "
+                        "Use when an agent needs to record new data (data entry). "
+                        "The data payload must match the object type schema — call "
+                        "describe_object_type first for the field list. Writes are "
+                        "audited and idempotent via idempotencyKey."
+                        f" Published object types: {object_types_hint}."
+                        " Example: create_object {objectType: 'SalesOrder', data: "
+                        "{orderId: 'O-100', ...}, idempotencyKey: 'key-1'}."
+                    ),
+                    input_schema=_schema(
+                        {
+                            "objectType": {
+                                "type": "string",
+                                "description": "Object type API name, for example SalesOrder.",
+                            },
+                            "data": {
+                                "type": "object",
+                                "description": (
+                                    "Property values keyed by property API name; must "
+                                    "satisfy the published schema including the "
+                                    "primary key."
+                                ),
+                            },
+                            "idempotencyKey": {
+                                "type": "string",
+                                "minLength": 8,
+                                "description": (
+                                    "Client-generated key; repeating the same key with "
+                                    "the same payload returns the original result "
+                                    "instead of creating a duplicate."
+                                ),
+                            },
+                        },
+                        required=["objectType", "data", "idempotencyKey"],
+                    ),
+                    read_only=False,
+                ),
+            )
+            tools.append(
+                McpTool(
+                    name="update_object",
+                    title="Update object",
+                    description=(
+                        "Update one object instance of a published object type with an "
+                        "optimistic-concurrency check (expectedRevision). Use when an "
+                        "agent needs to correct or complete existing data; omitted "
+                        "properties keep their values. Writes are audited and "
+                        "idempotent via idempotencyKey."
+                        f" Published object types: {object_types_hint}."
+                        " Example: update_object {objectType: 'SalesOrder', "
+                        "primaryKey: 'O-100', data: {status: 'confirmed'}, "
+                        "expectedRevision: 3, idempotencyKey: 'key-2'}."
+                    ),
+                    input_schema=_schema(
+                        {
+                            "objectType": {
+                                "type": "string",
+                                "description": "Object type API name, for example SalesOrder.",
+                            },
+                            "primaryKey": {
+                                "type": "string",
+                                "description": "Primary key of the target object.",
+                            },
+                            "data": {
+                                "type": "object",
+                                "description": (
+                                    "Property values keyed by property API name; "
+                                    "omitted properties keep their current values."
+                                ),
+                            },
+                            "expectedRevision": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": (
+                                    "Current revision of the object (get_object returns "
+                                    "it); a mismatch returns a 409 VERSION_CONFLICT."
+                                ),
+                            },
+                            "idempotencyKey": {
+                                "type": "string",
+                                "minLength": 8,
+                                "description": (
+                                    "Client-generated key; repeating the same key with "
+                                    "the same payload returns the original result."
+                                ),
+                            },
+                        },
+                        required=[
+                            "objectType",
+                            "primaryKey",
+                            "data",
+                            "expectedRevision",
+                            "idempotencyKey",
+                        ],
+                    ),
+                    read_only=False,
+                ),
+            )
+            names.update({"create_object", "update_object"})
+
         for action in actions:
             tool = self._action_tool(project_id, action, principal)
             if tool is None:
@@ -540,6 +661,50 @@ class McpRuntime:
             with suppress(Exception):
                 self._session.rollback()
 
+    def _record_data_tool_call(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        tool_name: str,
+        object_type: str,
+        view: ObjectView,
+        idempotency_key: str,
+    ) -> None:
+        """MCP audit row for object write tools; failures never change the write."""
+
+        try:
+            project = self._session.get(Project, project_id)
+            if project is None:
+                return
+            self._session.add(
+                AuditEvent(
+                    tenant_id=project.tenant_id,
+                    project_id=project.id,
+                    actor_type=principal.actor_type.value,
+                    actor_id=principal.actor_id,
+                    grant_id=principal.grant_id,
+                    event_type="mcp.tool_called",
+                    resource_type="object",
+                    resource_id=str(view.id),
+                    event_metadata={
+                        "tool": tool_name,
+                        "objectType": object_type,
+                        "primaryKey": view.primary_key,
+                        "revision": view.revision,
+                        "idempotencyKey": idempotency_key,
+                    },
+                )
+            )
+            self._session.commit()
+        except Exception:
+            logger.exception(
+                "mcp.tool_called_audit_failed",
+                extra={"tool": tool_name, "objectType": object_type},
+            )
+            with suppress(Exception):
+                self._session.rollback()
+
     # ------------------------------------------------------------------
     # Tool implementations
     # ------------------------------------------------------------------
@@ -650,6 +815,85 @@ class McpRuntime:
         _reject_unknown(arguments, {"objectType", "primaryKey"})
         view = self._objects.get_object(project_id, object_type, primary_key, principal)
         return {"object": view.to_dict()}
+
+    def _create_object(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        object_type = _require_string(arguments, "objectType")
+        data = arguments.get("data")
+        if not isinstance(data, dict):
+            raise McpToolFailure(
+                "INVALID_ARGUMENTS",
+                "data must be an object of property values",
+                details=[{"field": "data"}],
+            )
+        idempotency_key = _require_idempotency_key(arguments)
+        _reject_unknown(arguments, {"objectType", "data", "idempotencyKey"})
+        view = self._objects.create_object(
+            project_id,
+            object_type,
+            data,
+            principal,
+            idempotency_key=idempotency_key,
+        )
+        self._record_data_tool_call(
+            project_id,
+            principal,
+            tool_name="create_object",
+            object_type=object_type,
+            view=view,
+            idempotency_key=idempotency_key,
+        )
+        return {"objectType": object_type, "object": view.to_dict()}
+
+    def _update_object(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        object_type = _require_string(arguments, "objectType")
+        primary_key = _require_string(arguments, "primaryKey")
+        data = arguments.get("data")
+        if not isinstance(data, dict):
+            raise McpToolFailure(
+                "INVALID_ARGUMENTS",
+                "data must be an object of property values",
+                details=[{"field": "data"}],
+            )
+        expected_revision = arguments.get("expectedRevision")
+        if not isinstance(expected_revision, int) or isinstance(expected_revision, bool):
+            raise McpToolFailure(
+                "INVALID_ARGUMENTS",
+                "expectedRevision must be the integer revision returned by get_object",
+                details=[{"field": "expectedRevision"}],
+            )
+        idempotency_key = _require_idempotency_key(arguments)
+        _reject_unknown(
+            arguments,
+            {"objectType", "primaryKey", "data", "expectedRevision", "idempotencyKey"},
+        )
+        view = self._objects.update_object(
+            project_id,
+            object_type,
+            primary_key,
+            data,
+            expected_revision,
+            principal,
+            idempotency_key=idempotency_key,
+        )
+        self._record_data_tool_call(
+            project_id,
+            principal,
+            tool_name="update_object",
+            object_type=object_type,
+            view=view,
+            idempotency_key=idempotency_key,
+        )
+        return {"objectType": object_type, "object": view.to_dict()}
 
     def _semantic_search(
         self,
@@ -1198,6 +1442,8 @@ _HANDLERS = {
     "describe_object_type": McpRuntime._describe_object_type,
     "query_objects": McpRuntime._query_objects,
     "get_object": McpRuntime._get_object,
+    "create_object": McpRuntime._create_object,
+    "update_object": McpRuntime._update_object,
     "semantic_search": McpRuntime._semantic_search,
     "list_links": McpRuntime._list_links,
     "list_actions": McpRuntime._list_actions,

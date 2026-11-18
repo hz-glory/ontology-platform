@@ -56,9 +56,9 @@ API Key 供 ERP / MES / CRM 等系统集成方以最小权限访问平台 REST A
 
 | 特性 | 说明 |
 | --- | --- |
-| **最小权限** | 两个作用域：`read`（视图者，只读）与 `write`（操作者，写数据与发起动作，含 read）；不能提升为 owner/admin |
+| **最小权限** | 三个作用域：`read`（视图者，只读）、`write`（操作者，写数据 + 发起动作，含 read）、`data:write`（Agent 数据录入专用：只写对象数据，不能发起动作）；不能提升为 owner/admin |
 | **哈希存储** | 原始密钥 `odp_<40位十六进制>` **只在创建时返回一次**，之后仅显示前缀 `odp_xxxxxxxx` |
-| **治理一致** | 写路径的角色门、风险门、审批状态机与真人会话完全相同；每个请求记审计（actor 为 api key） |
+| **治理一致** | 写路径的角色门、风险门、审批状态机与真人会话完全相同；每个请求记审计（actor 为 api key）；需要能力之外的写操作返回 403 `SCOPE_REQUIRED`（详情带 `requiredScopes`） |
 | **生命周期** | 可设置过期时间（`expiresAt`）；吊销即时生效（后续请求 401 `API_KEY_REVOKED`）；`lastUsedAt` 可识别僵尸密钥 |
 | **不能自管** | API Key 无权管理 API Key（403 `API_KEY_MANAGEMENT_FORBIDDEN`），管理端点仅限人类 owner/admin |
 
@@ -115,6 +115,7 @@ FDE 的操作以 `fde_support` 身份写审计并带 `grantId`；作用域之外
 - **端点**：`POST /mcp`（JSON-RPC）——工具发现、调用与提案。
 - **工具索引**：`GET /llms.txt` —— 给模型/人读的工具清单。
 - **只读工具**：`query_objects`（SQL 查询类型）、`get_object`、`list_links`、`semantic_search`（向量检索）——回答均带对象引用。
+- **数据录入工具**：`create_object` / `update_object`（PRD §5.12 P1）——向 Agent 暴露类型化参数（必填 `objectType`、属性 `data`、幂等键 `idempotencyKey`；更新另需 `primaryKey` 与 `expectedRevision` 乐观锁）。工具描述内置该项目的对象类型与主字段提示，调用先调用 `describe_object_type` 获取完整字段表。写操作与 REST 共用 service 层（角色门、校验、审计一致），并写一条 `mcp.tool_called` 审计；只有具备写权限的角色才会在工具列表中看到它们。`data:write` scope 的 API Key 可用这两个工具录数据，但不能执行动作（需 `write`）。
 - **动作工具**：动作以 `execute_<action>` 形式暴露，提交后同样进入审批状态机——**Agent 没有审批工具，不能自批**，治理与人工入口完全一致（见 [05](./05-actions-governance.md)）。
 
 MCP 是平台接入企业 AI 栈的桥梁：Claude、Cursor 或自建 Agent 都能通过它读写本体数据、发起受治理的动作。

@@ -326,6 +326,8 @@ def test_catalog_is_derived_from_published_schema(runtime: McpRuntime) -> None:
         "describe_action",
         "get_action_execution",
         "list_audit_events",
+        "create_object",
+        "update_object",
         "release_work_order",
     ]
     query = next(tool for tool in tools if tool.name == "query_objects")

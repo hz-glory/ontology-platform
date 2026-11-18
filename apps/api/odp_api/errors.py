@@ -103,12 +103,16 @@ async def authentication_error_handler(request: Request, exc: Exception) -> JSON
 
 async def authorization_error_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, AuthorizationError)
+    details: list[dict[str, Any]] = [{"requiredRoles": list(exc.required_roles)}]
+    scope_error = getattr(exc, "required_scopes", None)
+    if scope_error:
+        details.append({"requiredScopes": list(scope_error)})
     return _error_response(
         request,
         status_code=exc.status_code,
         code=exc.code,
         message=exc.message,
-        details=[{"requiredRoles": list(exc.required_roles)}],
+        details=details,
     )
 
 
