@@ -21,6 +21,13 @@
 
 ### 本轮已完成
 
+- **Webhook 订阅与 HMAC 签名（2026-11-18，§9.62，PRD §2.2 P1）**——后端 + API + worker：
+  - **迁移 0023_webhook_subscriptions**：`webhook_subscriptions`（tenant/project/name/url/secret/topics/status/created_by/failure_count/last_delivered_at + status CHECK + 索引）+ `webhook_deliveries`（每订阅×每事件唯一、attempts/response_status/last_error/available_at + 索引）+ `outbox_events.webhook_fanned_at` 扇出标记；downgrade 完整；alembic check 干净；odp_test + 演示库已应用，`make demo-snapshot` 已刷 meta 0023。
+  - **服务**（`packages/db/odp_db/webhook_service.py`）：订阅 CRUD（owner/admin、URL 防 SSRF：仅 http(s) 公网、拒绝 localhost/私网/链路本地；topics 精确/`*` 命名空间/全量三种匹配）；secret 创建时一次性返回 `whsec_…`、列表脱敏；扇出扫描未标记 outbox 事件 → 匹配订阅生成 delivery 行（幂等），worker 投递带订阅专属 HMAC-SHA256（`X-ODP-Signature` + event/topic/subscription/idempotency 头），失败指数退避最多 5 次，订阅记录 `failureCount`/`lastDeliveredAt`；创建/撤销写审计。
+  - **API**：`POST/GET /api/v1/tenants/{id}/webhooks` + `POST .../{id}/revoke`；`WebhookServiceError` 统一 handler（400/404）；112 端点（+2 paths/+3 ops）。
+  - **worker**：`deliver_webhooks()` 每轮扇出 + 投递，日志 `webhook.delivered {created,succeeded,failed}`，异常记 `webhook.delivery_error` 不中断。
+  - **验证**：新增 `tests/test_webhook_pg.py` **5 项 PG 测试**（CRUD/校验/审计、扇出过滤+幂等、HMAC 验签+重试、5 次失败转 failed、topic 匹配）；全量 **662 passed** + ruff/mypy/alembic check 全绿。Live：创建→列表（密钥脱敏）→撤销 200，worker 无错误日志。
+  - 手册 09 章新增「Webhook 订阅」小节（端点表/主题过滤/验签示例/可靠性）+ 10 章管理员小节；端点数 110→112。UI（Settings Webhook 页）= 下一轮；本轮无新页面无新截图。
 - **Agent 数据录入：data:write scope + MCP 类型化写工具（2026-11-18，§9.61，PRD §5.12 P1）**
   - **API Key scope**：`SCOPE_ROLES` 加 `data:write`（映射 OPERATOR+VIEWER 角色但限对象写）；`Principal` 新增 `api_key_scopes`（`resolve_api_key` 填充）；新 `ScopeRequiredError`（403 `SCOPE_REQUIRED`，`errors.py` 详情带 `requiredScopes`）与 helpers `require_api_key_scope` / `OBJECT_WRITE_KEY_SCOPES` / `ACTION_KEY_SCOPES`。
   - **服务层门**：object create/update/archive 要求 `write` 或 `data:write`；action execute/compensate 仍要求 `write`——data:write key 可录数据但不能发起动作。`_require_human` 与角色门保持原样（FDE viewer 仍不能写对象）。
@@ -2403,6 +2410,7 @@ npm run build
 - [x] FDE 支持授权 UI（§9.59：Settings「支持授权」管理页（创建表单/作用域卡片/状态徽标/一键撤销/inviteToken 透出）+ FDE 运行时横幅（ontology layout + SettingsShell）+ `/me` 补 roles/actorType/grant 字段 + 全量 653 passed + 截图 30 + 手册 08 章 UI 小节）
 - [x] 手册用户视角升级（§9.60：新增 10 章「角色工作手册」按身份组织——六类角色路径 + FDE 完整旅程 + 错误码心法；端点数 106/108→110 统一；README/02/08 章交叉链接）
 - [x] Agent 数据录入（§9.61：API Key `data:write` scope + 403 `SCOPE_REQUIRED` + Principal `api_key_scopes` + MCP `create_object`/`update_object` 类型化写工具（幂等/乐观锁/mcp.tool_called 审计）+ 4 项 PG 测试 + 全量 657 passed + 手册 09/10 章；live MCP tools/list & create 验证）
+- [x] Webhook 订阅后端（§9.62：迁移 0023 + 订阅 CRUD（防 SSRF/主题过滤/密钥一次性）+ outbox 扇出 + 订阅级 HMAC-SHA256 投递 + worker sweep + API 3 端点 + 5 项 PG 测试 + 全量 662 passed + 快照 meta 0023 + 手册 09/10 章；Settings Webhook UI 下一轮）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：

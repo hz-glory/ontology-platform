@@ -34,6 +34,7 @@ from odp_db.query_service import QueryService
 from odp_db.session import get_session
 from odp_db.support_grant_service import SupportGrantService
 from odp_db.tenant_service import TenantService
+from odp_db.webhook_service import WebhookService
 
 
 def get_runtime_settings() -> Settings:
@@ -151,6 +152,12 @@ def get_support_grant_service(
     return SupportGrantService(session)
 
 
+def get_webhook_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> WebhookService:
+    return WebhookService(session)
+
+
 def get_project_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> ProjectService:
@@ -266,6 +273,7 @@ SemanticServiceDep = Annotated[SemanticSearchService, Depends(get_semantic_servi
 AgentServiceDep = Annotated[AgentService, Depends(get_agent_service)]
 TenantServiceDep = Annotated[TenantService, Depends(get_tenant_service)]
 SupportGrantServiceDep = Annotated[SupportGrantService, Depends(get_support_grant_service)]
+WebhookServiceDep = Annotated[WebhookService, Depends(get_webhook_service)]
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 ApiKeyServiceDep = Annotated[ApiKeyService, Depends(get_api_key_service)]
 RequiredRevision = Annotated[int, Depends(require_if_match)]

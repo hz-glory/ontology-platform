@@ -85,6 +85,38 @@ class ListSupportGrantsResponse(ApiModel):
     grants: list[SupportGrantResponse]
 
 
+class CreateWebhookRequest(ApiModel):
+    """Tenant webhook subscription (PRD §2.2 P1)."""
+
+    name: str = Field(min_length=1, max_length=120)
+    url: str = Field(min_length=8, max_length=2048)
+    topics: list[str] = Field(min_length=1, max_length=30)
+    project_id: uuid.UUID | None = None
+
+
+class WebhookResponse(ApiModel):
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID | None = None
+    name: str
+    url: str
+    secret_masked: str
+    topics: list[str]
+    status: str
+    failure_count: int
+    last_delivered_at: datetime | None = None
+    created_at: datetime
+
+
+class CreateWebhookResponse(WebhookResponse):
+    # Signing secret is shown exactly once, like API key material.
+    secret: str
+
+
+class ListWebhooksResponse(ApiModel):
+    webhooks: list[WebhookResponse]
+
+
 class GroupResponse(ApiModel):
     id: uuid.UUID
     name: str

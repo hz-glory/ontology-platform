@@ -8,25 +8,35 @@ receive the same 404 whether the tenant exists or not.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Path, Response
 
-from odp_api.dependencies import PrincipalDep, SupportGrantServiceDep, TenantServiceDep
+from odp_api.dependencies import (
+    PrincipalDep,
+    SupportGrantServiceDep,
+    TenantServiceDep,
+    WebhookServiceDep,
+)
 from odp_api.tenant_schemas import (
     CreateSupportGrantRequest,
+    CreateWebhookRequest,
+    CreateWebhookResponse,
     InvitationResponse,
     InviteMemberRequest,
     ListSupportGrantsResponse,
+    ListWebhooksResponse,
     MemberResponse,
     SupportGrantResponse,
     TenantResponse,
     UpdateMemberRequest,
     UpdateTenantRequest,
+    WebhookResponse,
 )
 from odp_core.enums import Role
 from odp_db.support_grant_service import SupportGrantCreated, SupportGrantView
 from odp_db.tenant_service import InviteIssued, TenantView
+from odp_db.webhook_service import WebhookSubscription, mask_secret
 
 router = APIRouter(prefix="/api/v1/tenants", tags=["tenants"])
 
@@ -171,6 +181,55 @@ def revoke_support_grant(
     return _grant_view_response(view)
 
 
+# -- Webhook subscriptions (PRD §2.2 P1) --------------------------------------
+
+
+@router.post("/{tenant_id}/webhooks", response_model=CreateWebhookResponse, responses=None)
+def create_webhook(
+    tenant_id: PathTenantId,
+    body: CreateWebhookRequest,
+    service: WebhookServiceDep,
+    principal: PrincipalDep,
+) -> CreateWebhookResponse:
+    subscription, secret = service.create_subscription(
+        tenant_id=tenant_id,
+        name=body.name,
+        url=body.url,
+        topics=body.topics,
+        project_id=body.project_id,
+        principal=principal,
+    )
+    service.session.commit()
+    return cast(CreateWebhookResponse, _webhook_response(subscription, secret=secret, create=True))
+
+
+@router.get("/{tenant_id}/webhooks", response_model=ListWebhooksResponse, responses=None)
+def list_webhooks(
+    tenant_id: PathTenantId,
+    service: WebhookServiceDep,
+    principal: PrincipalDep,
+) -> ListWebhooksResponse:
+    rows = service.list_subscriptions(tenant_id)
+    service.session.rollback()
+    return ListWebhooksResponse(webhooks=[_webhook_response(row) for row in rows])
+
+
+@router.post(
+    "/{tenant_id}/webhooks/{webhook_id}/revoke",
+    response_model=WebhookResponse,
+    responses=None,
+)
+def revoke_webhook(
+    tenant_id: PathTenantId,
+    webhook_id: PathGrantId,
+    service: WebhookServiceDep,
+    principal: PrincipalDep,
+) -> WebhookResponse:
+    row = service.revoke_subscription(tenant_id, webhook_id, principal)
+    service.session.commit()
+    return _webhook_response(row)
+
+
 # -- helpers -------------------------------------------------------------------
 
 
@@ -239,3 +298,27 @@ def _grant_view_response(
         revoked_at=view.revoked_at,
         invite_token=invite_token,
     )
+
+
+def _webhook_response(
+    row: WebhookSubscription,
+    *,
+    secret: str | None = None,
+    create: bool = False,
+) -> WebhookResponse | CreateWebhookResponse:
+    payload: dict[str, Any] = {
+        "id": row.id,
+        "tenant_id": row.tenant_id,
+        "project_id": row.project_id,
+        "name": row.name,
+        "url": row.url,
+        "secret_masked": mask_secret(row.secret),
+        "topics": row.topics,
+        "status": row.status,
+        "failure_count": row.failure_count,
+        "last_delivered_at": row.last_delivered_at,
+        "created_at": row.created_at,
+    }
+    if create:
+        return CreateWebhookResponse.model_validate({**payload, "secret": secret or ""})
+    return WebhookResponse.model_validate(payload)

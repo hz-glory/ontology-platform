@@ -53,7 +53,8 @@
 - **成员与组**：邀请成员（邮件令牌，7 天有效）、改角色、移除成员——移除会**立即撤销**其在本租户全部会话（[08](./08-auth-and-org.md)）。组用于动作执行与审批的组级门。
 - **项目**：创建（可选模板）、归档、设租户级项目数上限（[08](./08-auth-and-org.md)）。
 - **支持授权（Support Grant）**：给外部驻场工程师开限时、限权的项目访问；**Settings → 支持授权** 表单式创建 + 一键撤销（截图与细节见 [08](./08-auth-and-org.md#fde-支持授权support-grant)）。
-- **API Key**：给集成方发 key（scope 限 read/write），到期与撤销即时生效（[09](./09-api-and-mcp.md)）。
+- **API Key**：给集成方发 key（scope 限 read/write/data:write），到期与撤销即时生效（[09](./09-api-and-mcp.md)）。
+- **Webhook 订阅**：把 outbox 事件推到客户系统（主题过滤 + HMAC 签名 + 失败重试），密钥只显示一次（[09](./09-api-and-mcp.md#webhook-订阅p1)）。
 - **审计**：对象详情页有完整的对象级审计时间线（谁改的、版本对比）；全租户审计流 append-only，可经 API 查询（`GET /projects/{id}/objects/{type}/{pk}/audit` 等）。FDE 的每步操作都带 `grantId`，与人手操作可区分。
 
 **权限边界速记**：发布本体、成员/组/项目/API Key/支持授权管理 = owner/admin；草稿编辑与导入 = builder+；动作执行 = operator+（加组门）；浏览 = 全部成员。
@@ -78,7 +79,7 @@
 
 ## API 与集成开发者
 
-- **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——110 个端点全部可在线调试（[09](./09-api-and-mcp.md)）。
+- **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——112 个端点全部可在线调试（[09](./09-api-and-mcp.md)）。
 - **认证**：用户走 Bearer JWT；机器对机器走 `X-API-Key`（owner/admin 在 Settings 里签发，scope 限权）。**两种凭证不可混用**（同请求都带会 401）。三种 scope：`read`（只读）、`write`（写 + 动作）、`data:write`（Agent 数据录入：只写对象、不能执行动作）。scope 不足返回 403 `SCOPE_REQUIRED`。
 - **MCP**：Agent / LLM 客户端通过 MCP 工具服务（端口 8001）调用平台能力，走同一套动作契约与权限门（[09](./09-api-and-mcp.md)）。`create_object` / `update_object` 两个写工具带幂等键和乐观锁，适合 Agent 把数据录进本体。
 - **约定**：camelCase JSON、稳定错误码、`Idempotency-Key` 幂等、`X-Request-Id` 追踪——写客户端前先读 [09](./09-api-and-mcp.md) 的约定表。

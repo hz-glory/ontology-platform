@@ -31,6 +31,7 @@ from odp_db.models import JobQueue
 from odp_db.outbox_service import OutboxService
 from odp_db.session import SessionLocal
 from odp_db.support_grant_service import expire_due_support_grants
+from odp_db.webhook_service import WebhookService
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +106,6 @@ def sweep_expired_approvals() -> None:
 
 def sweep_expired_support_grants() -> None:
     """Auto-expire support grants past their expiry (PRD §5.14, §9.58)."""
-
     with SessionLocal() as session:
         expired = expire_due_support_grants(session)
         session.commit()
@@ -113,6 +113,22 @@ def sweep_expired_support_grants() -> None:
         logger.info(
             "support_grant.expired",
             extra={"count": expired},
+        )
+
+
+def deliver_webhooks() -> None:
+    """Fan out new outbox events to subscriptions and post due deliveries."""
+
+    with SessionLocal() as session:
+        service = WebhookService(session)
+        created = service.fan_out_events()
+        session.commit()
+        succeeded, failed = service.deliver_pending()
+        session.commit()
+    if created or succeeded or failed:
+        logger.info(
+            "webhook.delivered",
+            extra={"created": created, "succeeded": succeeded, "failed": failed},
         )
 
 
@@ -217,6 +233,10 @@ def run_forever() -> None:
             deliver_outbox()
         except Exception:
             logger.exception("outbox.delivery_error")
+        try:
+            deliver_webhooks()
+        except Exception:
+            logger.exception("webhook.delivery_error")
 
         try:
             worked = process_one()
