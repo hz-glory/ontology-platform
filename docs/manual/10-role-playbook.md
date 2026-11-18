@@ -20,7 +20,7 @@
 **你的一天**：登录 → 「Ontology · 数据」找到自己负责的对象 → 详情页发起动作 → 高风险动作等审批结果 → 执行日志确认。
 
 - **看数据**：对象浏览器支持搜索、分面过滤、保存视图（[04](./04-object-data.md)）。常用筛选组合可保存为**项目级视图**（团队成员可复用），不用每次重新点。
-- **跑动作**：在对象详情页选动作 → 先**预览**（看规则、副作用、警告，不落数据）→ 提交（[05](./05-actions-governance.md)）。普通动作立即执行；高风险动作进审批箱，等人批。
+- **跑动作**：在对象详情页选动作 → 先**预览**（看规则、副作用、警告，不落数据）→ 提交（[05](./05-actions-governance.md)）。普通动作立即执行；高风险动作进审批箱，等人批。同类动作要批量处理多个对象时，可用批量 API（`POST /actions/{type}/batch`，每个对象独立执行与审计，[05](./05-actions-governance.md#批量执行对象批量动作)）。
 - **等审批**：审批箱里能看到你提交的项——风险等级、预计到期、已投几票。**申请人不能批准自己的高风险动作**（SELF_APPROVAL_FORBIDDEN）；如果超时窗口到了还没人批，系统会自动取消并写审计，你需要重新提交。
 
 **你会遇到的拦截**：
@@ -79,7 +79,7 @@
 
 ## API 与集成开发者
 
-- **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——112 个端点全部可在线调试（[09](./09-api-and-mcp.md)）。
+- **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——113 个端点全部可在线调试（[09](./09-api-and-mcp.md)）。
 - **认证**：用户走 Bearer JWT；机器对机器走 `X-API-Key`（owner/admin 在 Settings 里签发，scope 限权）。**两种凭证不可混用**（同请求都带会 401）。三种 scope：`read`（只读）、`write`（写 + 动作）、`data:write`（Agent 数据录入：只写对象、不能执行动作）。scope 不足返回 403 `SCOPE_REQUIRED`。
 - **MCP**：Agent / LLM 客户端通过 MCP 工具服务（端口 8001）调用平台能力，走同一套动作契约与权限门（[09](./09-api-and-mcp.md)）。`create_object` / `update_object` 两个写工具带幂等键和乐观锁，适合 Agent 把数据录进本体。
 - **约定**：camelCase JSON、稳定错误码、`Idempotency-Key` 幂等、`X-Request-Id` 追踪——写客户端前先读 [09](./09-api-and-mcp.md) 的约定表。

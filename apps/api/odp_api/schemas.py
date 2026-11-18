@@ -230,6 +230,13 @@ class ActionExecuteRequest(ApiModel):
     parameters: dict[str, Any] = Field(default_factory=dict)
 
 
+class ActionBatchRequest(ApiModel):
+    """Execute one targeted action over many objects (PRD §2.2 P1)."""
+
+    primary_keys: list[str] = Field(min_length=1, max_length=50)
+    parameters: dict[str, Any] = Field(default_factory=dict)
+
+
 class ActionCompensateRequest(ApiModel):
     parameters: dict[str, Any] = Field(default_factory=dict)
     reason: str | None = Field(default=None, max_length=2048)
@@ -273,6 +280,20 @@ class ActionExecutionResponse(ApiModel):
     compensates_execution_id: uuid.UUID | None = None
     compensated_by_execution_id: uuid.UUID | None = None
     compensation_reason: str | None = None
+
+
+class ActionBatchFailureResponse(ApiModel):
+    primary_key: str
+    code: str
+    message: str
+
+
+class ActionBatchResponse(ApiModel):
+    total: int
+    succeeded: int
+    failed: int
+    executions: list[ActionExecutionResponse]
+    failures: list[ActionBatchFailureResponse]
 
 
 class ActionDecisionRequest(ApiModel):

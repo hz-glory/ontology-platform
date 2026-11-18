@@ -515,6 +515,25 @@ class ActionContract:
 
 
 @dataclass(frozen=True, slots=True)
+class ActionBatchResult:
+    total: int
+    executions: tuple[ActionExecutionView, ...]
+    failures: tuple[dict[str, Any], ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "total": self.total,
+            "succeeded": len(self.executions),
+            "failed": len(self.failures),
+            "executions": [item.to_dict() for item in self.executions],
+            "failures": copy.deepcopy(list(self.failures)),
+        }
+
+
+_MAX_BATCH_SIZE = 50
+
+
+@dataclass(frozen=True, slots=True)
 class ActionPreview:
     contract: ActionContract
     target: ActionTargetView | None
@@ -939,6 +958,88 @@ class ActionService:
             self._fail_execution(execution.id, exc)
             raise
         return self._execution_view_by_id(execution.id)
+
+    def execute_batch(
+        self,
+        project_id: uuid.UUID,
+        action_type: str,
+        primary_keys: list[str],
+        parameters: Mapping[str, Any],
+        principal: Principal,
+        *,
+        idempotency_key: str,
+    ) -> ActionBatchResult:
+        """Execute one targeted action over many objects, continuing on failures.
+
+        Each object gets its own derived idempotency key and a real execution
+        (with the same validation, approvals, audit, and side effects as a
+        single call). Per-object failures are reported, not raised, so a bad
+        row does not abort the rest of the batch.
+        """
+
+        contract = self.get_contract(project_id, action_type, principal)
+        if contract.target_parameter is None or contract.target_object_type is None:
+            raise ActionValidationFailed(
+                [
+                    ActionValidationIssue(
+                        path="actionType",
+                        code="INVALID_VALUE",
+                        message="batch execution requires an action with one objectRef parameter",
+                    )
+                ]
+            )
+        # Fail fast on generic gates before any per-object writes.
+        require_role_or_grant_scope(
+            principal, OPERATOR_ROLES, GrantScope.ACTIONS_EXECUTE
+        )
+        require_api_key_scope(principal, ACTION_KEY_SCOPES)
+
+        unique_keys = list(dict.fromkeys(primary_keys))
+        if not unique_keys or len(unique_keys) > _MAX_BATCH_SIZE:
+            raise ActionValidationFailed(
+                [
+                    ActionValidationIssue(
+                        path="primaryKeys",
+                        code="INVALID_VALUE",
+                        message=f"primaryKeys must contain 1..{_MAX_BATCH_SIZE} unique keys",
+                    )
+                ]
+            )
+
+        executions: list[ActionExecutionView] = []
+        failures: list[dict[str, Any]] = []
+        for primary_key in unique_keys:
+            derived_key = f"batch:{idempotency_key}:{primary_key}"
+            if len(derived_key) > 255:
+                derived_key = hashlib.sha256(derived_key.encode("utf-8")).hexdigest()
+            item_parameters = dict(parameters)
+            item_parameters[contract.target_parameter] = {
+                "objectType": contract.target_object_type,
+                "primaryKey": primary_key,
+            }
+            try:
+                execution = self.execute(
+                    project_id,
+                    action_type,
+                    item_parameters,
+                    principal,
+                    idempotency_key=derived_key,
+                )
+            except Exception as exc:
+                failures.append(
+                    {
+                        "primaryKey": primary_key,
+                        "code": exc.code if isinstance(exc, OntologyServiceError) else "INTERNAL_ERROR",
+                        "message": getattr(exc, "message", None) or str(exc),
+                    }
+                )
+            else:
+                executions.append(execution)
+        return ActionBatchResult(
+            total=len(unique_keys),
+            executions=tuple(executions),
+            failures=tuple(failures),
+        )
 
     def compensate_execution(
         self,

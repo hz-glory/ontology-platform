@@ -14,6 +14,8 @@ from odp_api.dependencies import (
 )
 from odp_api.errors import ERROR_RESPONSES
 from odp_api.schemas import (
+    ActionBatchRequest,
+    ActionBatchResponse,
     ActionContractResponse,
     ActionExecuteRequest,
     ActionExecutionResponse,
@@ -84,6 +86,32 @@ def execute_action_endpoint(
         idempotency_key=idempotency_key,
     )
     return ActionExecutionResponse(**execution.to_dict())
+
+
+@router.post(
+    "/projects/{project_id}/actions/{action_type}/batch",
+    response_model=ActionBatchResponse,
+)
+def execute_action_batch_endpoint(
+    project_id: UUID,
+    action_type: str,
+    body: ActionBatchRequest,
+    idempotency_key: IdempotencyKeyDep,
+    principal: PrincipalDep,
+    service: ActionServiceDep,
+) -> ActionBatchResponse:
+    """Execute one targeted action over multiple objects (PRD §2.2 P1)."""
+
+    result = service.execute_batch(
+        project_id,
+        action_type,
+        body.primary_keys,
+        body.parameters,
+        principal,
+        idempotency_key=idempotency_key,
+    )
+    service.session.commit()
+    return ActionBatchResponse.model_validate(result.to_dict())
 
 
 def _contract_payload(contract: ActionContract) -> dict[str, Any]:

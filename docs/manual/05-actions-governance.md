@@ -15,6 +15,22 @@
 1. **预览**：填参数 → 平台返回将执行的规则、命中的提交条件校验、副作用清单与警告，不落任何数据。
 2. **提交**：带幂等键提交，进入状态机：`pending` → `running` → `succeeded/failed`，或高风险动作进入 `pending_approval`。
 
+## 批量执行（对象批量动作）
+
+针对**带 objectRef 参数的动作**，可以一次对多个对象执行同一动作（PRD §2.2 P1）：
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/projects/{project_id}/actions/UpdateShipmentStatus/batch" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" -H "Idempotency-Key: batch-2026-001" \
+  -H "Content-Type: application/json" \
+  -d '{"primaryKeys": ["SH-1", "SH-2"], "parameters": {"status": "in_transit"}}'
+# → {"total": 2, "succeeded": 2, "failed": 0, "executions": [...], "failures": []}
+```
+
+- 每个对象生成**独立执行记录**（各自的审批、审计、幂等键、副作用），共享参数只填一次。
+- 同一 `Idempotency-Key` 重放返回原结果，不会重复执行；单个对象失败不会中断批次，`failures` 逐项列出 `primaryKey` / `code` / `message`。
+- 最多 50 个对象、去重；动作必须是针对单一对象的动作（全局动作不支持批量）。
+
 ## 审批箱：人工治理网关
 
 高风险动作提交后不会立即执行，而是进入**审批箱**等待人工决策：

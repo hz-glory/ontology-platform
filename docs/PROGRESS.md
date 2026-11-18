@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **对象批量动作（2026-11-18，§9.64，PRD §2.2 P1）**——后端 + API：
+  - **service**（`action_service.execute_batch`）：针对带单一 objectRef 的动作，多个 primaryKey 共享参数逐个执行；每个对象派生独立幂等键（`batch:<key>:<pk>`）走同一 `execute()`（审批/审计/副作用/每对象执行记录不变）；逐项失败 `{primaryKey, code, message}` 汇总而不中断批次；`ActionBatchResult` + 上限 50 + 去重 + 早起角色/作用域门；全局动作拒绝。
+  - **API**：`POST /api/v1/projects/{id}/actions/{type}/batch`（`Idempotency-Key` 头 + `primaryKeys`/`parameters`）→ `{total, succeeded, failed, executions, failures}`；schema `ActionBatchRequest/Response`；113 端点（+1 path）。
+  - **验证**：新增 `tests/test_action_batch_pg.py` **3 项 PG 测试**（全成功+幂等重放、逐项失败+可恢复、角色门+空批次）；全量 **665 passed** + ruff/mypy 全绿。Live：演示库建 2 个 Shipment → batch UpdateShipmentStatus 全部 succeeded、重放返回相同 execution id。
+  - 手册 05 章新增「批量执行」小节（curl 示例/幂等/逐项失败/上限）、10 章 operator 小节补批量入口、端点数 112→113。UI（对象浏览器多选批量动作）= 下一轮；本轮无新页面无新截图。
 - **Webhook 管理 UI（2026-11-18，§9.63，§9.62 收尾）**
   - **Settings「Webhook」页**（`/w/{tenant}/settings/webhooks`）+ 导航项：`WebhooksManager` 表单式创建（名称/接收端 URL/项目范围/主题卡片 5 选项/自定义逗号分隔主题）+ 订阅列表（主题标签、脱敏密钥、失败次数、最近投递、active/disabled 徽标、一键停用）；创建走组件内 fetch 读取一次性 `secret` 并提示立即保存，停用走 `apiPost`。
   - `lib/settings.ts` 补 `WebhookSubscription` 类型 + `getWebhooks()`；web lint/typecheck 全绿。
@@ -2416,6 +2421,7 @@ npm run build
 - [x] Agent 数据录入（§9.61：API Key `data:write` scope + 403 `SCOPE_REQUIRED` + Principal `api_key_scopes` + MCP `create_object`/`update_object` 类型化写工具（幂等/乐观锁/mcp.tool_called 审计）+ 4 项 PG 测试 + 全量 657 passed + 手册 09/10 章；live MCP tools/list & create 验证）
 - [x] Webhook 订阅后端（§9.62：迁移 0023 + 订阅 CRUD（防 SSRF/主题过滤/密钥一次性）+ outbox 扇出 + 订阅级 HMAC-SHA256 投递 + worker sweep + API 3 端点 + 5 项 PG 测试 + 全量 662 passed + 快照 meta 0023 + 手册 09/10 章；Settings Webhook UI 下一轮）
 - [x] Webhook 管理 UI（§9.63：Settings「Webhook」页创建表单 + 主题卡片/自定义主题 + 订阅列表（脱敏密钥/失败次数/一键停用）+ 一次性签名密钥提示 + 截图 31 + 手册 09 章 UI 段落；live BFF 全流程验证）
+- [x] 对象批量动作后端（§9.64：`execute_batch` 逐对象独立 execution/幂等键/审计 + 逐项失败汇总 + API `POST .../batch` + 3 项 PG 测试 + 全量 665 passed + 手册 05/10 章；对象浏览器多选 UI 下一轮）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：
