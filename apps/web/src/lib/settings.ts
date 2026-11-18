@@ -96,6 +96,20 @@ export type SupportGrant = {
   inviteToken: string | null;
 };
 
+export type WebhookSubscription = {
+  id: string;
+  tenantId: string;
+  projectId: string | null;
+  name: string;
+  url: string;
+  secretMasked: string;
+  topics: string[];
+  status: string;
+  failureCount: number;
+  lastDeliveredAt: string | null;
+  createdAt: string;
+};
+
 /** Roles that may manage members/groups/projects; others read-only. */
 export const MANAGE_ROLES = new Set(["owner", "admin"]);
 
@@ -191,4 +205,11 @@ export async function getSupportGrants(tenantId: string): Promise<SupportGrant[]
     `/api/v1/tenants/${tenantId}/support-grants`,
   );
   return response.grants;
+}
+
+export async function getWebhooks(tenantId: string): Promise<WebhookSubscription[]> {
+  const response = await settingsGet<{ webhooks: WebhookSubscription[] }>(
+    `/api/v1/tenants/${tenantId}/webhooks`,
+  );
+  return response.webhooks;
 }

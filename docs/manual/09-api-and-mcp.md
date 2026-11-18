@@ -118,6 +118,10 @@ FDE 的操作以 `fde_support` 身份写审计并带 `grantId`；作用域之外
 | `GET /api/v1/tenants/{id}/webhooks` | 列出订阅（密钥已脱敏） |
 | `POST /api/v1/tenants/{id}/webhooks/{id}/revoke` | 停用订阅，后续事件不再投递 |
 
+**Settings → Webhook** 提供同款管理界面：表单式创建（名称/接收端 URL/项目范围/主题卡片/自定义主题）+ 订阅列表（主题标签、脱敏密钥、失败次数、最近投递、一键停用）。创建成功后页面会把签名密钥显示一次，复制保存到接收端即可。
+
+![Webhook 订阅管理](./images/31-webhooks.png)
+
 - **主题过滤**：`topics` 支持精确匹配（`object.created`）、命名空间通配（`action.*`）、全部（`*`）。
 - **安全**：仅允许 http(s) 公网地址（拒绝 localhost / 私网 / 链路本地，防 SSRF）；每笔投递使用订阅专属密钥做 **HMAC-SHA256 签名**，请求头 `X-ODP-Signature: sha256=<hex>`，并带 `X-ODP-Event-Id` / `X-ODP-Topic` / `X-ODP-Subscription-Id` / `Idempotency-Key`。客户接收端应按原始 body 验签后处理。
 - **可靠性**：worker 每轮把新 outbox 事件扇出给匹配的订阅，投递失败按指数退避重试（最多 5 次），之后标记 `failed`；列表中的 `failureCount` / `lastDeliveredAt` 可观察订阅健康度。

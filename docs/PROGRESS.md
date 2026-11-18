@@ -21,6 +21,10 @@
 
 ### 本轮已完成
 
+- **Webhook 管理 UI（2026-11-18，§9.63，§9.62 收尾）**
+  - **Settings「Webhook」页**（`/w/{tenant}/settings/webhooks`）+ 导航项：`WebhooksManager` 表单式创建（名称/接收端 URL/项目范围/主题卡片 5 选项/自定义逗号分隔主题）+ 订阅列表（主题标签、脱敏密钥、失败次数、最近投递、active/disabled 徽标、一键停用）；创建走组件内 fetch 读取一次性 `secret` 并提示立即保存，停用走 `apiPost`。
+  - `lib/settings.ts` 补 `WebhookSubscription` 类型 + `getWebhooks()`；web lint/typecheck 全绿。
+  - **验证**：live 页面 200；BFF `/api/backend` 全流程创建 → 列表（脱敏）→ 停用 200；截图 **31**（active + disabled 双状态）。手册 09 章 Webhook 小节补 UI 段落与截图。无新后端代码、无新测试（全量仍 662 passed）。
 - **Webhook 订阅与 HMAC 签名（2026-11-18，§9.62，PRD §2.2 P1）**——后端 + API + worker：
   - **迁移 0023_webhook_subscriptions**：`webhook_subscriptions`（tenant/project/name/url/secret/topics/status/created_by/failure_count/last_delivered_at + status CHECK + 索引）+ `webhook_deliveries`（每订阅×每事件唯一、attempts/response_status/last_error/available_at + 索引）+ `outbox_events.webhook_fanned_at` 扇出标记；downgrade 完整；alembic check 干净；odp_test + 演示库已应用，`make demo-snapshot` 已刷 meta 0023。
   - **服务**（`packages/db/odp_db/webhook_service.py`）：订阅 CRUD（owner/admin、URL 防 SSRF：仅 http(s) 公网、拒绝 localhost/私网/链路本地；topics 精确/`*` 命名空间/全量三种匹配）；secret 创建时一次性返回 `whsec_…`、列表脱敏；扇出扫描未标记 outbox 事件 → 匹配订阅生成 delivery 行（幂等），worker 投递带订阅专属 HMAC-SHA256（`X-ODP-Signature` + event/topic/subscription/idempotency 头），失败指数退避最多 5 次，订阅记录 `failureCount`/`lastDeliveredAt`；创建/撤销写审计。
@@ -2411,6 +2415,7 @@ npm run build
 - [x] 手册用户视角升级（§9.60：新增 10 章「角色工作手册」按身份组织——六类角色路径 + FDE 完整旅程 + 错误码心法；端点数 106/108→110 统一；README/02/08 章交叉链接）
 - [x] Agent 数据录入（§9.61：API Key `data:write` scope + 403 `SCOPE_REQUIRED` + Principal `api_key_scopes` + MCP `create_object`/`update_object` 类型化写工具（幂等/乐观锁/mcp.tool_called 审计）+ 4 项 PG 测试 + 全量 657 passed + 手册 09/10 章；live MCP tools/list & create 验证）
 - [x] Webhook 订阅后端（§9.62：迁移 0023 + 订阅 CRUD（防 SSRF/主题过滤/密钥一次性）+ outbox 扇出 + 订阅级 HMAC-SHA256 投递 + worker sweep + API 3 端点 + 5 项 PG 测试 + 全量 662 passed + 快照 meta 0023 + 手册 09/10 章；Settings Webhook UI 下一轮）
+- [x] Webhook 管理 UI（§9.63：Settings「Webhook」页创建表单 + 主题卡片/自定义主题 + 订阅列表（脱敏密钥/失败次数/一键停用）+ 一次性签名密钥提示 + 截图 31 + 手册 09 章 UI 段落；live BFF 全流程验证）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：
