@@ -21,6 +21,13 @@
 
 ### 本轮已完成
 
+- **FDE 支持授权 UI（2026-11-18，§9.59）**——Settings「支持授权」管理页 + FDE 运行时横幅 + `/me` 身份字段：
+  - **`/me` 扩展**（`MeResponse`）：新增 `roles`/`actorType`/`grantId`/`grantScopes`/`grantExpiresAt`；`Principal` 新增 `grant_expires_at`（`_support_grant_context` 返回三元组）。PG 测试补 `grant_expires_at` 断言（9 个全绿）。
+  - **Settings「支持授权」页**（`/w/{tenant}/settings/support`）：`SupportGrantsManager` 表单式创建（邮箱/项目下拉/天数≤30/5 作用域卡片多选）+ 授权记录列表（active/revoked/expired 徽标 + 一键撤销）；未注册邮箱创建后页面直接展示 `inviteToken`（创建走组件内 fetch 读取响应体，撤销走 `apiPost`）。Settings 导航加「支持授权」项。
+  - **FDE 横幅**（`SupportGrantBanner` 服务端组件）：`/me.actorType === "fde_support"` 时在 ontology layout 与 SettingsShell 顶部渲染琥珀色横幅——当前身份/邮箱/`grantId` 前缀/授权范围中文标签/到期时间；dev 模式与普通员工不渲染。
+  - **session-context**：`SessionMe` 补 roles/actorType/grant 字段映射（camelCase 优先 snake_case 兜底，顺带修了 displayName/tenantId 只认 snake 的潜在 bug）。
+  - **验证**：全量 pytest **653 passed** + ruff/mypy/schema 全绿 + web lint/typecheck/build 全绿；live 实测（BFF `/api/backend` 代理）创建→列表→撤销 200 + 新页面 200；截图 **30**（active+revoked 列表）。
+  - **环境坑**：`npm run build` 覆盖运行中 dev server 的 `.next` → MODULE_NOT_FOUND 500，需重启 web 进程；且 ：3000 曾被 11/16 的陈旧 next-server 占用（dev.sh 的 web 进程没抢到端口），已清理并单启 web。
 - **FDE Support Grant（PRD §5.14，2026-11-18，§9.58）**
   - 迁移 **0022_support_grants**：`support_grants` 表（tenant/project/user 可空/email/scopes JSONB/expires_at/status active|revoked|expired/created_by/revoked_at/revoked_by + status CHECK + 4 索引）+ `memberships.grant_id` FK（SET NULL）+ `audit_events.grant_id` 可空列；downgrade 完整；`alembic check` 干净；已应用到 odp_test 与 odp 演示库，快照 meta 刷至 **0022**。
   - **身份解析**：`resolve_access_token` 识别 FDE——user 在租户内只有 viewer 角色 + 存在激活 grant 时 → `ActorType.FDE_SUPPORT`；`Principal` 新增 `grant_id`/`grant_scopes`。grant context 在 roles 之前解析（惰性过期先生效，"API/UI 立即拒绝"）；grant context 查询顺序：先过期过期 grant（worker sweep 同款逻辑），再查激活 grant。
@@ -2380,6 +2387,7 @@ npm run build
 - [x] D5 搜索增强（§9.56：tsvector 词级索引 + 中文 bigram 分词 + 搜索范围配置，迁移 0021 + 纯 SQL 回填 + 写路径 5 服务全覆盖 + 等价性校验 + 全量 642 passed + 截图 28 + 快照 meta 0021）
 - [x] 审批超时自动取消 worker（§9.57：`cancel_expired_approvals` 扫描 + worker 30s tick（`APPROVAL_SWEEP_INTERVAL`）+ system 审计 `auto: true` + 全量 644 passed + live 实测自动取消 + 截图 29 + 手册 05 章改写）
 - [x] FDE support grant（§9.58：PRD §5.14 迁移 0022 + grant 身份/作用域门/生命周期服务 + 3 点放行 + 审计 grantId stamping + 管理 API 3 端点 + worker sweep `support_grant.expired` + 全量 653 passed + 快照 meta 0022 + 手册 08/09 章；UI 支持模式横幅下一轮）
+- [x] FDE 支持授权 UI（§9.59：Settings「支持授权」管理页（创建表单/作用域卡片/状态徽标/一键撤销/inviteToken 透出）+ FDE 运行时横幅（ontology layout + SettingsShell）+ `/me` 补 roles/actorType/grant 字段 + 全量 653 passed + 截图 30 + 手册 08 章 UI 小节）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：

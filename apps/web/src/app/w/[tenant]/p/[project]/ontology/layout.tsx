@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { OntologyNav } from "@/components/ontology/OntologyNav";
+import { SupportGrantBanner } from "@/components/auth/SupportGrantBanner";
 import { isApiError } from "@/lib/api";
 import {
   SEED_ONTOLOGY_PATH,
@@ -35,6 +36,7 @@ export default async function OntologyLayout({ children, params }: OntologyLayou
 
   return (
     <div className="min-h-screen bg-paper">
+      <SupportGrantBanner />
       <header className="border-b border-ink/10 bg-white/80 backdrop-blur">
         <div className="mx-auto max-w-7xl px-6 py-5 md:px-8">
           <div className="flex flex-wrap items-center gap-3 text-sm">

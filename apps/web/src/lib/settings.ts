@@ -82,6 +82,20 @@ export type AccountProfile = {
   emailVerifiedAt: string | null;
 };
 
+export type SupportGrant = {
+  id: string;
+  tenantId: string;
+  projectId: string;
+  email: string;
+  userId: string | null;
+  scopes: string[];
+  expiresAt: string;
+  status: string;
+  createdAt: string;
+  revokedAt: string | null;
+  inviteToken: string | null;
+};
+
 /** Roles that may manage members/groups/projects; others read-only. */
 export const MANAGE_ROLES = new Set(["owner", "admin"]);
 
@@ -170,4 +184,11 @@ export async function getAccountProfile(): Promise<AccountProfile> {
 
 export async function getAccountSessions(): Promise<AccountSession[]> {
   return settingsGet<AccountSession[]>("/api/v1/auth/me/sessions");
+}
+
+export async function getSupportGrants(tenantId: string): Promise<SupportGrant[]> {
+  const response = await settingsGet<{ grants: SupportGrant[] }>(
+    `/api/v1/tenants/${tenantId}/support-grants`,
+  );
+  return response.grants;
 }

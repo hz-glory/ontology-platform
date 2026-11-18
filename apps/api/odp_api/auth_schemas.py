@@ -68,6 +68,13 @@ class MeResponse(ApiModel):
     tenant_id: uuid.UUID | None
     email_verified_at: datetime | None
     profile: dict[str, Any] = Field(default_factory=dict)
+    # Runtime identity (PRD §5.14 UI): the workspace banner and settings
+    # pages read these instead of guessing from membership rows.
+    roles: list[str] = Field(default_factory=list)
+    actor_type: str = "user"
+    grant_id: uuid.UUID | None = None
+    grant_scopes: list[str] = Field(default_factory=list)
+    grant_expires_at: datetime | None = None
 
 
 class UpdateMeRequest(ApiModel):

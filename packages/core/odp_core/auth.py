@@ -10,6 +10,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Collection
 from dataclasses import dataclass
+from datetime import datetime
 
 from odp_core.enums import ActorType, Role
 from odp_core.settings import Settings, get_settings
@@ -59,6 +60,7 @@ class Principal:
     # access comes from an active support grant instead of a staff membership.
     grant_id: uuid.UUID | None = None
     grant_scopes: frozenset[str] = frozenset()
+    grant_expires_at: datetime | None = None
 
     def has_role(self, role: Role) -> bool:
         return role in self.roles

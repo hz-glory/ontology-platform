@@ -374,6 +374,11 @@ def _me_response(user: User, principal: Principal) -> MeResponse:
         tenant_id=principal.tenant_id,
         email_verified_at=user.email_verified_at,
         profile=user.profile or {},
+        roles=sorted(role.value for role in principal.roles),
+        actor_type=principal.actor_type.value,
+        grant_id=principal.grant_id,
+        grant_scopes=sorted(principal.grant_scopes),
+        grant_expires_at=principal.grant_expires_at,
     )
 
 

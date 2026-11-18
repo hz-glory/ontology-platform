@@ -405,7 +405,7 @@ class AuthService:
 
     def _support_grant_context(
         self, user: User, tenant_id: uuid.UUID | None
-    ) -> tuple[uuid.UUID, frozenset[str]] | None:
+    ) -> tuple[uuid.UUID, frozenset[str], datetime] | None:
         """Active FDE support grant for this user+tenant, if any (PRD §5.14).
 
         Grants found expired here are transitioned lazily so API access stops
@@ -437,7 +437,7 @@ class AuthService:
         )
         if grant is None:
             return None
-        return grant.id, frozenset(grant.scopes or [])
+        return grant.id, frozenset(grant.scopes or []), grant.expires_at
 
     def refresh(self, refresh_token: str) -> SessionIssued:
         digest = _sha256_hex(refresh_token)
@@ -525,10 +525,11 @@ class AuthService:
         actor_type = ActorType.USER
         grant_id: uuid.UUID | None = None
         grant_scopes: frozenset[str] = frozenset()
+        grant_expires_at: datetime | None = None
         if grant_context is not None and roles == frozenset({Role.VIEWER}):
             # Access rests on a support grant: act as fde_support so audit
             # rows carry the actor type and every service can scope-gate.
-            grant_id, grant_scopes = grant_context
+            grant_id, grant_scopes, grant_expires_at = grant_context
             actor_type = ActorType.FDE_SUPPORT
         return Principal(
             subject=user.email,
@@ -541,6 +542,7 @@ class AuthService:
             groups=self.groups_for_member(user.id, tenant_id),
             grant_id=grant_id,
             grant_scopes=grant_scopes,
+            grant_expires_at=grant_expires_at,
         )
 
     def require_bearer_principal(self, authorization: str | None) -> Principal:

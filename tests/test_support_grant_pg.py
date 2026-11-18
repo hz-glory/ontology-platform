@@ -369,6 +369,8 @@ def test_create_grant_existing_user_resolves_fde(env: dict[str, Any]) -> None:
         assert principal.roles == frozenset({Role.VIEWER})
         assert principal.grant_id == created.grant.id
         assert principal.grant_scopes == frozenset({"project:read", "actions:execute"})
+        assert principal.grant_expires_at is not None
+        assert principal.grant_expires_at > created.grant.created_at
     finally:
         _cleanup_user(fde_email)
 

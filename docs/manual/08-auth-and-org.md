@@ -37,6 +37,14 @@
 - **随时可撤**：owner/admin 撤销（`POST .../support-grants/{id}/revoke`）后，FDE 的会话立即失效（401 `SESSION_REVOKED`）、成员资格停用；到期由后台任务自动过期，API/UI 即时拒绝。
 - 同一用户在同一租户同一时间只有一个激活授权。
 
+### 在设置页管理
+
+**Settings → 支持授权** 提供完整管理界面：表单式创建（邮箱、项目、天数、五个作用域开关）+ 授权记录列表（active/revoked 状态徽标 + 一键撤销）。给未注册邮箱创建授权时，页面会直接显示邀请令牌，复制给工程师即可——接受邀请后自动绑定授权，无需手工关联。
+
+![支持授权管理](./images/30-support-grants.png)
+
+FDE 登录后，工作台与设置页顶部会持续显示**支持授权模式**横幅——标注当前身份、授权范围与到期时间，客户和工程师随时能看到"这是限权会话"。
+
 ```bash
 # 创建授权（未注册的 FDE 会收到邀请邮件，响应含 inviteToken）
 curl -X POST "http://localhost:8000/api/v1/tenants/{tenant_id}/support-grants" \

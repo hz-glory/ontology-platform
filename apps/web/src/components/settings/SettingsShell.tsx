@@ -1,13 +1,14 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { SupportGrantBanner } from "@/components/auth/SupportGrantBanner";
 import { getSettingsTenant } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
 type SettingsNavProps = {
   tenantSlug: string;
-  active: "tenant" | "members" | "groups" | "projects" | "account";
+  active: "tenant" | "members" | "groups" | "projects" | "support" | "account";
 };
 
 const NAV_ITEMS: Array<{ key: SettingsNavProps["active"]; label: string; href: (slug: string) => string }> = [
@@ -15,6 +16,7 @@ const NAV_ITEMS: Array<{ key: SettingsNavProps["active"]; label: string; href: (
   { key: "members", label: "成员", href: (slug) => `/w/${slug}/settings/members` },
   { key: "groups", label: "组", href: (slug) => `/w/${slug}/settings/groups` },
   { key: "projects", label: "项目", href: (slug) => `/w/${slug}/projects` },
+  { key: "support", label: "支持授权", href: (slug) => `/w/${slug}/settings/support` },
   { key: "account", label: "我的账号", href: (slug) => `/w/${slug}/settings/account` },
 ];
 
@@ -58,6 +60,7 @@ export async function SettingsShell({
 
   return (
     <div className="min-h-screen bg-paper">
+      <SupportGrantBanner />
       <header className="border-b border-ink/10 bg-ink text-white">
         <div className="mx-auto max-w-6xl px-6 py-6 md:px-8">
           <div className="flex flex-wrap items-center gap-3 text-sm">

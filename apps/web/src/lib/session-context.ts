@@ -21,6 +21,11 @@ export type SessionMe = {
   status: string;
   tenantId: string | null;
   emailVerifiedAt: string | null;
+  roles: string[];
+  actorType: string;
+  grantId: string | null;
+  grantScopes: string[];
+  grantExpiresAt: string | null;
 };
 
 type ProjectSummary = {
@@ -57,13 +62,35 @@ export async function fetchSessionMe(): Promise<SessionMe | null> {
     return null;
   }
   const payload = (await response.json()) as Record<string, unknown>;
+  const tenantId =
+    payload.tenantId != null
+      ? String(payload.tenantId)
+      : payload.tenant_id != null
+        ? String(payload.tenant_id)
+        : null;
+  const emailVerifiedAt =
+    payload.emailVerifiedAt != null
+      ? String(payload.emailVerifiedAt)
+      : payload.email_verified_at != null
+        ? String(payload.email_verified_at)
+        : null;
   return {
     id: String(payload.id ?? ""),
     email: String(payload.email ?? ""),
-    displayName: payload.display_name != null ? String(payload.display_name) : null,
+    displayName:
+      payload.displayName != null
+        ? String(payload.displayName)
+        : payload.display_name != null
+          ? String(payload.display_name)
+          : null,
     status: String(payload.status ?? ""),
-    tenantId: payload.tenant_id != null ? String(payload.tenant_id) : null,
-    emailVerifiedAt: payload.email_verified_at != null ? String(payload.email_verified_at) : null,
+    tenantId,
+    emailVerifiedAt,
+    roles: Array.isArray(payload.roles) ? payload.roles.map(String) : [],
+    actorType: String(payload.actorType ?? "user"),
+    grantId: payload.grantId != null ? String(payload.grantId) : null,
+    grantScopes: Array.isArray(payload.grantScopes) ? payload.grantScopes.map(String) : [],
+    grantExpiresAt: payload.grantExpiresAt != null ? String(payload.grantExpiresAt) : null,
   };
 }
 
