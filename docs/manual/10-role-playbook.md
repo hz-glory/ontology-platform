@@ -80,11 +80,21 @@
 
 ## API 与集成开发者
 
-- **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——115 个端点全部可在线调试（[09](./09-api-and-mcp.md)）。
+- **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——118 个端点全部可在线调试（[09](./09-api-and-mcp.md)）。
 - **开发者控制台**：Settings · 开发者（`/w/{tenant}/settings/developer`）——创建/撤销 API Key、复制 MCP 配置、导出 OpenAPI/本体 schema，并在线调用 `query_objects` 等工具验证权限（[09](./09-api-and-mcp.md)）。
 - **认证**：用户走 Bearer JWT；机器对机器走 `X-API-Key`（owner/admin 在开发者控制台签发，scope 限权）。**两种凭证不可混用**（同请求都带会 401）。三种 scope：`read`（只读）、`write`（写 + 动作）、`data:write`（Agent 数据录入：只写对象、不能执行动作）。scope 不足返回 403 `SCOPE_REQUIRED`。
 - **MCP**：Agent / LLM 客户端通过 MCP 工具服务（端口 8001）调用平台能力，走同一套动作契约与权限门（[09](./09-api-and-mcp.md)）。`create_object` / `update_object` 两个写工具带幂等键和乐观锁，适合 Agent 把数据录进本体。
 - **约定**：camelCase JSON、稳定错误码、`Idempotency-Key` 幂等、`X-Request-Id` 追踪——写客户端前先读 [09](./09-api-and-mcp.md) 的约定表。
+
+## 通知中心（全员）
+
+工作台顶栏的**铃铛**就是你的站内收件箱（`/w/{tenant}/notifications`），红点表示未读数（[08](./08-auth-and-org.md#通知中心)）：
+
+- **operator**：提交高风险动作后，等审批结果通知；动作失败会收到含错误原因的提醒。审批待办只发给真正能批准的人（申请人自己不会收到待办）。
+- **builder / admin**：同步失败会通知项目 owner/admin/builder；审批待办会通知满足角色/组条件的审批人。铃铛与「待审批」徽标是两个独立信号：前者是通知，后者是当前仍待决的审批数。
+- **viewer / auditor**：能看到发给自己的通知，但不能执行审批；租户级审计仍需 owner/admin/auditor（[08](./08-auth-and-org.md#审计中心)）。
+
+单条「标为已读」或「全部标为已读」会同步清除顶栏徽标。通知不做邮件，全部在站内完成。
 
 ## 通用错误码心法
 

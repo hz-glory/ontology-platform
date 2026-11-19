@@ -64,6 +64,7 @@ from odp_db.models import (
     SyncError,
     SyncRun,
 )
+from odp_db.notification_service import notify_sync_failed
 from odp_db.object_service import (
     ObjectValidationIssue,
     _search_vector_expression,
@@ -2451,6 +2452,20 @@ class IntegrationService:
                 failed.error = str(exc)[:2048]
                 failed.finished_at = datetime.now(UTC)
                 self.session.commit()
+                failed_project = self.session.get(Project, failed.project_id)
+                failed_mapping = self.session.get(ObjectMapping, failed.mapping_id)
+                if failed_project is not None and failed_mapping is not None:
+                    try:
+                        notify_sync_failed(
+                            self.session,
+                            failed_project,
+                            failed,
+                            object_type=failed_mapping.object_type,
+                            error=str(exc),
+                        )
+                        self.session.commit()
+                    except Exception:  # notification must not mask the sync error
+                        self.session.rollback()
             raise SyncFailed(run_id, str(exc)) from exc
 
     def rematerialize_links(

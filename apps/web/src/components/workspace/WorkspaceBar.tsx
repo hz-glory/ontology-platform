@@ -9,6 +9,7 @@ type WorkspaceBarProps = {
   projectSlug?: string;
   pendingApprovals?: number | null;
   approvalsHref?: string;
+  unreadNotifications?: number | null;
   secure?: boolean;
 };
 
@@ -23,6 +24,7 @@ export function WorkspaceBar({
   projectSlug,
   pendingApprovals,
   approvalsHref,
+  unreadNotifications,
   secure = false,
 }: WorkspaceBarProps) {
   return (
@@ -50,6 +52,32 @@ export function WorkspaceBar({
             待审批 {pendingApprovals}
           </Link>
         ) : null}
+        <Link
+          href={`/w/${tenantSlug}/notifications`}
+          aria-label="通知中心"
+          title="通知中心"
+          className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-ink/10 bg-white text-ink/70 transition hover:bg-ink/5"
+        >
+          <svg
+            aria-hidden
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            className="h-4 w-4"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 0 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0a3 3 0 0 1-6 0m6 0H9"
+            />
+          </svg>
+          {typeof unreadNotifications === "number" && unreadNotifications > 0 ? (
+            <span className="absolute -right-1.5 -top-1.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[0.62rem] font-bold leading-[18px] text-white shadow-sm">
+              {unreadNotifications > 99 ? "99+" : unreadNotifications}
+            </span>
+          ) : null}
+        </Link>
         <Link
           href={`/w/${tenantSlug}/settings`}
           className="rounded-lg border border-ink/10 bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-ink/5"

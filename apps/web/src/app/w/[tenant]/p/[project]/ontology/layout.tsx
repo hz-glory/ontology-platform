@@ -6,6 +6,7 @@ import { OntologyNav } from "@/components/ontology/OntologyNav";
 import { SupportGrantBanner } from "@/components/auth/SupportGrantBanner";
 import { WorkspaceBar } from "@/components/workspace/WorkspaceBar";
 import { isApiError } from "@/lib/api";
+import { unreadNotificationCount } from "@/lib/notifications";
 import { authEnforced } from "@/lib/session";
 import {
   SEED_ONTOLOGY_PATH,
@@ -36,10 +37,11 @@ export default async function OntologyLayout({ children, params }: OntologyLayou
   }
 
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
-  const [tenants, projects, pending] = await Promise.all([
+  const [tenants, projects, pending, unread] = await Promise.all([
     listTenants(),
     loadProjects(context.tenant.id),
     pendingApprovalCount(context.project.id),
+    unreadNotificationCount(context.tenant.id),
   ]);
   const secure = authEnforced();
   const projectHome = `/w/${context.tenant.slug}/p/${context.project.slug}`;
@@ -56,6 +58,7 @@ export default async function OntologyLayout({ children, params }: OntologyLayou
             projectSlug={context.project.slug}
             pendingApprovals={pending}
             approvalsHref={`${basePath}/actions/approvals`}
+            unreadNotifications={unread}
             secure={secure}
           />
 

@@ -25,6 +25,7 @@ from odp_db.import_service import ImportService
 from odp_db.integration_service import IntegrationService
 from odp_db.kpi_service import KpiService
 from odp_db.mcp_runtime import McpRuntime
+from odp_db.notification_service import NotificationService
 from odp_db.object_service import ObjectService
 from odp_db.object_set_service import ObjectSetService
 from odp_db.oidc_service import OidcService
@@ -138,6 +139,12 @@ def get_audit_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> AuditService:
     return AuditService(session)
+
+
+def get_notification_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> NotificationService:
+    return NotificationService(session)
 
 
 def get_oidc_service(
@@ -284,6 +291,7 @@ WebhookServiceDep = Annotated[WebhookService, Depends(get_webhook_service)]
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 ApiKeyServiceDep = Annotated[ApiKeyService, Depends(get_api_key_service)]
 AuditServiceDep = Annotated[AuditService, Depends(get_audit_service)]
+NotificationServiceDep = Annotated[NotificationService, Depends(get_notification_service)]
 RequiredRevision = Annotated[int, Depends(require_if_match)]
 OptionalRevision = Annotated[int | None, Depends(optional_if_match)]
 ZeroAllowedRevision = Annotated[int | None, Depends(optional_if_match_with_zero)]

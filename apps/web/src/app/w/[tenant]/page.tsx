@@ -11,6 +11,7 @@ import {
 } from "@/components/ontology/ui";
 import { WorkspaceBar } from "@/components/workspace/WorkspaceBar";
 import { formatDateTime, formatStatus } from "@/lib/format";
+import { unreadNotificationCount } from "@/lib/notifications";
 import { ontologyBasePath } from "@/lib/ontology";
 import { authEnforced } from "@/lib/session";
 import {
@@ -42,9 +43,10 @@ export default async function TenantHomePage({ params }: TenantHomeProps) {
   }
 
   const projects = await loadProjects(tenant.id);
-  const [summaries, activity] = await Promise.all([
+  const [summaries, activity, unread] = await Promise.all([
     Promise.all(projects.map((project) => summarizeProject(project))),
     tenantActivity(projects, 6),
+    unreadNotificationCount(tenant.id),
   ]);
 
   const activeProjects = summaries.filter((project) => project.status === "active");
@@ -71,6 +73,7 @@ export default async function TenantHomePage({ params }: TenantHomeProps) {
                 ? `${ontologyBasePath(tenant.slug, pendingProject.slug)}/actions/approvals`
                 : undefined
             }
+            unreadNotifications={unread}
             secure={authEnforced()}
           />
 

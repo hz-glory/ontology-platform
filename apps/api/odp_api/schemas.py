@@ -499,6 +499,34 @@ class AuditEventListResponse(ApiModel):
     facets: AuditFacetsResponse
 
 
+class NotificationResponse(ApiModel):
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID | None = None
+    kind: str
+    title: str
+    body: str | None = None
+    resource_type: str | None = None
+    resource_id: str | None = None
+    link_path: str | None = None
+    metadata: dict[str, Any] | None = None
+    read_at: datetime | None = None
+    created_at: datetime
+
+
+class NotificationListResponse(ApiModel):
+    items: list[NotificationResponse]
+    total: int
+    unread: int
+    limit: int
+    offset: int
+
+
+class NotificationReadAllResponse(ApiModel):
+    updated: int
+    unread: int
+
+
 class ImportPreviewIssue(ApiModel):
     code: str
     message: str

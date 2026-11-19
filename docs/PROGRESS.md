@@ -21,6 +21,13 @@
 
 ### 本轮已完成
 
+- **通知中心（2026-11-19，§9.71，P0-5）**：
+  - **模型/迁移**：新增 `notifications` 表（`packages/db/odp_db/models.py`）+ 迁移 **0024_notifications**（tenant/project/user  nullable、kind/title/body/resource/link/metadata/read_at，索引 tenant+created、tenant+user+read、project+created）；`make demo-snapshot` 刷新 meta 到 `0024_notifications`。
+  - **服务** `notification_service.py`：六类事件 `approval.pending/approved/rejected/cancelled`、`action.failed`、`sync.failed`；审批收件人复刻 `_can_approve`（owner/admin 永远可批、requiredRoles/requiredGroups 匹配、空要求则 operator+，排除发起人）；结果/失败通知发起人（无 user 时落租户级）；同步失败通知项目 owner/admin/builder。`NotificationService` 提供列表（unreadOnly/分页 + unread 计数）、单条/全部已读；dev principal 看租户全部，JWT 只看自己 + 租户级，跨租户 404。
+  - **接入**：`ActionService.begin_execution`/`approve_execution`/`reject_execution`/`cancel_execution`/`cancel_expired_approvals`/`_fail_execution` 与 `IntegrationService.sync_mapping` 的失败分支写入通知（同步通知失败不遮蔽原错误）。
+  - **API/Web**：`GET /api/v1/tenants/{id}/notifications` + `POST .../{id}/read` + `POST .../read-all`（schemas/dependencies/errors/main 注册）；`WorkspaceBar` 铃铛 + 未读徽标接入租户/项目/Ontology 三处；新增 `/w/[tenant]/notifications` 通知中心（全部/未读切换、分页、单条与全部标为已读经 BFF 写回并刷新徽标）。
+  - **验证**：新增 `tests/test_notifications_pg.py` 3 项（审批待办→审批人/结果→发起人、跨租户 404、viewer 不可见、单条/全部已读；动作失败与同步失败收件人；dev principal 可见租户全部）；全量 **672 passed**；ruff/mypy/web lint/tsc/next build 全绿；live 造三类通知（ApprovePurchaseOrder 待审批、RecordDowntime 失败、MES sync-fail），铃铛徽标 3、通知页 3 条；同步演示连接已用 `sync-fix` 还原；截图 **42 通知中心**、**43 铃铛未读徽标**；手册 08/10 章与 README 同步，端点数 115→118。
+
 - **审计中心（2026-11-19，§9.70，P0-4）**：
   - **后端** `packages/db/odp_db/audit_service.py`：`AuditFilters` / `AuditEventView` / `AuditFacets` / `AuditEventPage`；`list_events` 支持时间（from/to）、事件类型（精确或 `prefix.*`）、actorType/actorId、resourceType/resourceId、projectId 过滤 + 分页 + facets（事件类型/操作者/资源类型，忽略自身维度）；`iter_export` 流式 CSV（同一筛选，14 列含 before/after/metadata）；`_authorize` 跨租户 404、owner/admin/auditor 或 `audit:read` grant。
   - **API** `apps/api/odp_api/routers/audit.py`：`GET /api/v1/tenants/{tenant_id}/audit-events`（列表 + facets）与 `GET .../audit-events/export.csv`（`Content-Disposition` 附件，授权在流开始前完成，403/404 可正确返回）。
@@ -2443,9 +2450,9 @@ npm run build
 ### 延后（不是取消）
 
 - [x] D9 T1–T11 认证/租户/成员/组/项目/Web BFF/设置 UI/OIDC 登录/E4 验收收口（全部完成，2026-11-13）
-- [x] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`。（2026-11-14 已随 0018 重建；同轮把 datadir 迁到 `~/.odp/pgdata`，见 §9.48。**§9.49 教训：加迁移后不刷 meta 会让 demo-reset 静默退化到慢路径**——现 meta 已随 0020 刷新，2026-11-15）
+- [x] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`。（2026-11-14 已随 0018 重建；同轮把 datadir 迁到 `~/.odp/pgdata`，见 §9.48。**§9.49 教训：加迁移后不刷 meta 会让 demo-reset 静默退化到慢路径**——现 meta 已随 0020 刷新，2026-11-15；P0-5 后已随 0024 刷新，2026-11-19）
 - [x] 审批箱 UI / 高风险自批限制（§9.49：inbox 页 + 执行详情审批按钮 + `risk_tier` 透出；dev 模式高风险动作 Web 恒不可自批，禁用态即治理演示）
-- [x] 客户使用手册（§9.50：`docs/manual/` 9 篇 + 16 张截图 + mermaid 架构/治理图；**常设规则：每轮功能交付后同步更新手册**）
+- [x] 客户使用手册（§9.50：`docs/manual/` 10 篇 + 43 张截图 + mermaid 架构/治理图；**常设规则：每轮功能交付后同步更新手册**）
 
 #### 当前优先级（2026-11-19 评审）：产品壳与最后一公里
 
@@ -2457,7 +2464,7 @@ npm run build
 - [x] P0-2 CSV 导入 UI：上传 → 对象类型 → 字段映射 → 10 行预览 → insert/upsert → 异步任务 → 进度/错误 CSV；任务列表（复用现有 `/imports` 后端）（§9.68，截图 36/37）
 - [x] P0-3 开发者控制台：Settings API Key 创建/列表/撤销（一次性明文）、OpenAPI 下载、schema 导出、MCP 配置片段、工具测试台、`llms.txt` 内容修正与入口；MCP 接受 API Key（§9.69，截图 38/39）
 - [x] P0-4 审计中心：租户级审计 API（时间/类型/actor/resource 过滤 + 分页）+ 审计页 + before/after + CSV 导出 + `auditor` 只读门（§9.70，截图 40/41）
-- [ ] P0-5 通知 v1：通知表/服务 + 审批待办/结果、动作失败、同步失败；铃铛/徽标/已读（不做邮件）
+- [x] P0-5 通知 v1：通知表/服务 + 审批待办/结果、动作失败、同步失败；铃铛/徽标/已读（不做邮件）（§9.71，截图 42/43）
 - [ ] P0-6 数据出口：对象列表按当前筛选流式导出 CSV；导入错误 CSV 复用下载
 - [ ] P0-7 身份与时区基线：修改密码、OIDC 绑定 UI、TOTP MFA、全站按租户 `timezone` 展示时间
 - [ ] P0-8 文案与环境状态：DEV MODE/无登录横幅仅 dev 显示；生产显示真实认证状态与版本；清理 E1 文案
@@ -2482,7 +2489,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P0-5 通知 v1（通知表/服务 + 审批待办/结果、动作失败、同步失败事件；铃铛/徽标/已读；不做邮件），复用 P0-1 导航与工作台壳。验收口径见 PRD §11.6.2。
+**下一轮建议**：P0-6 数据出口（对象列表按当前列配置/筛选流式导出 CSV，导入错误 CSV 复用同一套下载），复用现有导入/审计的流式导出与分页筛选基础设施。验收口径见 PRD §11.6.2。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 
@@ -2508,6 +2515,7 @@ npm run build
 - [x] CSV 导入 UI P0-2（§9.68：导入向导 + 任务列表/详情 + 进度/错误 CSV/取消 + 截图 36/37 + 手册 04 章）
 - [x] 开发者控制台 P0-3（§9.69：API Key 创建/列表/撤销 + MCP 配置 + 测试台 + schema/OpenAPI 导出 + MCP API Key 认证 + 截图 38/39 + 手册 09/10 章）
 - [x] 审计中心 P0-4（§9.70：租户审计 API + 时间/类型/actor/resource/项目过滤 + 分页/facets + before/after + CSV 导出 + auditor 只读门 + 截图 40/41 + 手册 08/10 章）
+- [x] 通知中心 P0-5（§9.71：通知表/迁移 0024 + 六类事件写入 + 审批人/发起人收件解析 + 列表/未读/标记已读 API + 铃铛徽标与通知页 + 截图 42/43 + 手册 08/10 章）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：

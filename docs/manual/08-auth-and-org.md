@@ -95,6 +95,23 @@ curl -X POST "http://localhost:8000/api/v1/tenants/{tenant_id}/support-grants/{g
 
 > 对象详情页仍保留对象级审计时间线（单对象的修改历史与版本对比）；审计中心用于**跨对象、跨项目**的租户级追溯与导出。
 
+## 通知中心
+
+高风险动作提交后，审批人会在工作台顶栏的**铃铛**上看到未读徽标（开发环境无真实成员时，通知以租户级形式展示给开发身份）。审批待办、审批结果、动作失败与同步失败都会写入 `notifications`，并汇总在 **通知中心**（`/w/{tenant}/notifications`）。不做邮件——所有提醒都在站内。
+
+![通知中心](./images/42-notification-center.png)
+
+- **五类事件**：`approval.pending`（待审批，发给满足审批条件且未禁用的 operator+ 成员；owner/admin 始终可批）、`approval.approved` / `approval.rejected` / `approval.cancelled`（结果通知发起人）、`action.failed`（动作失败通知发起人）、`sync.failed`（同步失败通知项目 owner/admin/builder）。
+- **未读徽标**：铃铛旁边的红色圆点就是未读数；点击铃铛进入通知中心。租户首页、项目首页与 Ontology 工作台共用同一徽标，数字来自同一端点。
+
+![铃铛与未读徽标](./images/43-notification-badge.png)
+
+- **标记已读**：每条未读通知右侧有「标为已读」，顶部有「全部标为已读」；操作通过 BFF 写回，随后刷新页面让徽标与列表同步。
+- **筛选与分页**：按「全部 / 未读」切换，每页 50 条，支持翻页。
+- **权限**：JWT 用户只看发给自己的通知加租户级通知；跨租户访问统一 404 `TENANT_NOT_FOUND`。审计中心仍需要 owner/admin/auditor，而通知中心对所有租户成员开放。
+
+**API**：`GET /api/v1/tenants/{tenant_id}/notifications`（`unreadOnly` / `limit` / `offset`，响应含 `unread` 计数）、`POST /api/v1/tenants/{tenant_id}/notifications/{notification_id}/read`、`POST /api/v1/tenants/{tenant_id}/notifications/read-all`。
+
 ---
 
 回到[手册目录](./README.md)。

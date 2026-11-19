@@ -55,6 +55,14 @@ from odp_db.models import (
     OutboxEvent,
     Project,
 )
+from odp_db.notification_service import (
+    KIND_APPROVAL_APPROVED,
+    KIND_APPROVAL_REJECTED,
+    notify_action_failed,
+    notify_approval_cancelled,
+    notify_approval_pending,
+    notify_approval_result,
+)
 from odp_db.object_service import (
     ObjectValidationFailed,
     ObjectValidationIssue,
@@ -907,6 +915,7 @@ class ActionService:
                 )
                 self.session.add(approval)
                 self.session.flush()
+                notify_approval_pending(self.session, project, execution, approval)
 
             audit = self._requested_audit(project, principal, execution, target, idempotency_key)
             self.session.add(audit)
@@ -1450,6 +1459,15 @@ class ActionService:
                 approval.decided_at = now
                 execution.status = ActionExecutionStatus.APPROVED.value
                 run = True
+                notify_approval_result(
+                    self.session,
+                    project,
+                    execution,
+                    kind=KIND_APPROVAL_APPROVED,
+                    title=f"审批通过：{execution.action_type}",
+                    body=f"{execution.action_type} 已通过审批并开始执行。",
+                    comment=_clean_comment(comment),
+                )
             self._approval_audit(
                 project,
                 principal,
@@ -1515,6 +1533,15 @@ class ActionService:
             execution.status = ActionExecutionStatus.REJECTED.value
             execution.finished_at = now
             execution.updated_at = now
+            notify_approval_result(
+                self.session,
+                project,
+                execution,
+                kind=KIND_APPROVAL_REJECTED,
+                title=f"审批拒绝：{execution.action_type}",
+                body=f"{execution.action_type} 被拒绝，未执行业务写入。",
+                comment=cleaned,
+            )
             self._approval_audit(
                 project,
                 principal,
@@ -1552,6 +1579,7 @@ class ActionService:
             execution.status = ActionExecutionStatus.CANCELLED.value
             execution.finished_at = now
             execution.updated_at = now
+            notify_approval_cancelled(self.session, project, execution, approval)
             self._approval_audit(
                 project,
                 principal,
@@ -1606,6 +1634,9 @@ class ActionService:
                 execution.status = ActionExecutionStatus.CANCELLED.value
                 execution.finished_at = now
                 execution.updated_at = now
+                notify_approval_cancelled(
+                    self.session, project, execution, approval, auto=True
+                )
                 self._approval_audit(
                     project,
                     system,
@@ -1886,6 +1917,7 @@ class ActionService:
             self.session.add(audit)
             self.session.flush()
             execution.audit_event_ids = [*execution.audit_event_ids, str(audit.id)]
+            notify_action_failed(self.session, project, execution)
         self.session.commit()
 
     def _execution_audit(

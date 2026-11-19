@@ -24,6 +24,7 @@ from odp_api.routers import (
     integrations,
     kpis,
     mcp,
+    notifications,
     object_sets,
     objects,
     ontology,
@@ -85,6 +86,7 @@ OPENAPI_TAGS = [
     {"name": "auth", "description": "Registration, email verification, login, session refresh/revocation, invitations, and OIDC."},
     {"name": "tenants", "description": "Tenant lifecycle, members, roles, and cross-tenant isolation."},
     {"name": "audit", "description": "Tenant-wide audit trail: filtered listing, facets, before/after, and CSV export."},
+    {"name": "notifications", "description": "In-app notifications: approval to-dos/results, action and sync failures, unread badge, and mark-read."},
     {"name": "projects", "description": "Projects inside a tenant, including archival and limits."},
     {"name": "development", "description": "Development-only helpers (seed web context). Disabled outside AUTH_MODE=dev."},
 ]
@@ -120,6 +122,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(api_keys.router)
     app.include_router(audit.router)
+    app.include_router(notifications.router)
     app.include_router(ontology.router)
     app.include_router(objects.router)
     app.include_router(object_sets.router)

@@ -12,6 +12,7 @@ import {
 import { WorkspaceBar } from "@/components/workspace/WorkspaceBar";
 import { isApiError } from "@/lib/api";
 import { formatDateTime, formatStatus } from "@/lib/format";
+import { unreadNotificationCount } from "@/lib/notifications";
 import {
   getDevContext,
   getVersions,
@@ -64,7 +65,7 @@ export default async function ProjectHomePage({ params }: ProjectHomeProps) {
   const projectId = context.project.id;
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
 
-  const [tenants, projects, objectTypes, actionTypes, versions, pending, executions] =
+  const [tenants, projects, objectTypes, actionTypes, versions, pending, executions, unread] =
     await Promise.all([
       listTenants(),
       loadProjects(context.tenant.id),
@@ -73,6 +74,7 @@ export default async function ProjectHomePage({ params }: ProjectHomeProps) {
       safe<VersionSummary[]>(getVersions(projectId), []),
       pendingApprovalCount(projectId),
       recentExecutions(projectId, 8),
+      unreadNotificationCount(context.tenant.id),
     ]);
 
   const published = versions.find((version) => version.status === "published") ?? null;
@@ -143,6 +145,7 @@ export default async function ProjectHomePage({ params }: ProjectHomeProps) {
             projectSlug={context.project.slug}
             pendingApprovals={pending}
             approvalsHref={`${basePath}/actions/approvals`}
+            unreadNotifications={unread}
             secure={authEnforced()}
           />
 
