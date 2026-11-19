@@ -23,6 +23,9 @@ from odp_api.dependencies import get_runtime_settings, get_session
 from odp_api.main import app
 from odp_core.settings import Settings
 from odp_db.models import ApiKey, AuditEvent
+from odp_mcp.main import app as mcp_app
+from odp_mcp.main import get_runtime_settings as get_mcp_runtime_settings
+from odp_mcp.main import get_session as get_mcp_session
 
 DATABASE_URL = os.environ.get("ODP_TEST_DATABASE_URL")
 
@@ -350,3 +353,88 @@ def test_api_key_expiry_invalid_and_header_rules(client, emails, caplog) -> None
     assert forbidden.json()["error"]["code"] == "FORBIDDEN"
 
     _cleanup(tenant_id, emails)
+
+
+def test_mcp_accepts_api_keys_and_revocation_is_immediate(client, emails, caplog) -> None:
+    """MCP resolves X-API-Key with scope roles; revocation fails the next call."""
+
+    owner, _, tenant_id = _register_owner(client, emails, caplog)
+    project_id = _published_project(client, owner, tenant_id)
+    auth = {"Authorization": f"Bearer {owner['accessToken']}"}
+
+    created = client.post(
+        f"/api/v1/tenants/{tenant_id}/api-keys",
+        headers=auth,
+        json={"name": "mcp-reader", "scopes": ["read"]},
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    raw_key = body["key"]
+
+    assert _engine is not None
+    session_factory = sessionmaker(bind=_engine, expire_on_commit=False, class_=Session)
+
+    def override_session() -> Iterator[Session]:
+        session = session_factory()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    mcp_app.dependency_overrides.clear()
+    mcp_app.dependency_overrides[get_mcp_session] = override_session
+    mcp_app.dependency_overrides[get_mcp_runtime_settings] = _settings_dependency
+    try:
+        with TestClient(mcp_app) as mcp_client:
+            headers = {
+                "X-Project-Id": str(project_id),
+                "X-API-Key": raw_key,
+            }
+            listed = mcp_client.post(
+                "/mcp",
+                json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                headers=headers,
+            )
+            assert listed.status_code == 200, listed.text
+            names = [tool["name"] for tool in listed.json()["result"]["tools"]]
+            assert "query_objects" in names
+
+            called = mcp_client.post(
+                "/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "query_objects",
+                        "arguments": {"objectType": "Supplier", "limit": 1},
+                    },
+                },
+                headers=headers,
+            )
+            assert called.status_code == 200, called.text
+            assert "result" in called.json()
+
+            revoked = client.delete(
+                f"/api/v1/tenants/{tenant_id}/api-keys/{body['id']}", headers=auth
+            )
+            assert revoked.status_code == 204, revoked.text
+
+            denied = mcp_client.post(
+                "/mcp",
+                json={"jsonrpc": "2.0", "id": 3, "method": "tools/list"},
+                headers=headers,
+            )
+            assert denied.status_code == 401, denied.text
+            assert denied.json()["error"]["code"] == "API_KEY_REVOKED"
+
+            missing = mcp_client.post(
+                "/mcp",
+                json={"jsonrpc": "2.0", "id": 4, "method": "tools/list"},
+                headers={"X-Project-Id": str(project_id)},
+            )
+            assert missing.status_code == 401, missing.text
+            assert missing.json()["error"]["code"] == "AUTH_REQUIRED"
+    finally:
+        mcp_app.dependency_overrides.clear()
+        _cleanup(tenant_id, emails)

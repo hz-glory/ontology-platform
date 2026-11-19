@@ -110,6 +110,17 @@ export type WebhookSubscription = {
   createdAt: string;
 };
 
+export type ApiKey = {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  scopes: string[];
+  status: string;
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
+};
+
 /** Roles that may manage members/groups/projects; others read-only. */
 export const MANAGE_ROLES = new Set(["owner", "admin"]);
 
@@ -212,4 +223,8 @@ export async function getWebhooks(tenantId: string): Promise<WebhookSubscription
     `/api/v1/tenants/${tenantId}/webhooks`,
   );
   return response.webhooks;
+}
+
+export async function getApiKeys(tenantId: string): Promise<ApiKey[]> {
+  return settingsGet<ApiKey[]>(`/api/v1/tenants/${tenantId}/api-keys`);
 }

@@ -80,6 +80,23 @@ curl -X DELETE "http://localhost:8000/api/v1/tenants/{tenant_id}/api-keys/{key_i
   -H "Authorization: Bearer $ACCESS_TOKEN"   # → 204
 ```
 
+### Web 开发者控制台（推荐）
+
+**Settings · 开发者** 把上述生命周期做成自助页面：创建密钥（名称 / 作用域 / 有效期）、列表（前缀、状态、最近使用）、一键撤销；明文只在创建成功后显示一次，并提示立即复制保存：
+
+![开发者控制台](./images/38-developer-console.png)
+
+同一页面还提供：
+
+- **MCP 配置**：选择项目后生成可直接粘贴到 Cursor / Claude Code / 自建 Agent 的 `mcpServers` 片段（含 `X-API-Key` 与 `X-Project-Id`），密钥留空时使用占位符。
+- **导出与文档**：`llms.txt` 工具索引、OpenAPI JSON、Swagger UI、本体 YAML/JSON 导出。
+- **REST 快速开始**：带密钥头的 curl 片段。
+- **工具测试台**：选择项目与工具（`query_objects` / `list_object_types` / `describe_object_type` / `get_object` / `list_links`），编辑 JSON 参数并直接调用 MCP；粘贴 API Key 可验证作用域与撤销，留空则使用当前登录会话（dev 模式为开发身份）：
+
+![MCP 工具测试台](./images/39-mcp-test-bench.png)
+
+> 生产模式（`AUTH_MODE=jwt`）下，MCP 也接受 `X-API-Key`（或人类会话 bearer）；撤销后下一次调用立即返回 401 `API_KEY_REVOKED`。开发模式仍解析为 development owner，便于本地演示。
+
 ### 使用（集成方）
 
 ```bash
@@ -148,6 +165,7 @@ assert hmac.compare_digest(expected, request.headers["X-ODP-Signature"])
 [MCP（Model Context Protocol）](https://modelcontextprotocol.io) 让任何 LLM 客户端把 ODP 当作工具使用：
 
 - **端点**：`POST /mcp`（JSON-RPC）——工具发现、调用与提案。
+- **认证**：生产模式用 `X-API-Key`（Settings · 开发者创建）或 `Authorization: Bearer <session token>`；开发模式为 development owner。`llms.txt` 已同步说明。
 - **工具索引**：`GET /llms.txt` —— 给模型/人读的工具清单。
 - **只读工具**：`query_objects`（SQL 查询类型）、`get_object`、`list_links`、`semantic_search`（向量检索）——回答均带对象引用。
 - **数据录入工具**：`create_object` / `update_object`（PRD §5.12 P1）——向 Agent 暴露类型化参数（必填 `objectType`、属性 `data`、幂等键 `idempotencyKey`；更新另需 `primaryKey` 与 `expectedRevision` 乐观锁）。工具描述内置该项目的对象类型与主字段提示，调用先调用 `describe_object_type` 获取完整字段表。写操作与 REST 共用 service 层（角色门、校验、审计一致），并写一条 `mcp.tool_called` 审计；只有具备写权限的角色才会在工具列表中看到它们。`data:write` scope 的 API Key 可用这两个工具录数据，但不能执行动作（需 `write`）。

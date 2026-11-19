@@ -21,6 +21,13 @@
 
 ### 本轮已完成
 
+- **开发者控制台（2026-11-19，§9.69，P0-3）**：
+  - **Settings · 开发者** `/w/[tenant]/settings/developer`：API Key 创建（名称/scope/有效期）、列表（前缀/作用域/状态/最近使用/创建）、撤销；明文仅创建后显示一次，可一键复制并自动填入测试台。非 owner/admin 只读提示。
+  - **MCP 配置**：项目选择 → 生成 `mcpServers` 片段（`X-API-Key` + `X-Project-Id`，密钥留空用占位符）；链接 `llms.txt`、OpenAPI JSON、Swagger UI、本体 YAML/JSON 导出；REST curl 片段与四步快速开始。
+  - **工具测试台**：项目 + 工具（`query_objects`/`list_object_types`/`describe_object_type`/`get_object`/`list_links`）+ JSON 参数 → 经 `/api/mcp` 同源代理调用 MCP，展示 JSON-RPC 响应与耗时；可粘贴 API Key 验证 scope/撤销。
+  - **MCP 认证补齐**（`apps/mcp/odp_mcp/main.py`）：`AUTH_MODE=jwt` 下接受 `X-API-Key`（scope→角色）或人类 bearer；API Key 错误统一 401 信封（`API_KEY_INVALID/REVOKED/EXPIRED`）。`llms.txt` 修正认证说明、补 `create_object`/`update_object` 写工具与示例头。
+  - **API Key dev 门禁修复**：`_manage_guard` 放行未绑定 tenant 的 development principal，使本地演示可直接管理密钥。
+  - **验证**：web `lint` / `tsc --noEmit` / `next build` 全绿；live 创建/列表/撤销 200/204；测试台 `query_objects` 返回 40 个 Supplier；新增 PG 测试 `test_mcp_accepts_api_keys_and_revocation_is_immediate`（MCP 读工具、撤销后 401、缺失凭证 401）；截图 **38 开发者控制台**、**39 MCP 测试台**；手册 09/10 章与 README 同步。无迁移、无快照变更。
 - **CSV 导入 UI（2026-11-19，§9.68，P0-2）**：
   - **导入向导** `components/ontology/imports/ImportWizard.tsx` + `/ontology/imports/new`：对象类型与 CSV 文件 → 解析并预览（前 10 行）→ 逐列映射（建议映射 / 应用映射重新校验）→ insert/upsert + 物化关系 → 提交跳转任务详情。预览单元格按列/属性标红并展示错误代码。
   - **任务控制台** `/ontology/imports`：状态筛选（全部/排队/执行/成功/部分成功/失败/取消）、分页、进度与失败数、创建时间；空状态与错误降级。
@@ -2443,7 +2450,7 @@ npm run build
 
 - [x] P0-1 产品壳：`/w/{tenant}` 租户首页（项目卡片 + 待审批数 + 最近动作）、`/w/{tenant}/p/{project}` 项目首页、租户/项目切换器、面包屑修复、登录后智能落点（回上次项目）、根 `/` 产品首页（§9.67，截图 34/35）
 - [x] P0-2 CSV 导入 UI：上传 → 对象类型 → 字段映射 → 10 行预览 → insert/upsert → 异步任务 → 进度/错误 CSV；任务列表（复用现有 `/imports` 后端）（§9.68，截图 36/37）
-- [ ] P0-3 开发者控制台：Settings API Key 创建/列表/撤销（一次性明文）、OpenAPI 下载、schema 导出、MCP 配置片段、工具测试台、`llms.txt` 内容修正与入口
+- [x] P0-3 开发者控制台：Settings API Key 创建/列表/撤销（一次性明文）、OpenAPI 下载、schema 导出、MCP 配置片段、工具测试台、`llms.txt` 内容修正与入口；MCP 接受 API Key（§9.69，截图 38/39）
 - [ ] P0-4 审计中心：租户级审计 API（时间/类型/actor/resource 过滤 + 分页）+ 审计页 + before/after + CSV 导出 + `auditor` 只读门
 - [ ] P0-5 通知 v1：通知表/服务 + 审批待办/结果、动作失败、同步失败；铃铛/徽标/已读（不做邮件）
 - [ ] P0-6 数据出口：对象列表按当前筛选流式导出 CSV；导入错误 CSV 复用下载
@@ -2470,7 +2477,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P0-3 开发者控制台（API Key 自助创建/轮换/scope、OpenAPI/MCP 入口、快速开始与用量），复用 P0-1 工作台壳。验收口径见 PRD §11.6.6。
+**下一轮建议**：P0-4 审计中心（租户级审计 API + 筛选/分页 + before/after + CSV 导出 + `auditor` 只读门），复用 P0-1 导航与 Settings 壳。验收口径见 PRD §11.6.6。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 
@@ -2494,6 +2501,7 @@ npm run build
 - [x] 用户视角能力评审 + v0.2 路线（§9.66：PRD §2.5/§11.6 缺口矩阵与 P0/P1/P2 批次 + PROGRESS §12；纯文档轮）
 - [x] 产品壳 P0-1（§9.67：租户/项目工作台 + 切换器 + 登录落点 + 根产品首页 + 截图 34/35）
 - [x] CSV 导入 UI P0-2（§9.68：导入向导 + 任务列表/详情 + 进度/错误 CSV/取消 + 截图 36/37 + 手册 04 章）
+- [x] 开发者控制台 P0-3（§9.69：API Key 创建/列表/撤销 + MCP 配置 + 测试台 + schema/OpenAPI 导出 + MCP API Key 认证 + 截图 38/39 + 手册 09/10 章）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：

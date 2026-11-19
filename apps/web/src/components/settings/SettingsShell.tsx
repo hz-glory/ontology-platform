@@ -8,7 +8,15 @@ export const dynamic = "force-dynamic";
 
 type SettingsNavProps = {
   tenantSlug: string;
-  active: "tenant" | "members" | "groups" | "projects" | "support" | "webhooks" | "account";
+  active:
+    | "tenant"
+    | "members"
+    | "groups"
+    | "projects"
+    | "developer"
+    | "support"
+    | "webhooks"
+    | "account";
 };
 
 const NAV_ITEMS: Array<{ key: SettingsNavProps["active"]; label: string; href: (slug: string) => string }> = [
@@ -16,6 +24,7 @@ const NAV_ITEMS: Array<{ key: SettingsNavProps["active"]; label: string; href: (
   { key: "members", label: "成员", href: (slug) => `/w/${slug}/settings/members` },
   { key: "groups", label: "组", href: (slug) => `/w/${slug}/settings/groups` },
   { key: "projects", label: "项目", href: (slug) => `/w/${slug}/projects` },
+  { key: "developer", label: "开发者", href: (slug) => `/w/${slug}/settings/developer` },
   { key: "support", label: "支持授权", href: (slug) => `/w/${slug}/settings/support` },
   { key: "webhooks", label: "Webhook", href: (slug) => `/w/${slug}/settings/webhooks` },
   { key: "account", label: "我的账号", href: (slug) => `/w/${slug}/settings/account` },

@@ -34,7 +34,9 @@ def _manage_guard(principal: PrincipalDep, tenant_id: uuid.UUID) -> None:
             "api keys cannot manage api keys; use a human owner or admin session",
             status_code=403,
         )
-    if principal.tenant_id != tenant_id:
+    # The development principal is not bound to a tenant; the management
+    # endpoints stay usable in local/demo mode (owner role, no tenant scope).
+    if not principal.is_development and principal.tenant_id != tenant_id:
         raise ApiError(
             "TENANT_NOT_FOUND",
             "tenant not found",
