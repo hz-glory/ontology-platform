@@ -7,6 +7,7 @@ const tabs = [
   { label: "概览", segment: "" },
   { label: "图谱", segment: "map" },
   { label: "数据", segment: "data" },
+  { label: "导入", segment: "imports" },
   { label: "指标", segment: "kpis" },
   { label: "集成", segment: "integrations" },
   { label: "对象类型", segment: "objects" },

@@ -54,20 +54,33 @@
 | 来源 | 方式 | 章节 |
 | --- | --- | --- |
 | 集成同步 | 外部系统字段映射 → 定时/手动同步 | [07](./07-integrations.md) |
-| CSV 导入 | 上传 CSV → 列映射 → 导入并自动物化关系（当前为 REST API，Web 向导 P0-2 规划中） | 见下文 |
+| CSV 导入 | 上传 CSV → 列映射 → 预览 → 异步导入并自动物化关系 | 见下文 |
 | 手工录入 | 对象详情表单逐条编辑 | 本章 |
 
 ## CSV 导入
 
-> **当前状态（2026-11-19）**：CSV 导入的后端能力（剖析、预览、字段映射、异步导入、错误报告、upsert、关系物化）已完整可用，但**尚无 Web 向导**。目前只能通过 REST 端点 `POST /api/v1/projects/{project_id}/imports/...` 调用；Web 端的「上传 → 映射 → 预览 → 导入 → 错误下载」向导已列入 v0.2 **P0-2** 批次（见 `odp-prd.md` §11.6）。
+**Ontology · 导入** 提供完整的 Web 向导，也可以从对象数据页右上角的「导入 CSV」直接进入。CSV 使用 UTF-8 编码、首行为列名；平台按 API 名/显示名自动建议列映射。
 
-**当前可用流程（REST API）**：
+![CSV 导入向导](./images/36-import-wizard.png)
 
-1. `POST .../imports/preview` 上传 CSV，平台剖析列（空值率、基数、主键建议）并返回映射预览。
-2. 提交列 → 属性映射，关系列自动物化为对象间链接。
-3. `POST .../imports` 创建异步导入任务；`GET .../imports/{id}` 查进度、行数；`GET .../imports/{id}/errors` 下载错误行明细，可修正后重跑。
+1. **对象类型与文件**：选择目标类型并上传 CSV。页面会显示目标类型的主键、标题键与可映射属性数。
+2. **字段映射**：逐列选择目标属性，或保留「忽略此列」。必填属性带 `*`；可点「使用建议映射」，修改后「应用映射并重新校验」。
+3. **预览前 10 行**：使用与真实导入相同的校验规则（类型、枚举、必填、主键等）。有问题的单元格标红，悬停或下方列表给出错误代码与说明。
+4. **写入模式**：`insert` 在主键冲突时该行失败；`upsert` 已存在则更新。勾选「物化关系」会把映射为 objectRef 的列写成对象链接。
+5. **提交**：创建异步任务并跳转任务详情；列表支持按状态筛选，详情页在任务未结束时每 3 秒自动刷新。
 
-**规划中的 Web 向导（P0-2）**：Ontology · 数据 → 导入 CSV：上传文件 → 选择对象类型 → 列映射 → 10 行预览 → 选择 insert/upsert → 异步任务进度 → 错误 CSV 下载。
+![导入任务详情](./images/37-import-job-detail.png)
+
+- **状态**：`queued`（等待 worker）→ `running` → `succeeded` / `partial`（部分行失败）/ `failed` / `cancelled`。
+- **进度与统计**：总行数、已处理、新建、更新、失败、关系创建/错误；可随时取消（已完成的行保留）。
+- **错误 CSV**：`line_number,row_number,column,property,code,message,raw_value`，只包含失败行。修正后重新导入即可，建议使用 `upsert` 避免重复。
+- **限制与保留**：默认单文件上限 100 MB / 10 万行；上传文件在任务结束后保留 7 天，便于排错后重跑。
+
+**REST API**：向导调用的就是同一组端点，适合自动化或大文件脚本：
+
+1. `POST .../imports/preview`（multipart：`file`、`objectType`、可选 `mapping`）返回列、建议映射与前 10 行校验。
+2. `POST .../imports`（multipart：`file`、`objectType`、`mapping`、`mode`、`materializeLinks`）创建异步任务。
+3. `GET .../imports/{id}` 查进度与逐行错误；`POST .../imports/{id}/cancel` 取消；`GET .../imports/{id}/errors.csv` 下载错误行。
 
 ## 点击分面之后
 

@@ -31,8 +31,12 @@ async function proxy(request: NextRequest, segments: string[]): Promise<Response
 
   const url = new URL(request.url);
   const target = `${apiBaseUrl()}/api/${segments.join("/")}${url.search}`;
+  const contentType = request.headers.get("content-type") ?? "";
+  const isMultipart = contentType.toLowerCase().startsWith("multipart/form-data");
   const headers = new Headers();
-  headers.set("Content-Type", "application/json");
+  if (!isMultipart) {
+    headers.set("Content-Type", "application/json");
+  }
   const token = readCookie(request, ACCESS_COOKIE);
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
@@ -44,20 +48,31 @@ async function proxy(request: NextRequest, segments: string[]): Promise<Response
     headers.set("Idempotency-Key", request.headers.get("Idempotency-Key") as string);
   }
 
-  const body = ALLOWED_METHODS.has(request.method) &&
-    request.method !== "GET" &&
-    request.method !== "DELETE"
-    ? await request.text()
-    : undefined;
-
   let backend: Response;
   try {
-    backend = await fetch(target, {
-      method: request.method,
-      headers,
-      body: body && body.length > 0 ? body : undefined,
-      cache: "no-store",
-    });
+    if (isMultipart) {
+      // CSV uploads: let fetch set the multipart boundary from the FormData.
+      const form = await request.formData();
+      backend = await fetch(target, {
+        method: request.method,
+        headers,
+        body: form,
+        cache: "no-store",
+      });
+    } else {
+      const body =
+        ALLOWED_METHODS.has(request.method) &&
+        request.method !== "GET" &&
+        request.method !== "DELETE"
+          ? await request.text()
+          : undefined;
+      backend = await fetch(target, {
+        method: request.method,
+        headers,
+        body: body && body.length > 0 ? body : undefined,
+        cache: "no-store",
+      });
+    }
   } catch {
     return NextResponse.json(
       { error: { code: "API_UNREACHABLE", message: "API request failed", details: [] } },

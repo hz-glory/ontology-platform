@@ -45,7 +45,17 @@ export default async function DataIndexPage({ params }: DataIndexPageProps) {
         eyebrow="Object data"
         title="对象数据"
         description="浏览已发布对象类型的实例。支持搜索、筛选、排序、分页和列配置；手工新建与编辑通过系统数据录入动作完成。"
-        actions={<Badge>{objectTypes.length} 个对象类型</Badge>}
+        actions={
+          <>
+            <Badge>{objectTypes.length} 个对象类型</Badge>
+            <Link
+              href={`${basePath}/imports/new`}
+              className="rounded-lg border border-ink/10 bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-ink/5"
+            >
+              导入 CSV
+            </Link>
+          </>
+        }
       />
 
       {objectTypes.length === 0 ? (
