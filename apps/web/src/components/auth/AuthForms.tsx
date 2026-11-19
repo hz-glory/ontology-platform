@@ -28,7 +28,7 @@ export function LoginForm({ next }: { next?: string }) {
       setError(errorMessage(payload, "登录失败，请稍后重试"));
       return;
     }
-    router.replace(next && next.startsWith("/") ? next : "/onboarding");
+    router.replace(next && next.startsWith("/") ? next : "/");
     router.refresh();
   }
 

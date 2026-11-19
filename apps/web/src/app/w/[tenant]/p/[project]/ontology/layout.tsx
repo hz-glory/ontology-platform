@@ -4,12 +4,15 @@ import type { ReactNode } from "react";
 
 import { OntologyNav } from "@/components/ontology/OntologyNav";
 import { SupportGrantBanner } from "@/components/auth/SupportGrantBanner";
+import { WorkspaceBar } from "@/components/workspace/WorkspaceBar";
 import { isApiError } from "@/lib/api";
+import { authEnforced } from "@/lib/session";
 import {
   SEED_ONTOLOGY_PATH,
   getDevContext,
   ontologyBasePath,
 } from "@/lib/ontology";
+import { listTenants, loadProjects, pendingApprovalCount } from "@/lib/workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -33,37 +36,47 @@ export default async function OntologyLayout({ children, params }: OntologyLayou
   }
 
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
+  const [tenants, projects, pending] = await Promise.all([
+    listTenants(),
+    loadProjects(context.tenant.id),
+    pendingApprovalCount(context.project.id),
+  ]);
+  const secure = authEnforced();
+  const projectHome = `/w/${context.tenant.slug}/p/${context.project.slug}`;
 
   return (
     <div className="min-h-screen bg-paper">
       <SupportGrantBanner />
       <header className="border-b border-ink/10 bg-white/80 backdrop-blur">
         <div className="mx-auto max-w-7xl px-6 py-5 md:px-8">
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <Link href="/" className="font-semibold tracking-tight text-ink">
-              ODP Core
-            </Link>
-            <span className="text-ink/20">/</span>
-            <span className="text-ink/50">Ontology Delivery Platform</span>
-            <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-              DEV MODE
-            </span>
-            <span className="rounded-full border border-accent/20 bg-accent/10 px-3 py-1 text-xs font-semibold text-accent">
-              DRAFT EDITING
-            </span>
-          </div>
+          <WorkspaceBar
+            tenants={tenants}
+            tenantSlug={context.tenant.slug}
+            projects={projects}
+            projectSlug={context.project.slug}
+            pendingApprovals={pending}
+            approvalsHref={`${basePath}/actions/approvals`}
+            secure={secure}
+          />
 
-          <div className="mt-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+          <div className="mt-6 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
             <div>
               <p className="text-xs font-medium uppercase tracking-[0.2em] text-ink/40">
-                {context.tenant.name} / {context.project.name}
+                <Link href={`/w/${context.tenant.slug}`} className="hover:text-accent">
+                  {context.tenant.name}
+                </Link>
+                <span className="px-1.5 text-ink/20">/</span>
+                <Link href={projectHome} className="hover:text-accent">
+                  {context.project.name}
+                </Link>
               </p>
               <h1 className="mt-2 text-3xl font-semibold tracking-tight md:text-4xl">
                 Ontology
               </h1>
               <p className="mt-2 max-w-3xl text-sm leading-6 text-ink/55">
-                当前使用开发上下文解析 tenant / project，无登录。索引页读取最新已发布本体；编辑页写入工作 draft。
+                {secure
+                  ? "从已登录会话解析 tenant / project。索引页读取最新已发布本体；编辑页写入工作 draft。"
+                  : "当前使用开发上下文解析 tenant / project，无登录。索引页读取最新已发布本体；编辑页写入工作 draft。"}
               </p>
             </div>
             <div className="rounded-xl border border-ink/10 bg-white px-4 py-3 text-xs text-ink/50">
@@ -83,7 +96,7 @@ export default async function OntologyLayout({ children, params }: OntologyLayou
       <main className="mx-auto max-w-7xl px-6 py-10 md:px-8">{children}</main>
 
       <footer className="mx-auto flex max-w-7xl flex-col gap-2 border-t border-ink/10 px-6 py-6 text-xs text-ink/45 md:flex-row md:justify-between md:px-8">
-        <span>Development context · no authentication</span>
+        <span>{secure ? "Authenticated session" : "Development context · no authentication"}</span>
         <span>Ontology API v1 · read-only indexes · draft editing</span>
       </footer>
     </div>

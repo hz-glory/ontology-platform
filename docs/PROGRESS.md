@@ -21,6 +21,16 @@
 
 ### 本轮已完成
 
+- **产品壳：租户工作台 / 项目工作台 / 切换器 / 登录落点 / 产品首页（2026-11-19，§9.67，P0-1）**：
+  - **租户工作台** `/w/[tenant]/page.tsx`（修 404）：项目卡片（名称/slug/状态/待审批/最近执行）、跨项目待审批汇总与横幅、活跃项目/待审批/最近执行三项指标、跨项目最近动作表、成员与治理入口；无项目时引导创建。
+  - **项目工作台** `/w/[tenant]/p/[project]/page.tsx`（修 404）：对象类型/动作类型/待审批/本体版本四项指标 + 八个快速入口（数据/动作/审批/执行/设计/集成/版本/控制塔）+ 最近执行表 + 本体状态（发布版本、草稿 revision、发布时间）；本体未发布时引导安装模板。
+  - **`WorkspaceBar` + `WorkspaceSwitcher`**（`components/workspace/`）：所有工作台/本体页面统一顶栏，租户与项目原生命令下拉切换、待审批徽标（直达审批箱）、设置入口、`DEV MODE`/`SECURE MODE` 环境徽标（不再在生产显示 DEV MODE）。
+  - **登录落点**：`middleware.ts` 在访问 `/w/{tenant}/p/{project}/**` 时写 `odp_last_workspace` cookie；登录成功默认跳 `/`，根页读取会话后按「上次项目 → 首个活跃项目 → onboarding」重定向。邮箱未验证仍进 onboarding。
+  - **根 `/` 产品首页**：替换 E1 里程碑页——产品定位、能力矩阵（建模/对象/动作/审批/集成/Agent）、15 分钟闭环、API 健康状态、登录/注册或演示入口；已登录用户自动跳回工作台。
+  - **面包屑修复**：Settings（原已指向 `/w/{slug}`）与 Ontology 面包屑均可点击到租户/项目工作台；Settings 头部新增「工作台 →」。
+  - **数据层** `lib/workspace.ts`：`listTenants`/`loadTenant`/`loadProjects`（session bearer 感知）、`pendingApprovalCount`、`recentExecutions`、`tenantActivity`、`readLastWorkspace`；失败降级为 0/空，不阻塞页面。
+  - **验证**：web `lint` + `tsc --noEmit` 全绿；live 实测 `/`、`/w/acme`、`/w/acme/p/retail-supply-chain`、`/w/acme/p/manufacturing-demo`、ontology 页面均 200；项目页显示 31 对象类型 / 12 动作 / v1 / 草稿 r2；截图 **34 租户工作台**、**35 项目工作台**。无后端改动、无迁移、无快照变更（基线 665 不变）。
+  - 手册：01 新增「工作台与导航」、02 重写「工作台导航」并补截图，README 同步。
 - **用户视角能力评审与 v0.2 路线文档化（2026-11-19，§9.66）**——纯文档评审轮，无代码改动：
   - **方法**：逐条走查 PRD §3.3 旅程 A–D 与 §3.2 Persona 权限表，对照实际 Web 路由、OpenAPI（113 paths / 138 operations）、MCP `tools/list`（13 工具）与 `docs/manual/` 取证，只记录**用户可感知**的断点。
   - **核心结论**：后端闭环已 demo-complete，但「客户自己从登录走到第一个动作」的产品壳与最后一公里仍有断点。v0.2 不新增运行时原语，先补入口/导入导出/审计/通知/开发者控制台/企业身份。
@@ -2424,7 +2434,7 @@ npm run build
 
 **P0 — 客户可自助走通（按依赖顺序）**
 
-- [ ] P0-1 产品壳：`/w/{tenant}` 租户首页（项目卡片 + 待审批数 + 最近动作）、`/w/{tenant}/p/{project}` 项目首页、租户/项目切换器、面包屑修复、登录后智能落点（回上次项目）、根 `/` 产品首页
+- [x] P0-1 产品壳：`/w/{tenant}` 租户首页（项目卡片 + 待审批数 + 最近动作）、`/w/{tenant}/p/{project}` 项目首页、租户/项目切换器、面包屑修复、登录后智能落点（回上次项目）、根 `/` 产品首页（§9.67，截图 34/35）
 - [ ] P0-2 CSV 导入 UI：上传 → 对象类型 → 字段映射 → 10 行预览 → insert/upsert → 异步任务 → 进度/错误 CSV；任务列表（复用现有 `/imports` 后端）
 - [ ] P0-3 开发者控制台：Settings API Key 创建/列表/撤销（一次性明文）、OpenAPI 下载、schema 导出、MCP 配置片段、工具测试台、`llms.txt` 内容修正与入口
 - [ ] P0-4 审计中心：租户级审计 API（时间/类型/actor/resource 过滤 + 分页）+ 审计页 + before/after + CSV 导出 + `auditor` 只读门

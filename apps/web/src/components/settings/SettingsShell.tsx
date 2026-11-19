@@ -74,6 +74,12 @@ export async function SettingsShell({
             </Link>
             <span className="text-white/20">/</span>
             <span className="text-white/55">设置</span>
+            <Link
+              href={`/w/${tenant.slug}`}
+              className="ml-auto rounded-full border border-white/15 px-3 py-1 text-xs font-semibold text-white/70 transition hover:bg-white/10 hover:text-white"
+            >
+              工作台 →
+            </Link>
           </div>
           <div className="mt-6 flex flex-col gap-2">
             <p className="text-xs font-medium uppercase tracking-[0.22em] text-white/40">

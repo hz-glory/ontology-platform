@@ -8,10 +8,17 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 
-import { ACCESS_COOKIE, REFRESH_COOKIE, authEnforced } from "@/lib/session";
+import {
+  ACCESS_COOKIE,
+  LAST_WORKSPACE_COOKIE,
+  LAST_WORKSPACE_MAX_AGE_SECONDS,
+  REFRESH_COOKIE,
+  authEnforced,
+} from "@/lib/session";
 
 const AUTH_PAGES = new Set(["/login", "/register"]);
 const PROTECTED_PREFIXES = ["/w/", "/onboarding"];
+const PROJECT_PATH = /^\/w\/([^/]+)\/p\/([^/]+)/;
 
 export function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
@@ -33,7 +40,22 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL(target, request.url));
   }
 
-  return NextResponse.next();
+  const response = NextResponse.next();
+
+  // Remember the last project workspace so /login can return users to it.
+  const projectMatch = PROJECT_PATH.exec(pathname);
+  if (projectMatch) {
+    response.cookies.set({
+      name: LAST_WORKSPACE_COOKIE,
+      value: `/w/${projectMatch[1]}/p/${projectMatch[2]}`,
+      path: "/",
+      maxAge: LAST_WORKSPACE_MAX_AGE_SECONDS,
+      sameSite: "lax",
+      httpOnly: true,
+    });
+  }
+
+  return response;
 }
 
 export const config = {

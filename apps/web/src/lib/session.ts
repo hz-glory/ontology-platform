@@ -12,6 +12,10 @@ import type { NextRequest } from "next/server";
 export const ACCESS_COOKIE = "odp_at";
 export const REFRESH_COOKIE = "odp_rt";
 
+/** Last project path the user opened, used as the post-login landing target. */
+export const LAST_WORKSPACE_COOKIE = "odp_last_workspace";
+export const LAST_WORKSPACE_MAX_AGE_SECONDS = 2_592_000;
+
 /** Matches the backend default ``jwt_refresh_ttl`` (30 days). */
 export const REFRESH_MAX_AGE_SECONDS = 2_592_000;
 
