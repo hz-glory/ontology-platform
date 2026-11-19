@@ -14,6 +14,7 @@ from odp_api.routers import (
     actions,
     agent,
     api_keys,
+    audit,
     auth,
     dev,
     executions,
@@ -83,6 +84,7 @@ OPENAPI_TAGS = [
     {"name": "agent", "description": "Copilot threads and streaming turns with tool traces, citations, and action proposals."},
     {"name": "auth", "description": "Registration, email verification, login, session refresh/revocation, invitations, and OIDC."},
     {"name": "tenants", "description": "Tenant lifecycle, members, roles, and cross-tenant isolation."},
+    {"name": "audit", "description": "Tenant-wide audit trail: filtered listing, facets, before/after, and CSV export."},
     {"name": "projects", "description": "Projects inside a tenant, including archival and limits."},
     {"name": "development", "description": "Development-only helpers (seed web context). Disabled outside AUTH_MODE=dev."},
 ]
@@ -117,6 +119,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(api_keys.router)
+    app.include_router(audit.router)
     app.include_router(ontology.router)
     app.include_router(objects.router)
     app.include_router(object_sets.router)

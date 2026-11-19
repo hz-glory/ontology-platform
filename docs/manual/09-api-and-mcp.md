@@ -4,7 +4,7 @@
 
 ## OpenAPI 文档与交互式调试
 
-API 遵循 **OpenAPI 3.1** 规范，113 个端点全部自动生成文档：
+API 遵循 **OpenAPI 3.1** 规范，115 个端点全部自动生成文档：
 
 - **Swagger UI**：<http://localhost:8000/docs> —— 按功能分组浏览、在线调试、查看请求/响应 schema：
 
@@ -43,6 +43,7 @@ API 遵循 **OpenAPI 3.1** 规范，113 个端点全部自动生成文档：
 | 认证/成员/租户 | `/api/v1/auth/*`、`/api/v1/tenants/*` | [08](./08-auth-and-org.md) |
 | **API Key 管理** | `POST/GET/DELETE /api/v1/tenants/{id}/api-keys` | 本章下节 |
 | **FDE 支持授权** | `POST/GET /api/v1/tenants/{id}/support-grants`、`POST .../{grant_id}/revoke` | [08](./08-auth-and-org.md) |
+| **租户审计** | `GET /api/v1/tenants/{id}/audit-events`、`GET .../audit-events/export.csv` | [08](./08-auth-and-org.md#审计中心) |
 
 ## 认证模式
 

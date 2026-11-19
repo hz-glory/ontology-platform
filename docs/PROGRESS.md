@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **审计中心（2026-11-19，§9.70，P0-4）**：
+  - **后端** `packages/db/odp_db/audit_service.py`：`AuditFilters` / `AuditEventView` / `AuditFacets` / `AuditEventPage`；`list_events` 支持时间（from/to）、事件类型（精确或 `prefix.*`）、actorType/actorId、resourceType/resourceId、projectId 过滤 + 分页 + facets（事件类型/操作者/资源类型，忽略自身维度）；`iter_export` 流式 CSV（同一筛选，14 列含 before/after/metadata）；`_authorize` 跨租户 404、owner/admin/auditor 或 `audit:read` grant。
+  - **API** `apps/api/odp_api/routers/audit.py`：`GET /api/v1/tenants/{tenant_id}/audit-events`（列表 + facets）与 `GET .../audit-events/export.csv`（`Content-Disposition` 附件，授权在流开始前完成，403/404 可正确返回）。
+  - **Web** `Settings → 审计` `/w/[tenant]/settings/audit`：时间窗口（1h/24h/7d/30d/全部，默认 24h）、事件类型（带 facets 建议）、操作者类型、资源类型、项目、资源 ID 过滤；事件列表按时间倒序 + 分页；`<details>` 展开 before/after/metadata 与事件/操作者/IP/grant/UA；导出链接保持当前筛选；viewer 等无权限角色显示说明而非报错。
+  - **验证**：新增 `tests/test_audit_center_pg.py` 3 项（筛选/分页/facets/before-after、auditor 读+导出与写门+跨租户 404、CSV 保持筛选）；全量 **669 passed**；ruff/mypy/web lint/tsc/next build 全绿；live 审计页 200、CSV 过滤导出 15 行；截图 **40 审计中心**、**41 展开 before/after**；手册 08/10 章与 README 同步。无迁移、无快照变更。
 - **开发者控制台（2026-11-19，§9.69，P0-3）**：
   - **Settings · 开发者** `/w/[tenant]/settings/developer`：API Key 创建（名称/scope/有效期）、列表（前缀/作用域/状态/最近使用/创建）、撤销；明文仅创建后显示一次，可一键复制并自动填入测试台。非 owner/admin 只读提示。
   - **MCP 配置**：项目选择 → 生成 `mcpServers` 片段（`X-API-Key` + `X-Project-Id`，密钥留空用占位符）；链接 `llms.txt`、OpenAPI JSON、Swagger UI、本体 YAML/JSON 导出；REST curl 片段与四步快速开始。
@@ -2451,7 +2456,7 @@ npm run build
 - [x] P0-1 产品壳：`/w/{tenant}` 租户首页（项目卡片 + 待审批数 + 最近动作）、`/w/{tenant}/p/{project}` 项目首页、租户/项目切换器、面包屑修复、登录后智能落点（回上次项目）、根 `/` 产品首页（§9.67，截图 34/35）
 - [x] P0-2 CSV 导入 UI：上传 → 对象类型 → 字段映射 → 10 行预览 → insert/upsert → 异步任务 → 进度/错误 CSV；任务列表（复用现有 `/imports` 后端）（§9.68，截图 36/37）
 - [x] P0-3 开发者控制台：Settings API Key 创建/列表/撤销（一次性明文）、OpenAPI 下载、schema 导出、MCP 配置片段、工具测试台、`llms.txt` 内容修正与入口；MCP 接受 API Key（§9.69，截图 38/39）
-- [ ] P0-4 审计中心：租户级审计 API（时间/类型/actor/resource 过滤 + 分页）+ 审计页 + before/after + CSV 导出 + `auditor` 只读门
+- [x] P0-4 审计中心：租户级审计 API（时间/类型/actor/resource 过滤 + 分页）+ 审计页 + before/after + CSV 导出 + `auditor` 只读门（§9.70，截图 40/41）
 - [ ] P0-5 通知 v1：通知表/服务 + 审批待办/结果、动作失败、同步失败；铃铛/徽标/已读（不做邮件）
 - [ ] P0-6 数据出口：对象列表按当前筛选流式导出 CSV；导入错误 CSV 复用下载
 - [ ] P0-7 身份与时区基线：修改密码、OIDC 绑定 UI、TOTP MFA、全站按租户 `timezone` 展示时间
@@ -2477,7 +2482,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P0-4 审计中心（租户级审计 API + 筛选/分页 + before/after + CSV 导出 + `auditor` 只读门），复用 P0-1 导航与 Settings 壳。验收口径见 PRD §11.6.6。
+**下一轮建议**：P0-5 通知 v1（通知表/服务 + 审批待办/结果、动作失败、同步失败事件；铃铛/徽标/已读；不做邮件），复用 P0-1 导航与工作台壳。验收口径见 PRD §11.6.2。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 
@@ -2502,6 +2507,7 @@ npm run build
 - [x] 产品壳 P0-1（§9.67：租户/项目工作台 + 切换器 + 登录落点 + 根产品首页 + 截图 34/35）
 - [x] CSV 导入 UI P0-2（§9.68：导入向导 + 任务列表/详情 + 进度/错误 CSV/取消 + 截图 36/37 + 手册 04 章）
 - [x] 开发者控制台 P0-3（§9.69：API Key 创建/列表/撤销 + MCP 配置 + 测试台 + schema/OpenAPI 导出 + MCP API Key 认证 + 截图 38/39 + 手册 09/10 章）
+- [x] 审计中心 P0-4（§9.70：租户审计 API + 时间/类型/actor/resource/项目过滤 + 分页/facets + before/after + CSV 导出 + auditor 只读门 + 截图 40/41 + 手册 08/10 章）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：

@@ -121,11 +121,54 @@ export type ApiKey = {
   createdAt: string;
 };
 
+export type AuditEvent = {
+  id: string;
+  projectId: string | null;
+  actorType: string;
+  actorId: string | null;
+  eventType: string;
+  resourceType: string;
+  resourceId: string | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  grantId: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  createdAt: string;
+};
+
+export type AuditFacetValue = {
+  value: string;
+  count: number;
+};
+
+export type AuditFacets = {
+  eventTypes: AuditFacetValue[];
+  actorTypes: AuditFacetValue[];
+  resourceTypes: AuditFacetValue[];
+};
+
+export type AuditEventPage = {
+  items: AuditEvent[];
+  total: number;
+  limit: number;
+  offset: number;
+  facets: AuditFacets;
+};
+
 /** Roles that may manage members/groups/projects; others read-only. */
 export const MANAGE_ROLES = new Set(["owner", "admin"]);
 
 export function canManage(role: string | undefined): boolean {
   return role !== undefined && MANAGE_ROLES.has(role);
+}
+
+/** Roles that may read the tenant-wide audit trail (PRD §11.6.2). */
+export const AUDIT_ROLES = new Set(["owner", "admin", "auditor"]);
+
+export function canAudit(role: string | undefined): boolean {
+  return role !== undefined && AUDIT_ROLES.has(role);
 }
 
 async function bearerFromCookies(): Promise<string | null> {
@@ -227,4 +270,14 @@ export async function getWebhooks(tenantId: string): Promise<WebhookSubscription
 
 export async function getApiKeys(tenantId: string): Promise<ApiKey[]> {
   return settingsGet<ApiKey[]>(`/api/v1/tenants/${tenantId}/api-keys`);
+}
+
+export async function getAuditEvents(
+  tenantId: string,
+  query: string,
+): Promise<AuditEventPage> {
+  const suffix = query ? `?${query}` : "";
+  return settingsGet<AuditEventPage>(
+    `/api/v1/tenants/${tenantId}/audit-events${suffix}`,
+  );
 }

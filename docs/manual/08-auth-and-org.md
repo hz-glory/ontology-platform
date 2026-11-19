@@ -22,7 +22,7 @@
 ![组织设置](./images/16-settings.png)
 
 - **成员**：邀请（邮件令牌）→ 接受 → 建号入租户；角色变更即时生效并写审计。
-- **角色**：`owner / admin / operator / viewer`——从只读到完全管理。
+- **角色**：`owner / admin / builder / operator / viewer / auditor`——从完全管理到只读、建模、执行与审计。`auditor` 可读全租户审计并导出，但不能改任何数据。
 - **组（Group）**：动作权限可绑定组（如 `finance-approver`），审批网关同样按角色/组校验——"不在组里的人"无法审批，即使他的角色够高。
 - **会话治理**：移除成员会立即撤销其在本租户的全部会话（SESSION_REVOKED）。
 
@@ -76,9 +76,24 @@ curl -X POST "http://localhost:8000/api/v1/tenants/{tenant_id}/support-grants/{g
 
 新注册用户走 onboarding 向导：创建租户 → 选择本体模板（零售/制造）→ 建项目 → 发布初始本体 → 进入工作台。全程有 API 支撑（BFF），可自动化。
 
-## 审计
+## 审计中心
 
-成员/角色/组变更、登录/登出/会话事件全部写入审计事件（append-only），与对象/动作审计同库可查。
+成员/角色/组变更、登录/登出/会话、对象写入、动作执行、导入、本体发布、API Key 与支持授权等事件全部写入 `audit_events`（append-only，数据库触发器拒绝 UPDATE/DELETE）。**Settings → 审计** 提供租户级查询入口，owner / admin / auditor 可访问；其他角色会看到权限提示。
+
+![审计中心](./images/40-audit-center.png)
+
+- **时间窗口**：最近 1 小时 / 24 小时 / 7 天 / 30 天 / 全部（默认 24 小时）。
+- **过滤条件**：事件类型（支持前缀，如 `schema.*`、`action.*`；也可精确到 `action.failed`）、操作者类型（用户 / API Key / FDE / 系统 / 开发身份）、资源类型、资源 ID、项目。
+- **分页**：每页 50 条，显示总数与当前区间；筛选后自动回到第一页。
+- **before / after / metadata**：点击任意事件展开，查看变更前后 JSON、元数据、事件 ID、操作者 ID、来源 IP、支持授权 ID 与 User-Agent：
+
+![展开 before/after](./images/41-audit-before-after.png)
+
+- **CSV 导出**：右上角「导出 CSV」会带上**当前筛选条件**（时间窗口 + 所有过滤项），列包含 `id/created_at/event_type/actor_type/actor_id/resource_type/resource_id/project_id/grant_id/ip/user_agent/before/after/metadata`，便于交给审计/合规团队离线分析。
+- **API**：`GET /api/v1/tenants/{tenant_id}/audit-events`（列表 + facets + 分页）与 `GET /api/v1/tenants/{tenant_id}/audit-events/export.csv`（流式导出），参数同名：`from`/`to`（ISO 时间）、`eventType`、`actorType`、`actorId`、`resourceType`、`resourceId`、`projectId`、`limit`（1–200）、`offset`。
+- **权限门**：租户级审计仅 owner/admin/auditor，或持有 `audit:read` 作用域的 FDE 支持授权；跨租户访问统一 404 `TENANT_NOT_FOUND`，不泄露存在性。审计本身也是 append-only，界面不提供删除。
+
+> 对象详情页仍保留对象级审计时间线（单对象的修改历史与版本对比）；审计中心用于**跨对象、跨项目**的租户级追溯与导出。
 
 ---
 

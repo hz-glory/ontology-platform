@@ -36,7 +36,7 @@
 **你的核心循环**：改草稿 → diff 对比 → 请 owner/admin 发布 → 导数据 → 配映射同步。
 
 - **建模**：YAML 编辑器与可视化表单设计器双轨（[03](./03-ontology-modeling.md)）。你可以在草稿里随意试错——只有**发布**才影响运行时，而发布是 owner/admin 的按钮。
-- **导数据**：CSV 导入目前走 REST（预览 → 建任务 → 物化关系，[04](./04-object-data.md)）；Web 向导在 v0.2 P0-2 补齐。
+- **导数据**：CSV 导入向导（上传 → 对象类型 → 字段映射 → 预览 → 异步任务 → 进度/错误 CSV）已在 Web 交付，入口在项目「导入」；底层 API 与错误行号见 [04](./04-object-data.md)。
 - **接外部系统**：集成中心连接 ERP/MES/CRM/HRM → 数据集映射到对象类型 → 调度同步 → 血缘可查（[07](./07-integrations.md)）。
 
 **你会遇到的拦截**：
@@ -55,7 +55,7 @@
 - **支持授权（Support Grant）**：给外部驻场工程师开限时、限权的项目访问；**Settings → 支持授权** 表单式创建 + 一键撤销（截图与细节见 [08](./08-auth-and-org.md#fde-支持授权support-grant)）。
 - **API Key**：给集成方发 key（scope 限 read/write/data:write），到期与撤销即时生效（[09](./09-api-and-mcp.md)）。
 - **Webhook 订阅**：把 outbox 事件推到客户系统（主题过滤 + HMAC 签名 + 失败重试），密钥只显示一次（[09](./09-api-and-mcp.md#webhook-订阅p1)）。
-- **审计**：对象详情页有完整的对象级审计时间线（谁改的、版本对比）；全租户审计流 append-only，可经 API 查询（`GET /projects/{id}/objects/{type}/{pk}/audit` 等）。FDE 的每步操作都带 `grantId`，与人手操作可区分。
+- **审计**：**Settings → 审计** 提供租户级审计中心——时间窗口（1h/24h/7d/30d/全部）、事件类型前缀、操作者、资源与项目过滤，展开看 before/after/metadata，并按当前筛选导出 CSV（[08](./08-auth-and-org.md#审计中心)）。对象详情页仍有对象级时间线；FDE 的每步操作都带 `grantId`，与人手操作可区分。
 
 **权限边界速记**：发布本体、成员/组/项目/API Key/支持授权管理 = owner/admin；草稿编辑与导入 = builder+；动作执行 = operator+（加组门）；浏览 = 全部成员。
 
@@ -63,7 +63,8 @@
 
 - **viewer**（只读成员）与 **auditor**（审计角色）：能浏览对象、动作目录、执行日志、业务应用页面；任何写操作都会被 403。
 - API Key 用 `read` scope 调用等同于 viewer：读没问题，写一律 `403 FORBIDDEN`。
-- **auditor 额外关心**：对象详情页的审计时间线（谁在什么时候改了什么）；审批投票明细（谁批的、意见是什么，[05](./05-actions-governance.md)）；FDE 授权的操作留痕（actor = `fde_support` + grantId）。
+- **auditor 的主场**：**Settings → 审计**（`/w/{tenant}/settings/audit`）——筛选最近 24 小时、按 `action.*` / `schema.*` / 成员或 API Key 事件追溯，展开看 before/after，一键导出当前筛选的 CSV（[08](./08-auth-and-org.md#审计中心)）。对象详情页的时间线、审批投票明细（[05](./05-actions-governance.md)）与 FDE 操作留痕（actor = `fde_support` + grantId）可交叉核对。
+- **auditor 的边界**：能读审计、能导出，但不能创建/修改对象、执行动作、邀请成员、管理 API Key 或项目——写操作一律 403；租户级审计对 viewer 也不开放。
 
 ## 外部 FDE 工程师（fde_support）
 
@@ -79,7 +80,7 @@
 
 ## API 与集成开发者
 
-- **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——113 个端点全部可在线调试（[09](./09-api-and-mcp.md)）。
+- **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——115 个端点全部可在线调试（[09](./09-api-and-mcp.md)）。
 - **开发者控制台**：Settings · 开发者（`/w/{tenant}/settings/developer`）——创建/撤销 API Key、复制 MCP 配置、导出 OpenAPI/本体 schema，并在线调用 `query_objects` 等工具验证权限（[09](./09-api-and-mcp.md)）。
 - **认证**：用户走 Bearer JWT；机器对机器走 `X-API-Key`（owner/admin 在开发者控制台签发，scope 限权）。**两种凭证不可混用**（同请求都带会 401）。三种 scope：`read`（只读）、`write`（写 + 动作）、`data:write`（Agent 数据录入：只写对象、不能执行动作）。scope 不足返回 403 `SCOPE_REQUIRED`。
 - **MCP**：Agent / LLM 客户端通过 MCP 工具服务（端口 8001）调用平台能力，走同一套动作契约与权限门（[09](./09-api-and-mcp.md)）。`create_object` / `update_object` 两个写工具带幂等键和乐观锁，适合 Agent 把数据录进本体。

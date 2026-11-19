@@ -463,6 +463,42 @@ class ObjectAuditListResponse(ApiModel):
     events: list[ObjectAuditEventResponse]
 
 
+class AuditFacetValueResponse(ApiModel):
+    value: str
+    count: int
+
+
+class AuditFacetsResponse(ApiModel):
+    event_types: list[AuditFacetValueResponse]
+    actor_types: list[AuditFacetValueResponse]
+    resource_types: list[AuditFacetValueResponse]
+
+
+class AuditEventResponse(ApiModel):
+    id: uuid.UUID
+    project_id: uuid.UUID | None = None
+    actor_type: str
+    actor_id: uuid.UUID | None = None
+    event_type: str
+    resource_type: str
+    resource_id: str | None = None
+    before: dict[str, Any] | None = None
+    after: dict[str, Any] | None = None
+    metadata: dict[str, Any] | None = None
+    grant_id: uuid.UUID | None = None
+    ip: str | None = None
+    user_agent: str | None = None
+    created_at: datetime
+
+
+class AuditEventListResponse(ApiModel):
+    items: list[AuditEventResponse]
+    total: int
+    limit: int
+    offset: int
+    facets: AuditFacetsResponse
+
+
 class ImportPreviewIssue(ApiModel):
     code: str
     message: str

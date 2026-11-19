@@ -14,6 +14,7 @@ type SettingsNavProps = {
     | "groups"
     | "projects"
     | "developer"
+    | "audit"
     | "support"
     | "webhooks"
     | "account";
@@ -25,6 +26,7 @@ const NAV_ITEMS: Array<{ key: SettingsNavProps["active"]; label: string; href: (
   { key: "groups", label: "组", href: (slug) => `/w/${slug}/settings/groups` },
   { key: "projects", label: "项目", href: (slug) => `/w/${slug}/projects` },
   { key: "developer", label: "开发者", href: (slug) => `/w/${slug}/settings/developer` },
+  { key: "audit", label: "审计", href: (slug) => `/w/${slug}/settings/audit` },
   { key: "support", label: "支持授权", href: (slug) => `/w/${slug}/settings/support` },
   { key: "webhooks", label: "Webhook", href: (slug) => `/w/${slug}/settings/webhooks` },
   { key: "account", label: "我的账号", href: (slug) => `/w/${slug}/settings/account` },
