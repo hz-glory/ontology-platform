@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ObjectListControls } from "@/components/ontology/data/ObjectListControls";
+import { BatchObjectTable } from "@/components/ontology/data/BatchObjectTable";
 import { ObjectFacets } from "@/components/ontology/data/ObjectFacets";
 import { SavedObjectViews } from "@/components/ontology/data/SavedObjectViews";
 import { Badge, EmptyState, PageHeader, Panel } from "@/components/ontology/ui";
@@ -12,10 +13,10 @@ import type {
   ObjectSet,
   ObjectSetDefinition,
 } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
 import {
   getDevContext,
   getPublishedSharedPropertyTypes,
+  loadPublishedActionTypes,
   loadPublishedObjectTypes,
   ontologyBasePath,
 } from "@/lib/ontology";
@@ -25,7 +26,6 @@ import {
   facetCandidateFields,
   filterableFields,
   formatFilter,
-  formatObjectValue,
   formatSort,
   listColumnFields,
   objectFields,
@@ -49,9 +49,10 @@ export default async function ObjectDataPage({
   const { tenant, project, objectType: objectTypeName } = await params;
   const sp = await searchParams;
   const context = await getDevContext(tenant, project);
-  const [objectTypes, sharedTypes] = await Promise.all([
+  const [objectTypes, sharedTypes, actionTypes] = await Promise.all([
     loadPublishedObjectTypes(context.project.id),
     getPublishedSharedPropertyTypes(context.project.id),
+    loadPublishedActionTypes(context.project.id),
   ]);
   const objectType = objectTypes.find((candidate) => candidate.apiName === objectTypeName);
   if (!objectType) {
@@ -170,6 +171,16 @@ export default async function ObjectDataPage({
   const columnDefinitions = columns
     .map((apiName) => columnFields.find((field) => field.apiName === apiName))
     .filter((field): field is NonNullable<typeof field> => Boolean(field));
+  const batchActions = actionTypes.filter(
+    (action) =>
+      action.targetObjectType === objectType.apiName &&
+      (action.config.parameters ?? []).some(
+        (parameter) =>
+          parameter.dataType?.type === "objectRef" &&
+          parameter.dataType.objectType === objectType.apiName &&
+          !parameter.multiple,
+      ),
+  );
 
   return (
     <div className="space-y-6">
@@ -284,52 +295,21 @@ export default async function ObjectDataPage({
         />
       ) : (
         <div className="overflow-hidden rounded-2xl border border-ink/10 bg-white shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-sm">
-              <thead className="bg-ink/[0.02] text-xs uppercase tracking-[0.14em] text-ink/40">
-                <tr>
-                  <th className="px-5 py-4 font-medium">标题 / 主键</th>
-                  {columnDefinitions.map((field) => (
-                    <th key={field.apiName} className="px-5 py-4 font-medium">
-                      {field.label}
-                    </th>
-                  ))}
-                  <th className="px-5 py-4 font-medium">更新时间</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-ink/5">
-                {page.items.map((item) => {
-                  const detailHref = `${basePath}/data/${encodeURIComponent(
-                    objectType.apiName,
-                  )}/${encodeURIComponent(item.primaryKey)}`;
-                  return (
-                    <tr key={item.id} className="align-top transition hover:bg-paper/70">
-                      <td className="px-5 py-4">
-                        <Link href={detailHref} className="font-medium hover:text-accent">
-                          {item.title}
-                        </Link>
-                        {titleKey !== objectType.primaryKey ? (
-                          <p className="mt-1 font-mono text-[11px] text-ink/40">
-                            {item.primaryKey}
-                          </p>
-                        ) : null}
-                      </td>
-                      {columnDefinitions.map((field) => (
-                        <td key={field.apiName} className="px-5 py-4 text-ink/70">
-                          <span className="line-clamp-2">
-                            {formatObjectValue(item.data[field.apiName])}
-                          </span>
-                        </td>
-                      ))}
-                      <td className="px-5 py-4 text-xs text-ink/45">
-                        {formatDateTime(item.updatedAt)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <BatchObjectTable
+            tenant={context.tenant.slug}
+            project={context.project.slug}
+            basePath={basePath}
+            objectType={objectType.apiName}
+            titleKey={titleKey}
+            primaryKeyName={objectType.primaryKey}
+            items={page.items}
+            columns={columnDefinitions.map((field) => ({
+              apiName: field.apiName,
+              label: field.label,
+            }))}
+            actions={batchActions}
+            sharedTypes={sharedTypes}
+          />
           <div className="flex flex-col gap-2 border-t border-ink/10 px-5 py-3 text-xs text-ink/50 sm:flex-row sm:items-center sm:justify-between">
             <p>
               第 {page.total === 0 ? 0 : offset + 1}–

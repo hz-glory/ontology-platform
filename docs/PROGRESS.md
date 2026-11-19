@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-18
+> 最后更新：2026-11-19
 
 ## 1. 当前状态
 
@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **对象浏览器批量动作 UI（2026-11-19，§9.65，§9.64 收尾）**：
+  - **`BatchObjectTable`**（client）：对象数据表新增多选（行复选框 + 表头全选）；选中后出现批量工具栏——动作下拉（服务端预筛：目标类型匹配 + 单一 objectRef）、共享参数表单（复用 `actionFields`/`parseActionParameters`，排除目标字段）、执行按钮带已选数量；提交走 server action `executeBatchActionEntryAction` → `POST .../batch`。
+  - **结果区**：每批汇总 `succeeded/failed/total`、失败逐项表格（primaryKey/code/message）、成功项执行链接（待审批显示「待审批」）；成功后清空选择但结果保留（独立于表单），并 `router.refresh()` 让列表数据刷新。
+  - **修正**：跨 RSC 边界传 `footer` ReactNode 触发 React key 警告 → 分页脚回到页面外层容器；结果面板原先随表单一起卸载 → 移到独立区域。
+  - **验证**：`npm run lint` / `tsc --noEmit` / `next build` 全绿；真实浏览器 CDP 驱动：勾选 2 行 → 选 `UpdateShipmentStatus` → status=in_transit → 提交，结果 **2/2 成功**；另造 planned 数据验证截图 32（就绪表单）/ 33（批量结果）。此前的逐项失败路径也在真实页面复现（`ACTION_CRITERION_FAILED` 逐条汇总）。
+  - 手册 04 章新增「批量动作」小节（多选/共享参数/独立执行/结果汇总/上限）+ 截图 **32/33**，05 章批量执行补 Web 入口，README 章节简介同步。无后端改动、无新测试（全量基线 665 不变）。
 - **对象批量动作（2026-11-18，§9.64，PRD §2.2 P1）**——后端 + API：
   - **service**（`action_service.execute_batch`）：针对带单一 objectRef 的动作，多个 primaryKey 共享参数逐个执行；每个对象派生独立幂等键（`batch:<key>:<pk>`）走同一 `execute()`（审批/审计/副作用/每对象执行记录不变）；逐项失败 `{primaryKey, code, message}` 汇总而不中断批次；`ActionBatchResult` + 上限 50 + 去重 + 早起角色/作用域门；全局动作拒绝。
   - **API**：`POST /api/v1/projects/{id}/actions/{type}/batch`（`Idempotency-Key` 头 + `primaryKeys`/`parameters`）→ `{total, succeeded, failed, executions, failures}`；schema `ActionBatchRequest/Response`；113 端点（+1 path）。
@@ -2422,6 +2428,7 @@ npm run build
 - [x] Webhook 订阅后端（§9.62：迁移 0023 + 订阅 CRUD（防 SSRF/主题过滤/密钥一次性）+ outbox 扇出 + 订阅级 HMAC-SHA256 投递 + worker sweep + API 3 端点 + 5 项 PG 测试 + 全量 662 passed + 快照 meta 0023 + 手册 09/10 章；Settings Webhook UI 下一轮）
 - [x] Webhook 管理 UI（§9.63：Settings「Webhook」页创建表单 + 主题卡片/自定义主题 + 订阅列表（脱敏密钥/失败次数/一键停用）+ 一次性签名密钥提示 + 截图 31 + 手册 09 章 UI 段落；live BFF 全流程验证）
 - [x] 对象批量动作后端（§9.64：`execute_batch` 逐对象独立 execution/幂等键/审计 + 逐项失败汇总 + API `POST .../batch` + 3 项 PG 测试 + 全量 665 passed + 手册 05/10 章；对象浏览器多选 UI 下一轮）
+- [x] 对象浏览器批量动作 UI（§9.65：`BatchObjectTable` 多选/全选 + 动作下拉 + 共享参数表单 + 汇总与逐项失败/执行链接 + `<BatchObjectTable>` 接入数据页 + 截图 32/33 + 手册 04 章；CDP 实测 2/2 成功）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：

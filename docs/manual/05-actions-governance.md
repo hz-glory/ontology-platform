@@ -17,7 +17,7 @@
 
 ## 批量执行（对象批量动作）
 
-针对**带 objectRef 参数的动作**，可以一次对多个对象执行同一动作（PRD §2.2 P1）：
+针对**带 objectRef 参数的动作**，可以一次对多个对象执行同一动作（PRD §2.2 P1）。Web 端在对象浏览器勾选多行即可操作（见 [04 · 批量动作](./04-object-data.md#批量动作)），也可以用 API：
 
 ```bash
 curl -X POST "http://localhost:8000/api/v1/projects/{project_id}/actions/UpdateShipmentStatus/batch" \

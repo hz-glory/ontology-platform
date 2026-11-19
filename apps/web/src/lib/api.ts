@@ -326,6 +326,20 @@ export type ActionExecution = {
   compensationReason: string | null;
 };
 
+export type ActionBatchFailure = {
+  primaryKey: string;
+  code: string;
+  message: string;
+};
+
+export type ActionBatchResult = {
+  total: number;
+  succeeded: number;
+  failed: number;
+  executions: ActionExecution[];
+  failures: ActionBatchFailure[];
+};
+
 export type ActionExecutionListResponse = {
   items: ActionExecution[];
   total: number;
@@ -1018,6 +1032,28 @@ export async function executeAction(
         "Idempotency-Key": idempotencyKey,
       },
       body: JSON.stringify({ parameters }),
+    },
+  );
+}
+
+export async function executeActionBatch(
+  projectId: string,
+  actionType: string,
+  primaryKeys: string[],
+  parameters: Record<string, unknown>,
+  idempotencyKey: string,
+): Promise<ActionBatchResult> {
+  return requestJson<ActionBatchResult>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/actions/${encodeURIComponent(
+      actionType,
+    )}/batch`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+      body: JSON.stringify({ primaryKeys, parameters }),
     },
   );
 }

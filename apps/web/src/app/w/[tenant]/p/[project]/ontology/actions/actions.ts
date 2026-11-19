@@ -5,12 +5,13 @@ import { revalidatePath } from "next/cache";
 import {
   approveExecution,
   executeAction,
+  executeActionBatch,
   isApiError,
   previewAction,
   rejectExecution,
   replayOutboxEvent,
 } from "@/lib/api";
-import type { ActionExecution, ActionPreview, OutboxEvent } from "@/lib/api";
+import type { ActionBatchResult, ActionExecution, ActionPreview, OutboxEvent } from "@/lib/api";
 import type { ActionIssue, ActionRequestResult } from "@/lib/action-data";
 import { getDevContext, ontologyBasePath } from "@/lib/ontology";
 
@@ -61,6 +62,32 @@ export async function executeActionEntryAction(
       revalidatePath(`${objectPath}/${encodeURIComponent(execution.target.primaryKey)}`);
     }
     return { ok: true, data: execution };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function executeBatchActionEntryAction(
+  input: ActionContext & {
+    objectType: string;
+    primaryKeys: string[];
+    parameters: Record<string, unknown>;
+    idempotencyKey: string;
+  },
+): Promise<ActionRequestResult<ActionBatchResult>> {
+  try {
+    const context = await getDevContext(input.tenant, input.project);
+    const result = await executeActionBatch(
+      context.project.id,
+      input.actionType,
+      input.primaryKeys,
+      input.parameters,
+      input.idempotencyKey,
+    );
+    const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
+    revalidatePath(`${basePath}/actions/executions`);
+    revalidatePath(`${basePath}/data/${encodeURIComponent(input.objectType)}`);
+    return { ok: true, data: result };
   } catch (error) {
     return failure(error);
   }
