@@ -27,7 +27,14 @@ type TokenResponse = {
 };
 /** Backend path and whether a success response issues a session. */
 /** Backend responses issuing a session (BFF then seeds the cookie pair). */
-const SESSION_ISSUING = new Set(["register", "login", "accept-invite", "refresh", "oidc/complete"]);
+const SESSION_ISSUING = new Set([
+  "register",
+  "login",
+  "accept-invite",
+  "refresh",
+  "oidc/complete",
+  "mfa/verify",
+]);
 
 /** ``accept-invite`` wraps the token pair in ``session``; the others are flat.
  *  Backend responses are camelCase (ApiModel alias generator). */
@@ -107,6 +114,23 @@ const FORWARDED_POST_ACTIONS = new Set([
   "refresh",
   "logout",
   "oidc/complete",
+  "mfa/verify",
+  "mfa/setup",
+  "mfa/enable",
+  "mfa/disable",
+  "mfa/recovery-codes",
+  "change-password",
+  "oidc/bind",
+]);
+
+/** Identity actions that need the user's bearer, not the MFA challenge token. */
+const BEARER_POST_ACTIONS = new Set([
+  "mfa/setup",
+  "mfa/enable",
+  "mfa/disable",
+  "mfa/recovery-codes",
+  "change-password",
+  "oidc/bind",
 ]);
 
 async function handlePost(
@@ -127,13 +151,22 @@ async function handlePost(
     return response;
   }
 
-  const backend = action === "refresh" ? await forwardRefresh(request) : await forward(request, action, { method: "POST" });
+  const backend =
+    action === "refresh"
+      ? await forwardRefresh(request)
+      : await forward(request, action, {
+          method: "POST",
+          bearerFrom: BEARER_POST_ACTIONS.has(action) ? "cookie" : undefined,
+        });
   if (!backend.ok) {
     return NextResponse.json(await backend.json().catch(() => ({})), {
       status: backend.status,
     });
   }
   if (!SESSION_ISSUING.has(action)) {
+    if (backend.status === 204) {
+      return new NextResponse(null, { status: 204 });
+    }
     return NextResponse.json(await backend.json().catch(() => ({})), {
       status: backend.status,
     });
@@ -240,11 +273,18 @@ export async function GET(
   context: { params: Promise<{ action: string[] }> },
 ): Promise<Response> {
   const { action } = await context.params;
-  if (action[0] !== "me") {
-    return NextResponse.json(
-      { error: { code: "NOT_FOUND", message: "Not Found", details: [] } },
-      { status: 404 },
-    );
+  const path = action.join("/");
+  if (path === "me") {
+    return handleMe(request);
   }
-  return handleMe(request);
+  if (path === "mfa/status" || path === "oidc/identities") {
+    const backend = await forward(request, path, { method: "GET", bearerFrom: "cookie" });
+    return NextResponse.json(await backend.json().catch(() => ({})), {
+      status: backend.status,
+    });
+  }
+  return NextResponse.json(
+    { error: { code: "NOT_FOUND", message: "Not Found", details: [] } },
+    { status: 404 },
+  );
 }

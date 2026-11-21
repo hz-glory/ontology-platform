@@ -25,7 +25,10 @@ const STATUS_LABELS: Record<string, string> = {
   cancelled: "已取消",
 };
 
-export function formatDateTime(value?: string | null): string {
+export function formatDateTime(
+  value?: string | null,
+  timeZone: string = "UTC",
+): string {
   if (!value) {
     return "—";
   }
@@ -33,11 +36,27 @@ export function formatDateTime(value?: string | null): string {
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return `${new Intl.DateTimeFormat("zh-CN", {
+  let zone = timeZone || "UTC";
+  try {
+    new Intl.DateTimeFormat("zh-CN", { timeZone: zone }).format(date);
+  } catch {
+    zone = "UTC";
+  }
+  const formatted = new Intl.DateTimeFormat("zh-CN", {
     dateStyle: "medium",
     timeStyle: "short",
-    timeZone: "UTC",
-  }).format(date)} UTC`;
+    timeZone: zone,
+  }).format(date);
+  if (zone === "UTC") {
+    return `${formatted} UTC`;
+  }
+  const zoneName = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    timeZoneName: "short",
+  })
+    .formatToParts(date)
+    .find((part) => part.type === "timeZoneName")?.value;
+  return `${formatted} ${zoneName ?? zone}`;
 }
 
 export function formatCardinality(value?: string): string {

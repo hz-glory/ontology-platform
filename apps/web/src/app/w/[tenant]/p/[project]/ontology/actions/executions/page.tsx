@@ -31,6 +31,7 @@ export default async function ExecutionsPage({
   const { tenant, project } = await params;
   const sp = await searchParams;
   const context = await getDevContext(tenant, project);
+  const timezone = context.tenant.timezone || "UTC";
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
   const limit = clampInt(single(sp.limit), 50, 1, 200);
   const offset = clampInt(single(sp.offset), 0, 0, 1_000_000);
@@ -215,7 +216,7 @@ export default async function ExecutionsPage({
                         ) : null}
                       </td>
                       <td className="px-5 py-4 text-xs text-ink/45">
-                        {formatDateTime(execution.createdAt)}
+                        {formatDateTime(execution.createdAt, timezone)}
                       </td>
                     </tr>
                   ))}

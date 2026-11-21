@@ -17,6 +17,9 @@ export function LoginForm({ next }: { next?: string }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -28,8 +31,71 @@ export function LoginForm({ next }: { next?: string }) {
       setError(errorMessage(payload, "登录失败，请稍后重试"));
       return;
     }
+    const result = payload as { mfaRequired?: boolean; challengeToken?: string };
+    if (result.mfaRequired && result.challengeToken) {
+      setChallengeToken(result.challengeToken);
+      return;
+    }
     router.replace(next && next.startsWith("/") ? next : "/");
     router.refresh();
+  }
+
+  async function verify(event: React.FormEvent) {
+    event.preventDefault();
+    if (!challengeToken) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const { ok, payload } = await postJson("/api/auth/mfa/verify", {
+      challengeToken,
+      code: recoveryCode.trim() ? undefined : code.trim() || undefined,
+      recoveryCode: recoveryCode.trim() || undefined,
+    });
+    setBusy(false);
+    if (!ok) {
+      setError(errorMessage(payload, "验证码错误或已过期，请重试"));
+      return;
+    }
+    router.replace(next && next.startsWith("/") ? next : "/");
+    router.refresh();
+  }
+
+  if (challengeToken) {
+    return (
+      <form onSubmit={verify} className="flex flex-col gap-4">
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900">
+          密码验证通过。请输入验证器 App 的 6 位验证码，或使用一个恢复码。
+        </p>
+        <label className={authLabelClass}>
+          6 位验证码
+          <input
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            className={authInputClass}
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+          />
+        </label>
+        <label className={authLabelClass}>
+          恢复码（可选，与验证码二选一）
+          <input
+            className={authInputClass}
+            value={recoveryCode}
+            onChange={(event) => setRecoveryCode(event.target.value)}
+            placeholder="XXXXX-XXXXX"
+          />
+        </label>
+        {error ? <p className={authErrorClass}>{error}</p> : null}
+        <button type="submit" disabled={busy || (!code && !recoveryCode)} className={authButtonClass}>
+          {busy ? "验证中…" : "验证并登录"}
+        </button>
+        <button type="button" onClick={() => { setChallengeToken(null); setCode(""); setRecoveryCode(""); }} className="text-center text-xs text-ink/50 hover:text-ink">
+          返回密码登录
+        </button>
+      </form>
+    );
   }
 
   return (

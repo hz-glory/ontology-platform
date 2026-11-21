@@ -1,5 +1,6 @@
 "use client";
 
+import { useTimezone } from "@/components/workspace/TimezoneProvider";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -53,6 +54,7 @@ export function OntologyDesigner({
   initialUpdatedAt,
   initialPublishedVersion,
 }: OntologyDesignerProps) {
+  const timezone = useTimezone();
   const [pack, setPack] = useState(initialPack);
   const [savedPack, setSavedPack] = useState(initialPack);
   const [revision, setRevision] = useState(initialRevision);
@@ -423,7 +425,7 @@ export function OntologyDesigner({
         </Badge>
         <Badge tone={dirty ? "warning" : "success"}>{dirty ? "未保存" : "已同步"}</Badge>
         <span className="hidden text-xs text-ink/40 lg:inline">
-          最近保存 {formatDateTime(updatedAt)}
+          最近保存 {formatDateTime(updatedAt, timezone)}
         </span>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">

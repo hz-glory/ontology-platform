@@ -44,6 +44,7 @@ class AuthTokenType(StrEnum):
     EMAIL_VERIFICATION = "email_verification"
     PASSWORD_RESET = "password_reset"
     INVITATION = "invitation"
+    MFA_CHALLENGE = "mfa_challenge"
 
 
 class MembershipStatus(StrEnum):

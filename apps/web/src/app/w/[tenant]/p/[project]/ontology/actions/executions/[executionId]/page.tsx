@@ -29,6 +29,7 @@ export default async function ExecutionDetailPage({
 }: ExecutionDetailPageProps) {
   const { tenant, project, executionId } = await params;
   const context = await getDevContext(tenant, project);
+  const timezone = context.tenant.timezone || "UTC";
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
 
   let execution;
@@ -92,8 +93,8 @@ export default async function ExecutionDetailPage({
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetaCard label="执行 ID" value={execution.id} mono />
-        <MetaCard label="创建时间" value={formatDateTime(execution.createdAt)} />
-        <MetaCard label="更新时间" value={formatDateTime(execution.updatedAt)} />
+        <MetaCard label="创建时间" value={formatDateTime(execution.createdAt, timezone)} />
+        <MetaCard label="更新时间" value={formatDateTime(execution.updatedAt, timezone)} />
         <MetaCard label="审计事件" value={`${execution.auditEventIds.length} 条`} />
       </section>
 
@@ -177,12 +178,12 @@ export default async function ExecutionDetailPage({
                       <OutboxMeta label="尝试次数" value={String(event.attempts)} />
                       <OutboxMeta
                         label="可用时间"
-                        value={formatDateTime(event.availableAt)}
+                        value={formatDateTime(event.availableAt, timezone)}
                       />
                       <OutboxMeta
                         label="处理时间"
                         value={
-                          event.processedAt ? formatDateTime(event.processedAt) : "—"
+                          event.processedAt ? formatDateTime(event.processedAt, timezone) : "—"
                         }
                       />
                       <OutboxMeta
@@ -346,7 +347,7 @@ export default async function ExecutionDetailPage({
                 ) : null}
                 {timeoutInfo ? (
                   <p className="text-xs leading-5 text-ink/45">
-                    {timeoutText(timeoutInfo)}
+                    {timeoutText(timeoutInfo, timezone)}
                   </p>
                 ) : execution.approval.timeout ? (
                   <p className="text-xs leading-5 text-ink/45">
@@ -364,12 +365,12 @@ export default async function ExecutionDetailPage({
                     投票明细
                   </p>
                   <div className="mt-2">
-                    <VoteList votes={execution.approval.votes} />
+                    <VoteList votes={execution.approval.votes} timeZone={timezone} />
                   </div>
                 </div>
                 {execution.approval.decidedAt ? (
                   <p className="text-xs leading-5 text-ink/45">
-                    决策时间 {formatDateTime(execution.approval.decidedAt)}
+                    决策时间 {formatDateTime(execution.approval.decidedAt, timezone)}
                   </p>
                 ) : null}
                 {execution.approval.status === "pending" ? (

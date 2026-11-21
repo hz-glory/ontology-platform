@@ -50,6 +50,7 @@ export default async function OrderListPage({
   const { tenant, project } = await params;
   const sp = await searchParams;
   const context = await getDevContext(tenant, project);
+  const timezone = context.tenant.timezone || "UTC";
   const objectTypes = await loadPublishedObjectTypes(context.project.id);
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
   const listPath = orderListPath(context.tenant.slug, context.project.slug);
@@ -203,7 +204,7 @@ export default async function OrderListPage({
               basePath={basePath}
               tenant={context.tenant.slug}
               project={context.project.slug}
-            />
+             timeZone={timezone} />
           )}
         </Panel>
 
@@ -279,7 +280,7 @@ export default async function OrderListPage({
                 basePath={basePath}
                 tenant={context.tenant.slug}
                 project={context.project.slug}
-              />
+               timeZone={timezone} />
               <Pagination
                 page={page}
                 totalPages={totalPages}
@@ -315,11 +316,13 @@ function OrderTable({
   basePath,
   tenant,
   project,
+  timeZone,
 }: {
   items: OrderListItem[];
   basePath: string;
   tenant: string;
   project: string;
+  timeZone: string;
 }) {
   return (
     <div className="overflow-x-auto">
@@ -373,10 +376,10 @@ function OrderTable({
                   <StatusBadge value={stringValue(order.data.status)} />
                 </td>
                 <td className="py-3 pr-3 text-xs text-ink/55">
-                  {formatDate(order.data.orderDate)}
+                  {formatDate(order.data.orderDate, timeZone)}
                 </td>
                 <td className="py-3 pr-3 text-xs text-ink/55">
-                  {formatDate(order.data.requestedDate)}
+                  {formatDate(order.data.requestedDate, timeZone)}
                 </td>
                 <td className="py-3 pr-3">
                   {item.overdueDays > 0 ? (
@@ -500,7 +503,7 @@ function statusTone(value: string): Tone {
   return "neutral";
 }
 
-function formatDate(value: unknown): string {
+function formatDate(value: unknown, timeZone: string = "UTC"): string {
   const text = stringValue(value);
   if (!text) {
     return "—";
@@ -508,7 +511,7 @@ function formatDate(value: unknown): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
     return text;
   }
-  return formatDateTime(text);
+  return formatDateTime(text, timeZone);
 }
 
 function formatMoney(value: unknown): string {

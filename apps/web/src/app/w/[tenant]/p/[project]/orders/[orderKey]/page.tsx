@@ -48,6 +48,7 @@ const RISK_CATEGORY_LABELS: Record<Order360Risk["category"], string> = {
 export default async function OrderDetailPage({ params }: OrderDetailPageProps) {
   const { tenant, project, orderKey } = await params;
   const context = await getDevContext(tenant, project);
+  const timezone = context.tenant.timezone || "UTC";
   const objectTypes = await loadPublishedObjectTypes(context.project.id);
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
   const listPath = orderListPath(context.tenant.slug, context.project.slug);
@@ -279,7 +280,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
               </h2>
               <p className="mt-1 text-sm text-ink/50">
                 {summary.customerName} · 销售代表 {summary.salesRepName || "—"} · 订单日期{" "}
-                {formatDate(summary.orderDate)}
+                {formatDate(summary.orderDate, timezone)}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -315,7 +316,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
             />
             <Meta
               label="需求日期"
-              value={formatDate(summary.requestedDate)}
+              value={formatDate(summary.requestedDate, timezone)}
               sub={summary.overdueDays > 0 ? `已逾期 ${summary.overdueDays} 天` : "按计划交付"}
             />
             <Meta
@@ -349,7 +350,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
           <MetricCard
             label="交付"
             value={summary.overdueDays > 0 ? `${summary.overdueDays} 天` : "按计划"}
-            detail={`需求 ${formatDate(summary.requestedDate)}${summary.lateProductionOrderCount > 0 ? ` · ${summary.lateProductionOrderCount} 个生产订单延期` : ""}`}
+            detail={`需求 ${formatDate(summary.requestedDate, timezone)}${summary.lateProductionOrderCount > 0 ? ` · ${summary.lateProductionOrderCount} 个生产订单延期` : ""}`}
             tone={summary.overdueDays > 0 ? "danger" : "success"}
           />
           <MetricCard
@@ -569,7 +570,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
                   label: "计划结束",
                   render: (production) => (
                     <span className="text-xs text-ink/50">
-                      {formatDate(production.data.plannedEnd)}
+                      {formatDate(production.data.plannedEnd, timezone)}
                     </span>
                   ),
                 },
@@ -748,7 +749,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
                   label: "检验时间",
                   render: (inspection) => (
                     <span className="text-xs text-ink/50">
-                      {formatDateTime(stringValue(inspection.data.inspectedAt))}
+                      {formatDateTime(stringValue(inspection.data.inspectedAt), timezone)}
                     </span>
                   ),
                 },
@@ -818,7 +819,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
                   label: "预计到货",
                   render: (purchaseOrder) => (
                     <span className="text-xs text-ink/50">
-                      {formatDate(purchaseOrder.data.expectedDate)}
+                      {formatDate(purchaseOrder.data.expectedDate, timezone)}
                     </span>
                   ),
                 },
@@ -1025,7 +1026,7 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
             <div className="max-h-[640px] overflow-y-auto pr-1">
               <ol className="relative space-y-4 border-l border-ink/10 pl-5">
                 {timeline.map((event) => (
-                  <TimelineRow key={event.id} event={event} basePath={basePath} />
+                  <TimelineRow key={event.id} event={event} basePath={basePath}  timeZone={timezone} />
                 ))}
               </ol>
             </div>
@@ -1225,9 +1226,11 @@ function ProgressBar({ value }: { value: number }) {
 function TimelineRow({
   event,
   basePath,
+  timeZone,
 }: {
   event: Order360TimelineEvent;
   basePath: string;
+  timeZone: string;
 }) {
   return (
     <li className="relative">
@@ -1236,7 +1239,7 @@ function TimelineRow({
       />
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-[11px] text-ink/40">
-          {formatTimelineTime(event.at)}
+          {formatTimelineTime(event.at, timeZone)}
         </span>
         <Badge tone={timelineTone(event.tone)}>{event.system}</Badge>
         <span className="text-sm font-semibold text-ink">{event.label}</span>
@@ -1409,11 +1412,11 @@ function timelineDot(tone: Order360TimelineEvent["tone"]): string {
   return "bg-slate-300";
 }
 
-function formatTimelineTime(value: string): string {
+function formatTimelineTime(value: string, timeZone: string = "UTC"): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return value;
   }
-  return formatDateTime(value);
+  return formatDateTime(value, timeZone);
 }
 
 function objectHref(basePath: string, ref: Order360Ref): string {
@@ -1440,7 +1443,7 @@ function sum(items: ObjectEntry[], property: string): number {
   return items.reduce((total, item) => total + numberValue(item.data[property]), 0);
 }
 
-function formatDate(value: unknown): string {
+function formatDate(value: unknown, timeZone: string = "UTC"): string {
   const text = stringValue(value);
   if (!text) {
     return "—";
@@ -1448,7 +1451,7 @@ function formatDate(value: unknown): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
     return text;
   }
-  return formatDateTime(text);
+  return formatDateTime(text, timeZone);
 }
 
 function formatQuantity(value: unknown): string {

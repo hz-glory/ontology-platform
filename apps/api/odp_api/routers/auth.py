@@ -20,12 +20,20 @@ from fastapi.responses import RedirectResponse
 from odp_api.auth_schemas import (
     AcceptInviteRequest,
     AcceptInviteResponse,
+    ChangePasswordRequest,
     EmailOnlyRequest,
     LoginRequest,
     LogoutRequest,
     MeResponse,
+    MfaCodeRequest,
+    MfaRecoveryCodesResponse,
+    MfaRequiredResponse,
+    MfaSetupResponse,
+    MfaStatusResponse,
+    MfaVerifyRequest,
     OidcBindRequest,
     OidcCompleteRequest,
+    OidcIdentityResponse,
     OidcStatusResponse,
     RefreshRequest,
     RegisterRequest,
@@ -39,7 +47,7 @@ from odp_api.dependencies import get_auth_service, get_oidc_service, get_runtime
 from odp_api.errors import ERROR_RESPONSES
 from odp_core.auth import Principal
 from odp_core.settings import Settings
-from odp_db.auth_service import AuthService, AuthServiceError, SessionIssued
+from odp_db.auth_service import AuthService, AuthServiceError, MfaChallenge, SessionIssued
 from odp_db.models import AuthSession, User
 from odp_db.oidc_service import OidcService
 
@@ -73,13 +81,17 @@ def register(
     return _token_response(issued)
 
 
-@router.post("/login", response_model=TokenResponse, responses=ERROR_RESPONSES)
+@router.post(
+    "/login",
+    response_model=TokenResponse | MfaRequiredResponse,
+    responses=ERROR_RESPONSES,
+)
 def login(
     payload: LoginRequest,
     service: Annotated[AuthService, Depends(get_auth_service)],
     x_forwarded_for: Annotated[str, Header()] = "",
     user_agent: Annotated[str, Header()] = "",
-) -> TokenResponse:
+) -> TokenResponse | MfaRequiredResponse:
     issued = service.login(
         email=payload.email,
         password=payload.password,
@@ -87,6 +99,8 @@ def login(
         user_agent=user_agent or None,
     )
     service.session.commit()
+    if isinstance(issued, MfaChallenge):
+        return MfaRequiredResponse(challenge_token=issued.challenge_token, email=issued.email)
     return _token_response(issued)
 
 
@@ -108,6 +122,104 @@ def logout(
     service.logout(payload.refresh_token)
     service.session.commit()
     return Response(status_code=204)
+
+
+@router.post("/change-password", status_code=204, responses=ERROR_RESPONSES)
+def change_password(
+    payload: ChangePasswordRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> Response:
+    principal = service.require_bearer_principal(authorization)
+    service.change_password(principal, payload.current_password, payload.new_password)
+    service.session.commit()
+    return Response(status_code=204)
+
+
+@router.get("/mfa/status", response_model=MfaStatusResponse, responses=ERROR_RESPONSES)
+def mfa_status(
+    service: Annotated[AuthService, Depends(get_auth_service)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> MfaStatusResponse:
+    principal = service.require_bearer_principal(authorization)
+    status = service.mfa_status(principal)
+    return MfaStatusResponse(
+        enabled=bool(status["enabled"]),
+        recovery_codes_remaining=int(status["recoveryCodesRemaining"]),
+    )
+
+
+@router.post("/mfa/setup", response_model=MfaSetupResponse, responses=ERROR_RESPONSES)
+def mfa_setup(
+    service: Annotated[AuthService, Depends(get_auth_service)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> MfaSetupResponse:
+    principal = service.require_bearer_principal(authorization)
+    result = service.mfa_setup(principal)
+    service.session.commit()
+    return MfaSetupResponse(secret=result["secret"], otpauth_uri=result["otpauthUri"])
+
+
+@router.post(
+    "/mfa/enable",
+    response_model=MfaRecoveryCodesResponse,
+    responses=ERROR_RESPONSES,
+)
+def mfa_enable(
+    payload: MfaCodeRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> MfaRecoveryCodesResponse:
+    principal = service.require_bearer_principal(authorization)
+    codes = service.mfa_enable(principal, payload.code)
+    service.session.commit()
+    return MfaRecoveryCodesResponse(recovery_codes=codes)
+
+
+@router.post("/mfa/disable", status_code=204, responses=ERROR_RESPONSES)
+def mfa_disable(
+    payload: MfaCodeRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> Response:
+    principal = service.require_bearer_principal(authorization)
+    service.mfa_disable(principal, payload.code)
+    service.session.commit()
+    return Response(status_code=204)
+
+
+@router.post(
+    "/mfa/recovery-codes",
+    response_model=MfaRecoveryCodesResponse,
+    responses=ERROR_RESPONSES,
+)
+def mfa_recovery_codes(
+    payload: MfaCodeRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> MfaRecoveryCodesResponse:
+    principal = service.require_bearer_principal(authorization)
+    codes = service.regenerate_recovery_codes(principal, payload.code)
+    service.session.commit()
+    return MfaRecoveryCodesResponse(recovery_codes=codes)
+
+
+@router.post("/mfa/verify", response_model=TokenResponse, responses=ERROR_RESPONSES)
+def mfa_verify(
+    payload: MfaVerifyRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+    x_forwarded_for: Annotated[str, Header()] = "",
+    user_agent: Annotated[str, Header()] = "",
+) -> TokenResponse:
+    issued = service.verify_mfa(
+        payload.challenge_token,
+        code=payload.code,
+        recovery_code=payload.recovery_code,
+        ip=x_forwarded_for or None,
+        user_agent=user_agent or None,
+    )
+    service.session.commit()
+    return _token_response(issued)
 
 
 @router.post("/verify-email", status_code=204, responses=ERROR_RESPONSES)
@@ -350,6 +462,30 @@ def oidc_bind(
     return Response(status_code=204)
 
 
+@router.get(
+    "/oidc/identities",
+    response_model=list[OidcIdentityResponse],
+    responses=ERROR_RESPONSES,
+)
+def oidc_identities(
+    auth: Annotated[AuthService, Depends(get_auth_service)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> list[OidcIdentityResponse]:
+    """External identities bound to the signed-in user (account settings UI)."""
+
+    principal = auth.require_bearer_principal(authorization)
+    return [
+        OidcIdentityResponse(
+            id=item.id,
+            issuer=item.issuer,
+            subject=item.subject,
+            bound_email=item.bound_email,
+            created_at=item.created_at,
+        )
+        for item in auth.oidc_identities(principal)
+    ]
+
+
 # -- helpers -------------------------------------------------------------------
 
 
@@ -379,6 +515,8 @@ def _me_response(user: User, principal: Principal) -> MeResponse:
         grant_id=principal.grant_id,
         grant_scopes=sorted(principal.grant_scopes),
         grant_expires_at=principal.grant_expires_at,
+        mfa_enabled=bool(user.mfa_enabled),
+        oidc_linked=bool(user.identities),
     )
 
 

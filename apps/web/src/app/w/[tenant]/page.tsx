@@ -38,6 +38,8 @@ type TenantHomeProps = {
 export default async function TenantHomePage({ params }: TenantHomeProps) {
   const { tenant: tenantSlug } = await params;
   const [tenant, tenants] = await Promise.all([loadTenant(tenantSlug), listTenants()]);
+
+  const timezone = tenant?.timezone || "UTC";
   if (!tenant) {
     notFound();
   }
@@ -281,7 +283,7 @@ export default async function TenantHomePage({ params }: TenantHomeProps) {
                           <StatusBadge status={item.execution.status} />
                         </td>
                         <td className="py-2.5 text-xs text-ink/50">
-                          {formatDateTime(item.execution.createdAt)}
+                          {formatDateTime(item.execution.createdAt, timezone)}
                         </td>
                       </tr>
                     ))}

@@ -71,11 +71,11 @@ export function approvalTimeoutInfo(
 }
 
 /** 超时行的展示文案；info 为 null 时不渲染。 */
-export function timeoutText(info: ApprovalTimeoutInfo): string {
+export function timeoutText(info: ApprovalTimeoutInfo, timeZone: string = "UTC"): string {
   if (!info.expiresAt) {
     return `超时窗口 ${info.duration}`;
   }
-  return `超时窗口 ${info.duration} · 预计到期 ${formatDateTime(info.expiresAt.toISOString())}`;
+  return `超时窗口 ${info.duration} · 预计到期 ${formatDateTime(info.expiresAt.toISOString(), timeZone)}`;
 }
 
 /** 投票明细摘要（审批箱卡片用）：「已投 alice✓ bob✗」样式。 */
@@ -89,7 +89,13 @@ export function voteSummary(votes: ApprovalVote[]): string | null {
   return `已投 ${marks}`;
 }
 
-export function VoteList({ votes }: { votes: ApprovalVote[] }): ReactNode {
+export function VoteList({
+  votes,
+  timeZone = "UTC",
+}: {
+  votes: ApprovalVote[];
+  timeZone?: string;
+}): ReactNode {
   if (votes.length === 0) {
     return (
       <p className="text-xs leading-5 text-ink/45">还没有投票记录。</p>
@@ -116,7 +122,7 @@ export function VoteList({ votes }: { votes: ApprovalVote[] }): ReactNode {
               {vote.decision === "approve" ? "通过" : "拒绝"}
             </span>
             <span className="text-[11px] text-ink/40">
-              {formatDateTime(vote.createdAt)}
+              {formatDateTime(vote.createdAt, timeZone)}
             </span>
           </div>
           {vote.comment ? (

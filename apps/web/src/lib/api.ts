@@ -62,6 +62,8 @@ export type DevTenant = {
   id: string;
   slug: string;
   name: string;
+  timezone: string;
+  locale: string;
 };
 
 export type DevProject = {

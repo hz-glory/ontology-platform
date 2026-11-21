@@ -6,6 +6,7 @@
  * the list stay in sync.
  */
 
+import { useTimezone } from "@/components/workspace/TimezoneProvider";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -48,6 +49,7 @@ export function NotificationsManager({
   items: initial,
   unread: initialUnread,
 }: NotificationsManagerProps) {
+  const timezone = useTimezone();
   const router = useRouter();
   const [items, setItems] = useState(initial);
   const [unread, setUnread] = useState(initialUnread);
@@ -159,7 +161,7 @@ export function NotificationsManager({
                     <p className="mt-1 text-xs leading-5 text-ink/55">{item.body}</p>
                   ) : null}
                   <p className="mt-1 font-mono text-[0.65rem] text-ink/35">
-                    {formatDateTime(item.createdAt)} · {item.kind}
+                    {formatDateTime(item.createdAt, timezone)} · {item.kind}
                   </p>
                 </div>
                 {unreadRow ? (

@@ -16,6 +16,8 @@ class DevContext:
     tenant_id: uuid.UUID
     tenant_slug: str
     tenant_name: str
+    tenant_timezone: str
+    tenant_locale: str
     project_id: uuid.UUID
     project_slug: str
     project_name: str
@@ -44,6 +46,8 @@ def resolve_dev_context(
         tenant_id=tenant.id,
         tenant_slug=tenant.slug,
         tenant_name=tenant.name,
+        tenant_timezone=tenant.timezone,
+        tenant_locale=tenant.locale,
         project_id=project.id,
         project_slug=project.slug,
         project_name=project.name,

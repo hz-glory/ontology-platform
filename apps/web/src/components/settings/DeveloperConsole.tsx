@@ -1,5 +1,6 @@
 "use client";
 
+import { useTimezone } from "@/components/workspace/TimezoneProvider";
 import { useMemo, useState } from "react";
 
 import { Badge, Panel } from "@/components/ontology/ui";
@@ -70,6 +71,7 @@ export function DeveloperConsole({
   apiKeys,
   canManage,
 }: DeveloperConsoleProps) {
+  const timezone = useTimezone();
   const [keys, setKeys] = useState(apiKeys);
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<string[]>(["read"]);
@@ -429,10 +431,10 @@ export function DeveloperConsole({
                       </span>
                     </td>
                     <td className="py-3 pr-3 text-xs text-ink/50">
-                      {key.lastUsedAt ? formatDateTime(key.lastUsedAt) : "—"}
+                      {key.lastUsedAt ? formatDateTime(key.lastUsedAt, timezone) : "—"}
                     </td>
                     <td className="py-3 pr-3 text-xs text-ink/50">
-                      {formatDateTime(key.createdAt)}
+                      {formatDateTime(key.createdAt, timezone)}
                     </td>
                     <td className="py-3">
                       {canManage && key.status === "active" ? (

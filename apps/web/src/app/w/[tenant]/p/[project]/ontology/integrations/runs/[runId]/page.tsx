@@ -15,6 +15,7 @@ type SyncRunPageProps = {
 export default async function SyncRunPage({ params }: SyncRunPageProps) {
   const { tenant, project, runId } = await params;
   const context = await getDevContext(tenant, project);
+  const timezone = context.tenant.timezone || "UTC";
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
 
   let run;
@@ -36,7 +37,7 @@ export default async function SyncRunPage({ params }: SyncRunPageProps) {
       <PageHeader
         eyebrow="Sync run"
         title={`${run.mode} 同步`}
-        description={`开始于 ${formatDateTime(run.startedAt)} · 映射 ${run.mappingId}`}
+        description={`开始于 ${formatDateTime(run.startedAt, timezone)} · 映射 ${run.mappingId}`}
         actions={
           <>
             <StatusBadge status={run.status} />
@@ -69,8 +70,8 @@ export default async function SyncRunPage({ params }: SyncRunPageProps) {
             <Row label="模式" value={run.mode} />
             <Row label="触发" value={formatTrigger(run.trigger, run.attempt)} />
             <Row label="状态" value={run.status} />
-            <Row label="开始" value={formatDateTime(run.startedAt)} />
-            <Row label="结束" value={formatDateTime(run.finishedAt)} />
+            <Row label="开始" value={formatDateTime(run.startedAt, timezone)} />
+            <Row label="结束" value={formatDateTime(run.finishedAt, timezone)} />
             <Row label="Watermark 前" value={run.watermarkBefore ?? "—"} mono />
             <Row label="Watermark 后" value={run.watermarkAfter ?? "—"} mono />
           </dl>

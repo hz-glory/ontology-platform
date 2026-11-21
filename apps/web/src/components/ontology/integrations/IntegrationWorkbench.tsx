@@ -1,5 +1,6 @@
 "use client";
 
+import { useTimezone } from "@/components/workspace/TimezoneProvider";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -72,6 +73,7 @@ const inputClass =
 const labelClass = "text-xs font-semibold text-ink/50";
 
 export function IntegrationWorkbench(props: IntegrationWorkbenchProps) {
+  const timezone = useTimezone();
   return (
     <div className="space-y-8">
       <SectionNav />
@@ -483,6 +485,7 @@ function ConnectionCard({
   project: string;
   connection: Connection;
 }) {
+  const timezone = useTimezone();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [failure, setFailure] = useState<ActionFailure | null>(null);
@@ -526,7 +529,7 @@ function ConnectionCard({
         </div>
         <div className="flex gap-2">
           <dt className="w-16 shrink-0 text-ink/40">最近测试</dt>
-          <dd>{formatDateTime(connection.lastTestedAt)}</dd>
+          <dd>{formatDateTime(connection.lastTestedAt, timezone)}</dd>
         </div>
         {connection.lastError ? (
           <div className="flex gap-2 text-rose-700">
@@ -863,6 +866,7 @@ function DatasetCard({
   project: string;
   dataset: Dataset;
 }) {
+  const timezone = useTimezone();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [failure, setFailure] = useState<ActionFailure | null>(null);
@@ -906,7 +910,7 @@ function DatasetCard({
         <div className="flex flex-wrap items-center gap-3 text-xs text-ink/50">
           <span>{dataset.rowCount} 行</span>
           <span>{dataset.columns.length} 列</span>
-          <span>剖析 {formatDateTime(dataset.lastProfiledAt)}</span>
+          <span>剖析 {formatDateTime(dataset.lastProfiledAt, timezone)}</span>
           <button
             type="button"
             onClick={profile}
@@ -1868,6 +1872,7 @@ function MappingCard({
   onEdit: () => void;
   active: boolean;
 }) {
+  const timezone = useTimezone();
   const dataset = datasets.find((item) => item.id === mapping.datasetId);
   const latest = runs[0];
   return (
@@ -1921,12 +1926,12 @@ function MappingCard({
         </div>
         <div>
           <dt className="text-ink/40">最近同步</dt>
-          <dd className="mt-0.5">{formatDateTime(mapping.lastSyncedAt)}</dd>
+          <dd className="mt-0.5">{formatDateTime(mapping.lastSyncedAt, timezone)}</dd>
         </div>
         <div>
           <dt className="text-ink/40">下次计划</dt>
           <dd className="mt-0.5">
-            {mapping.scheduleEnabled ? formatDateTime(mapping.nextRunAt) : "—"}
+            {mapping.scheduleEnabled ? formatDateTime(mapping.nextRunAt, timezone) : "—"}
           </dd>
         </div>
         <div>
@@ -1954,7 +1959,7 @@ function MappingCard({
                       : "手动"}
                 </Badge>
                 <span>{run.mode}</span>
-                <span className="text-ink/35">{formatDateTime(run.startedAt)}</span>
+                <span className="text-ink/35">{formatDateTime(run.startedAt, timezone)}</span>
                 <span className="text-ink/40">{formatStats(run.stats)}</span>
                 <Link
                   href={`${basePath}/integrations/runs/${encodeURIComponent(run.id)}`}

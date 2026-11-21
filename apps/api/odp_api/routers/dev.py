@@ -48,6 +48,8 @@ def get_dev_context_endpoint(
             id=context.tenant_id,
             slug=context.tenant_slug,
             name=context.tenant_name,
+            timezone=context.tenant_timezone,
+            locale=context.tenant_locale,
         ),
         project=DevProjectResponse(
             id=context.project_id,

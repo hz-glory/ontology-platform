@@ -33,6 +33,8 @@ type ProjectSummary = {
   tenantId: string;
   tenantSlug: string;
   tenantName: string;
+  tenantTimezone?: string;
+  tenantLocale?: string;
   slug: string;
   name: string;
   status: string;
@@ -127,7 +129,13 @@ export async function fetchSessionContext(
   }
   return {
     mode: "dev",
-    tenant: { id: match.tenantId, slug: match.tenantSlug, name: match.tenantName },
+    tenant: {
+      id: match.tenantId,
+      slug: match.tenantSlug,
+      name: match.tenantName,
+      timezone: match.tenantTimezone ?? "UTC",
+      locale: match.tenantLocale ?? "en",
+    },
     project: { id: match.id, slug: match.slug, name: match.name },
   };
 }

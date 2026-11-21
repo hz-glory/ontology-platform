@@ -68,6 +68,7 @@ const COPILOT_SUGGESTIONS = [
 export default async function QualityWorkbenchPage({ params }: QualityPageProps) {
   const { tenant, project } = await params;
   const context = await getDevContext(tenant, project);
+  const timezone = context.tenant.timezone || "UTC";
   const projectId = context.project.id;
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
   const objectTypes = await loadPublishedObjectTypes(projectId);
@@ -469,7 +470,7 @@ export default async function QualityWorkbenchPage({ params }: QualityPageProps)
                           <Badge tone={resultTone(result)}>{statusLabel(result)}</Badge>
                         </td>
                         <td className="py-3 pr-3 text-xs text-ink/55">
-                          {formatWhen(text(row.inspection.data.inspectedAt))}
+                          {formatWhen(text(row.inspection.data.inspectedAt), timezone)}
                         </td>
                         <td className="py-3 pr-3 text-xs">
                           {row.batch ? (
@@ -899,14 +900,14 @@ function resultToneClass(result: string): string {
   return "text-emerald-700";
 }
 
-function formatWhen(value: string): string {
+function formatWhen(value: string, timeZone: string = "UTC"): string {
   if (!value) {
     return "—";
   }
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return value;
   }
-  return formatDateTime(value);
+  return formatDateTime(value, timeZone);
 }
 
 function formatNumber(value: number): string {

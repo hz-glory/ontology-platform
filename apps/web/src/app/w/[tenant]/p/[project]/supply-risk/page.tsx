@@ -66,6 +66,7 @@ const COPILOT_SUGGESTIONS = [
 export default async function SupplyRiskPage({ params }: SupplyRiskPageProps) {
   const { tenant, project } = await params;
   const context = await getDevContext(tenant, project);
+  const timezone = context.tenant.timezone || "UTC";
   const projectId = context.project.id;
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
   const objectTypes = await loadPublishedObjectTypes(projectId);
@@ -297,7 +298,7 @@ export default async function SupplyRiskPage({ params }: SupplyRiskPageProps) {
                       basePath={basePath}
                       tenantSlug={context.tenant.slug}
                       projectSlug={context.project.slug}
-                    />
+                     timeZone={timezone} />
                   ))}
                 </tbody>
               </table>
@@ -310,7 +311,7 @@ export default async function SupplyRiskPage({ params }: SupplyRiskPageProps) {
             purchaseOrders={data.purchaseOrders}
             total={summary.cohortPoCount}
             basePath={basePath}
-          />
+           timeZone={timezone}/>
           <PendingApprovalPanel
             candidates={data.approvalCandidates}
             action={approveAction}
@@ -327,7 +328,7 @@ export default async function SupplyRiskPage({ params }: SupplyRiskPageProps) {
           basePath={basePath}
           tenantSlug={context.tenant.slug}
           projectSlug={context.project.slug}
-        />
+         timeZone={timezone}/>
       </main>
 
       <footer className="mx-auto flex max-w-7xl flex-col gap-2 border-t border-ink/10 px-6 py-6 text-xs text-ink/45 md:flex-row md:justify-between md:px-8">
@@ -592,11 +593,13 @@ function ImpactChainRow({
   basePath,
   tenantSlug,
   projectSlug,
+  timeZone,
 }: {
   chain: SupplyImpactChain;
   basePath: string;
   tenantSlug: string;
   projectSlug: string;
+  timeZone: string;
 }) {
   return (
     <tr>
@@ -670,7 +673,7 @@ function ImpactChainRow({
             />
             <p className="mt-0.5 text-[11px] text-ink/45">
               {statusLabel(chain.productionStatus)} · 计划完成{" "}
-              {formatDate(chain.productionPlannedEnd)}
+              {formatDate(chain.productionPlannedEnd, timeZone)}
             </p>
           </>
         ) : (
@@ -692,7 +695,7 @@ function ImpactChainRow({
             </Link>
             <p className="mt-0.5 text-[11px] text-ink/45">
               {chain.customer?.title ?? "未关联客户"} · 承诺{" "}
-              {formatDate(chain.requestedDate)}
+              {formatDate(chain.requestedDate, timeZone)}
             </p>
             {chain.overdueDays > 0 ? (
               <p className="mt-0.5 text-[11px] font-semibold text-rose-600">
@@ -715,10 +718,12 @@ function PurchaseOrderPanel({
   purchaseOrders,
   total,
   basePath,
+  timeZone,
 }: {
   purchaseOrders: SupplyPurchaseOrderRow[];
   total: number;
   basePath: string;
+  timeZone: string;
 }) {
   return (
     <Panel className="space-y-4">
@@ -769,7 +774,7 @@ function PurchaseOrderPanel({
                     </Badge>
                   </td>
                   <td className="py-2.5 pr-3 text-right text-xs text-ink/55">
-                    {formatDate(row.expectedDate)}
+                    {formatDate(row.expectedDate, timeZone)}
                   </td>
                   <td className="py-2.5 pr-3 text-right font-mono text-xs font-semibold text-rose-600">
                     {formatDays(row.delayDays)}
@@ -890,12 +895,14 @@ function CustomerOrderPanel({
   basePath,
   tenantSlug,
   projectSlug,
+  timeZone,
 }: {
   customerOrders: SupplyCustomerOrderRow[];
   total: number;
   basePath: string;
   tenantSlug: string;
   projectSlug: string;
+  timeZone: string;
 }) {
   return (
     <Panel className="space-y-4">
@@ -961,7 +968,7 @@ function CustomerOrderPanel({
                     <Badge tone="accent">{statusLabel(row.status)}</Badge>
                   </td>
                   <td className="py-2.5 pr-3 text-right text-xs text-ink/55">
-                    {formatDate(row.requestedDate)}
+                    {formatDate(row.requestedDate, timeZone)}
                   </td>
                   <td className="py-2.5 pr-3 text-right font-mono text-xs">
                     {row.overdueDays > 0 ? (
@@ -1061,14 +1068,14 @@ function formatDays(value: number): string {
   return `${formatNumber(Math.max(0, Math.round(value)))} 天`;
 }
 
-function formatDate(value: string): string {
+function formatDate(value: string, timeZone: string = "UTC"): string {
   if (!value) {
     return "—";
   }
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return value;
   }
-  return formatDateTime(value);
+  return formatDateTime(value, timeZone);
 }
 
 function text(value: unknown): string {

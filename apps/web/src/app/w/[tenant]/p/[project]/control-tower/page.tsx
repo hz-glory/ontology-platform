@@ -97,6 +97,7 @@ const STATUS_COLORS: Record<string, string> = {
 export default async function ControlTowerPage({ params }: ControlTowerPageProps) {
   const { tenant, project } = await params;
   const context = await getDevContext(tenant, project);
+  const timezone = context.tenant.timezone || "UTC";
   const projectId = context.project.id;
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
   const now = new Date().toISOString();
@@ -338,7 +339,7 @@ export default async function ControlTowerPage({ params }: ControlTowerPageProps
               {
                 label: "计划结束",
                 render: (item) => (
-                  <span className="text-ink/55">{formatDateTime(stringValue(item.data.plannedEnd))}</span>
+                  <span className="text-ink/55">{formatDateTime(stringValue(item.data.plannedEnd), timezone)}</span>
                 ),
               },
               {
@@ -374,7 +375,7 @@ export default async function ControlTowerPage({ params }: ControlTowerPageProps
               {
                 label: "检验时间",
                 render: (item) => (
-                  <span className="text-ink/55">{formatDateTime(stringValue(item.data.inspectedAt))}</span>
+                  <span className="text-ink/55">{formatDateTime(stringValue(item.data.inspectedAt), timezone)}</span>
                 ),
               },
             ]}

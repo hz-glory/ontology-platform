@@ -2398,10 +2398,10 @@ FEATURE_MULTI_STEP_APPROVAL=false
 
 | # | 用户场景 | 现状 | 缺口与影响 | 优先级 | 规模 |
 |---|---|---|---|---|---|
-| F1 | 开启 MFA | 无 TOTP/恢复码 | 企业安全问卷第一道门槛 | P1 | M |
-| F2 | 修改密码 / 绑定 OIDC | 只有邮件重置；OIDC bind API 无 UI；账号页仅姓名/会话 | 用户无法自助管理登录方式 | P1 | S |
+| F1 | 开启 MFA | 无 TOTP/恢复码 | 企业安全问卷第一道门槛 | P0（已交付 2026-11-21，§9.73） | M |
+| F2 | 修改密码 / 绑定 OIDC | 只有邮件重置；OIDC bind API 无 UI；账号页仅姓名/会话 | 用户无法自助管理登录方式 | P0（已交付 2026-11-21，§9.73） | S |
 | F3 | 企业 SSO / SCIM | 未实现（§2.2 P1） | 中大型客户采购阻断 | P2 | L |
-| F4 | 时间按租户时区展示 | `formatDateTime` 固定 UTC；租户 timezone/locale 已存储 | 跨时区客户看到错误“今天/昨天” | P0 | S |
+| F4 | 时间按租户时区展示 | `formatDateTime` 固定 UTC；租户 timezone/locale 已存储 | 跨时区客户看到错误“今天/昨天” | P0（已交付 2026-11-21，§9.73） | S |
 | F5 | 监控、告警、备份、SLO | `make bench` 基线、快照脚本已有；无 Prometheus/告警/自动备份/恢复演练 | 无法承诺 SLA，生产不可运维 | P1 | L |
 | F6 | 字段级/行级权限 | 租户角色 + high/critical 写收紧；`sensitive` 仅排除搜索/分面 | 敏感字段仍会出现在对象详情/API | P2 | L |
 
@@ -2418,7 +2418,7 @@ FEATURE_MULTI_STEP_APPROVAL=false
 | P0-7 身份与时区基线 | 修改密码、OIDC 绑定 UI、TOTP MFA、租户时区展示统一改造 | 开启 MFA 后登录需验证码；所有页面时间按租户时区显示 |
 | P0-8 文案与环境状态 | 开发横幅仅在 dev 模式显示；生产显示真实认证状态与版本；清理 E1 文案 | `AUTH_ENFORCE=1` 下无 DEV MODE/无登录文案 |
 
-> **进度（2026-11-19）**：P0-1 已交付（租户/项目工作台、切换器、登录落点、根产品首页、面包屑；截图 34/35）。P0-2 已交付（`/ontology/imports` 向导 + 任务列表/详情 + 进度/错误 CSV/取消；截图 36/37，live 验证 preview→create→partial→errors.csv→cancel）。P0-3 已交付（Settings · 开发者：API Key 创建/列表/撤销、MCP 配置、工具测试台、OpenAPI/本体导出；MCP 补齐 API Key 认证，撤销即时 401；截图 38/39）。P0-4 已交付（租户级审计 API + Settings · 审计：时间/类型/actor/resource/项目过滤、分页/facets、before/after、按当前筛选导出 CSV、auditor 只读门；跨租户 404；截图 40/41）。P0-5 已交付（notifications 表 + 迁移 0024、六类事件写入、审批人/发起人收件解析、列表/未读/标记已读 API、WorkspaceBar 铃铛徽标 + 通知中心；live 造三类通知后徽标 3；截图 42/43）。P0-6 已交付（对象列表 `/export.csv` 按当前搜索/筛选/排序/列配置流式导出，BFF 对 CSV 流式透传，导入错误 CSV/审计导出复用同一下载通道；live 2 万行/1.9 MB/3.8 s；截图 44；§9.72）。P0-8 的「DEV MODE 仅 dev 显示 + 根首页去 E1」已随 P0-1 完成，剩余生产文案清理随 P0-7 收口。
+> **进度（2026-11-19）**：P0-1 已交付（租户/项目工作台、切换器、登录落点、根产品首页、面包屑；截图 34/35）。P0-2 已交付（`/ontology/imports` 向导 + 任务列表/详情 + 进度/错误 CSV/取消；截图 36/37，live 验证 preview→create→partial→errors.csv→cancel）。P0-3 已交付（Settings · 开发者：API Key 创建/列表/撤销、MCP 配置、工具测试台、OpenAPI/本体导出；MCP 补齐 API Key 认证，撤销即时 401；截图 38/39）。P0-4 已交付（租户级审计 API + Settings · 审计：时间/类型/actor/resource/项目过滤、分页/facets、before/after、按当前筛选导出 CSV、auditor 只读门；跨租户 404；截图 40/41）。P0-5 已交付（notifications 表 + 迁移 0024、六类事件写入、审批人/发起人收件解析、列表/未读/标记已读 API、WorkspaceBar 铃铛徽标 + 通知中心；live 造三类通知后徽标 3；截图 42/43）。P0-6 已交付（对象列表 `/export.csv` 按当前搜索/筛选/排序/列配置流式导出，BFF 对 CSV 流式透传，导入错误 CSV/审计导出复用同一下载通道；live 2 万行/1.9 MB/3.8 s；截图 44；§9.72）。P0-7 已交付（自助改密码、TOTP MFA 挑战+恢复码、OIDC 绑定 UI、租户时区贯通 Web 时间展示；截图 45；§9.73）。P0-8 的「DEV MODE 仅 dev 显示 + 根首页去 E1」已随 P0-1 完成，剩余生产文案清理随 P0-7 收口。
 
 #### 11.6.3 P1 批次（治理闭环与企业采购）
 

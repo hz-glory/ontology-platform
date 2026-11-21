@@ -52,6 +52,7 @@ type LinkGroup = GroupSpec & { page: ObjectLinkListResponse };
 export default async function ObjectDetailPage({ params }: ObjectDetailPageProps) {
   const { tenant, project, objectType: objectTypeName, primaryKey } = await params;
   const context = await getDevContext(tenant, project);
+  const timezone = context.tenant.timezone || "UTC";
   const [objectTypes, sharedTypes, linkTypes, actionTypes] = await Promise.all([
     loadPublishedObjectTypes(context.project.id),
     getPublishedSharedPropertyTypes(context.project.id),
@@ -170,8 +171,8 @@ export default async function ObjectDetailPage({ params }: ObjectDetailPageProps
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetaCard label="主键" value={object.primaryKey} mono />
         <MetaCard label="对象 ID" value={object.id} mono />
-        <MetaCard label="创建时间" value={formatDateTime(object.createdAt)} />
-        <MetaCard label="更新时间" value={formatDateTime(object.updatedAt)} />
+        <MetaCard label="创建时间" value={formatDateTime(object.createdAt, timezone)} />
+        <MetaCard label="更新时间" value={formatDateTime(object.updatedAt, timezone)} />
       </section>
 
       <div className="grid gap-6 xl:grid-cols-[1.35fr_0.85fr]">
@@ -279,7 +280,7 @@ export default async function ObjectDetailPage({ params }: ObjectDetailPageProps
                       <Badge tone="accent">{event.eventType}</Badge>
                       <span className="text-xs text-ink/40">{event.actorType}</span>
                       <span className="ml-auto text-xs text-ink/35">
-                        {formatDateTime(event.createdAt)}
+                        {formatDateTime(event.createdAt, timezone)}
                       </span>
                     </div>
                     <p className="mt-2 text-xs leading-5 text-ink/55">
@@ -407,4 +408,3 @@ function RelationshipSection({
     </Panel>
   );
 }
-

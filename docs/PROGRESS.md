@@ -21,6 +21,13 @@
 
 ### 本轮已完成
 
+- **身份与时区基线（2026-11-21，§9.73，P0-7）**：
+  - **迁移 0025_user_mfa**：`users` 增加 `mfa_enabled` / `mfa_secret`（Fernet 加密，密钥由 `jwt_secret` 派生）/ `mfa_recovery_codes`（SHA-256 哈希，仅存哈希）；`make demo-snapshot` 已刷新 meta 到 `0025_user_mfa`。
+  - **服务** `auth_service.py`：自助改密码（校验当前密码 + 强度）；TOTP 注册/启用/关闭/恢复码重生成（RFC 6238，±1 步窗口）；登录命中 MFA 时返回一次性挑战令牌而非 session，`verify_mfa` 接受验证码或恢复码后才签发会话；OIDC 已绑定身份列表；身份变更写租户级审计。`AuthTokenType.MFA_CHALLENGE` 复用 5 分钟 TTL。
+  - **API/Web**：新增 `change-password`、5 个 MFA 端点、`mfa/verify`、`oidc/identities`；`/login` 返回 `TokenResponse | MfaRequiredResponse`；`/me` 带 `mfaEnabled` / `oidcLinked`；Auth BFF 白名单扩展并在 MFA 验证成功后播种 Cookie；账号页新增密码/MFA/OIDC 绑定分区，登录页新增验证码步骤。
+  - **时区**：`Tenant.timezone` 贯通 dev context 与项目列表响应；Web 新增 `w/[tenant]/layout.tsx` + `TimezoneProvider` + `lib/timezone.ts`，`formatDateTime(value, timeZone)` 全站 24 个文件/77 处调用改造（服务端取上下文、客户端取 context），非法时区回退 UTC。
+  - **验证**：新增 `tests/test_identity_baseline_pg.py` 3 项（改密码与身份标志、TOTP 注册/挑战/恢复码/关闭、项目响应时区）；全量 **680 passed**；ruff/mypy/web lint/tsc/next build 全绿；live 将 acme 时区临时改为 `Asia/Shanghai` 验证审计页显示 `GMT+8` 后还原；截图 **45 按租户时区展示的审计时间**；手册 08/09/10 章与 README 同步，端点数 119→127。P0-8 剩余生产文案清理仍未做。
+
 - **数据出口（2026-11-21，§9.72，P0-6）**：
   - **服务** `packages/db/odp_db/object_service.py`：抽出 `_prepare_list_query` 让列表与导出共享角色/项目/published/类型检查、筛选与排序校验；新增 `iter_export` 以 `yield_per=500` 流式产出 CSV，授权与列校验在流开始前完成（403/404/400 正常返回）。导出列 = 主键 + 标题（标题键≠主键时）+ `cols` 配置列 + `updatedAt`；复杂值落 JSON 字符串，64 KB 刷出一块；未提供 `cols` 时回退 schema 前 5 个非派生简单属性。
   - **API** `GET /api/v1/projects/{project_id}/objects/{object_type}/export.csv`：透传 `q`/`filter`/`sort`/`cols`（逗号分隔），返回 `text/csv` 附件与 `Cache-Control: no-store`；路由声明在 `{primary_key}` 之前避免冲突。
@@ -2458,7 +2465,7 @@ npm run build
 - [x] D9 T1–T11 认证/租户/成员/组/项目/Web BFF/设置 UI/OIDC 登录/E4 验收收口（全部完成，2026-11-13）
 - [x] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`。（2026-11-14 已随 0018 重建；同轮把 datadir 迁到 `~/.odp/pgdata`，见 §9.48。**§9.49 教训：加迁移后不刷 meta 会让 demo-reset 静默退化到慢路径**——现 meta 已随 0020 刷新，2026-11-15；P0-5 后已随 0024 刷新，2026-11-19）
 - [x] 审批箱 UI / 高风险自批限制（§9.49：inbox 页 + 执行详情审批按钮 + `risk_tier` 透出；dev 模式高风险动作 Web 恒不可自批，禁用态即治理演示）
-- [x] 客户使用手册（§9.50：`docs/manual/` 10 篇 + 44 张截图 + mermaid 架构/治理图；**常设规则：每轮功能交付后同步更新手册**）
+- [x] 客户使用手册（§9.50：`docs/manual/` 10 篇 + 45 张截图 + mermaid 架构/治理图；**常设规则：每轮功能交付后同步更新手册**）
 
 #### 当前优先级（2026-11-19 评审）：产品壳与最后一公里
 
@@ -2472,7 +2479,7 @@ npm run build
 - [x] P0-4 审计中心：租户级审计 API（时间/类型/actor/resource 过滤 + 分页）+ 审计页 + before/after + CSV 导出 + `auditor` 只读门（§9.70，截图 40/41）
 - [x] P0-5 通知 v1：通知表/服务 + 审批待办/结果、动作失败、同步失败；铃铛/徽标/已读（不做邮件）（§9.71，截图 42/43）
 - [x] P0-6 数据出口：对象列表按当前筛选流式导出 CSV；导入错误 CSV 复用下载（§9.72，截图 44）
-- [ ] P0-7 身份与时区基线：修改密码、OIDC 绑定 UI、TOTP MFA、全站按租户 `timezone` 展示时间
+- [x] P0-7 身份与时区基线：修改密码、OIDC 绑定 UI、TOTP MFA、全站按租户 `timezone` 展示时间（§9.73，截图 45）
 - [ ] P0-8 文案与环境状态：DEV MODE/无登录横幅仅 dev 显示；生产显示真实认证状态与版本；清理 E1 文案
 
 **P1 — 治理闭环与企业采购**
@@ -2495,7 +2502,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P0-7 身份与时区基线（修改密码、OIDC 绑定 UI、TOTP MFA、全站按租户 `timezone` 展示时间），验收口径见 PRD §11.6.2；P0-8 剩余生产文案清理随 P0-7 收口。
+**下一轮建议**：P0-8 文案与环境状态（生产/登录态下不出现 DEV MODE/无登录文案、显示真实认证状态与版本、清理 E1 文案）；之后进入 P1 治理闭环，优先级见 PRD §11.6.3。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 
@@ -2523,6 +2530,7 @@ npm run build
 - [x] 审计中心 P0-4（§9.70：租户审计 API + 时间/类型/actor/resource/项目过滤 + 分页/facets + before/after + CSV 导出 + auditor 只读门 + 截图 40/41 + 手册 08/10 章）
 - [x] 通知中心 P0-5（§9.71：通知表/迁移 0024 + 六类事件写入 + 审批人/发起人收件解析 + 列表/未读/标记已读 API + 铃铛徽标与通知页 + 截图 42/43 + 手册 08/10 章）
 - [x] 数据出口 P0-6（§9.72：`iter_export` 共享筛选/排序 + 流式 CSV + `/export.csv` 端点 + 导出按钮 + 统一下载 helper/BFF 流式透传 + 截图 44 + 手册 04/09/10 章）
+- [x] 身份与时区基线 P0-7（§9.73：迁移 0025 + 改密码/TOTP MFA/恢复码/OIDC 绑定 + 登录挑战与 BFF Cookie + 租户时区贯通全站 + 截图 45 + 手册 08/09/10 章）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：

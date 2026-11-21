@@ -112,6 +112,24 @@ curl -X POST "http://localhost:8000/api/v1/tenants/{tenant_id}/support-grants/{g
 
 **API**：`GET /api/v1/tenants/{tenant_id}/notifications`（`unreadOnly` / `limit` / `offset`，响应含 `unread` 计数）、`POST /api/v1/tenants/{tenant_id}/notifications/{notification_id}/read`、`POST /api/v1/tenants/{tenant_id}/notifications/read-all`。
 
+## 账号安全：密码、MFA 与 OIDC 绑定
+
+**Settings → 我的账号** 集中管理登录方式（需要真实登录；开发模式无用户记录，因此页面会给出提示）。
+
+- **修改密码**：填写当前密码与新密码（至少 12 位）。当前密码错误返回 400 `INVALID_CURRENT_PASSWORD`；成功后其他设备的登录态仍有效，可在「会话」列表逐个撤销。
+- **双因素认证（TOTP）**：点「启用 MFA」→ 用验证器 App 扫描 URI 或输入密钥 → 填 6 位验证码确认。启用后登录变成两步：密码正确先返回 `mfaRequired` 与挑战令牌，页面自动切到验证码输入；输错验证码不会消耗挑战令牌，可重试。**10 个恢复码只在启用/重新生成时显示一次**，平台只存 SHA-256 哈希；每个恢复码只能登录一次。关闭 MFA 需要验证码或恢复码。
+- **OIDC 绑定**：配置了 `OIDC_*` 后，账号页列出已绑定的外部身份，并可将 IdP 签发的 ID Token 绑定到当前账号；**IdP 邮箱必须与账号邮箱完全一致**，否则 400 `OIDC_EMAIL_CONFLICT`。`/me` 的 `mfaEnabled` / `oidcLinked` 标志供 UI 直接读取。
+
+**API**：`POST /api/v1/auth/change-password`、`GET/POST /api/v1/auth/mfa/{status,setup,enable,disable,recovery-codes}`、`POST /api/v1/auth/mfa/verify`（与 `/login` 的 `MfaRequiredResponse` 配套）、`GET /api/v1/auth/oidc/identities`。所有身份变更写租户级审计（`user.password_changed`、`user.mfa_enabled/disabled`、`user.oidc_bound`）。
+
+## 租户时区
+
+租户的 `timezone`（IANA 名称，如 `Asia/Shanghai`）现在贯穿 Web 时间展示：布局层解析租户时区并下发给服务端单元格与客户端组件，`formatDateTime(value, timeZone)` 统一输出本地时间与时区缩写（不再固定 UTC）。无效时区自动回退 UTC；跨时区团队不再看到错误的「今天/昨天」。
+
+![按租户时区展示的审计时间](./images/45-tenant-timezone.png)
+
+**API**：`/api/v1/projects` 与 dev context 的租户对象都带 `tenantTimezone` / `timezone` 字段，Web 读链无需额外探测。
+
 ---
 
 回到[手册目录](./README.md)。

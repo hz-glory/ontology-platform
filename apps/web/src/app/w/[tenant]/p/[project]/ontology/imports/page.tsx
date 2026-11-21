@@ -36,6 +36,7 @@ export default async function ImportListPage({ params, searchParams }: ImportLis
   const { tenant, project } = await params;
   const sp = await searchParams;
   const context = await getDevContext(tenant, project);
+  const timezone = context.tenant.timezone || "UTC";
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
   const status = first(sp.status) ?? "";
   const limit = clampInt(first(sp.limit), 20, 1, 100);
@@ -178,7 +179,7 @@ export default async function ImportListPage({ params, searchParams }: ImportLis
                         ) : null}
                       </td>
                       <td className="py-3 pr-3 text-xs text-ink/50">
-                        {formatDateTime(job.createdAt)}
+                        {formatDateTime(job.createdAt, timezone)}
                       </td>
                       <td className="py-3">
                         <Link

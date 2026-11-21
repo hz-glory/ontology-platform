@@ -1,5 +1,6 @@
 "use client";
 
+import { useTimezone } from "@/components/workspace/TimezoneProvider";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
@@ -21,6 +22,7 @@ const cardBase =
   "w-full rounded-xl border p-4 text-left transition duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40";
 
 export function LineageBoard({ lineage }: LineageBoardProps) {
+  const timezone = useTimezone();
   const [connectionId, setConnectionId] = useState<string | null>(null);
   const [datasetId, setDatasetId] = useState<string | null>(null);
   const [objectTypeName, setObjectTypeName] = useState<string | null>(null);
@@ -261,6 +263,7 @@ function ConnectionCard({
   dimmed: boolean;
   onClick: () => void;
 }) {
+  const timezone = useTimezone();
   const mapped = connection.datasets.reduce(
     (total, dataset) => total + dataset.objectTypes.length,
     0,
@@ -285,7 +288,7 @@ function ConnectionCard({
         <Badge>{mapped} 对象</Badge>
       </div>
       <p className="mt-3 text-[11px] text-ink/40">
-        最近测试 {formatDateTime(connection.lastTestedAt)}
+        最近测试 {formatDateTime(connection.lastTestedAt, timezone)}
       </p>
       {connection.lastError ? (
         <p className="mt-1 line-clamp-2 text-[11px] text-rose-600">{connection.lastError}</p>
@@ -307,6 +310,7 @@ function DatasetCard({
   dimmed: boolean;
   onClick: () => void;
 }) {
+  const timezone = useTimezone();
   return (
     <button
       type="button"
@@ -333,7 +337,7 @@ function DatasetCard({
         )}
       </div>
       <p className="mt-3 text-[11px] text-ink/40">
-        来源 {connectionName} · 剖析 {formatDateTime(dataset.lastProfiledAt)}
+        来源 {connectionName} · 剖析 {formatDateTime(dataset.lastProfiledAt, timezone)}
       </p>
     </button>
   );
@@ -354,6 +358,7 @@ function ObjectTypeCard({
   dimmed: boolean;
   onClick: () => void;
 }) {
+  const timezone = useTimezone();
   return (
     <button
       type="button"
@@ -386,7 +391,7 @@ function ObjectTypeCard({
         </Badge>
       </div>
       <p className="mt-3 text-[11px] text-ink/40">
-        来源 {connectionName} · {datasetName} · 同步 {formatDateTime(objectType.lastSyncedAt)}
+        来源 {connectionName} · {datasetName} · 同步 {formatDateTime(objectType.lastSyncedAt, timezone)}
       </p>
       <div className="mt-3 border-t border-ink/5 pt-2">
         <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink/35">

@@ -26,6 +26,7 @@ type OntologyPageProps = {
 export default async function OntologyOverviewPage({ params }: OntologyPageProps) {
   const { tenant, project } = await params;
   const context = await getDevContext(tenant, project);
+  const timezone = context.tenant.timezone || "UTC";
   const versions = await getVersions(context.project.id);
   const published = findVersion(versions, "published");
   const draft = findVersion(versions, "draft");
@@ -221,7 +222,7 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
           value={published ? `v${published.version}` : "—"}
           detail={
             published
-              ? `revision ${published.revision} · ${formatDateTime(published.publishedAt)}`
+              ? `revision ${published.revision} · ${formatDateTime(published.publishedAt, timezone)}`
               : "尚无 published 版本"
           }
           tone={published ? "success" : "warning"}
@@ -298,7 +299,7 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
                     {formatChangeSummary(version.changeSummary)}
                   </p>
                   <p className="shrink-0 text-xs text-ink/35">
-                    {formatDateTime(version.publishedAt ?? version.createdAt)}
+                    {formatDateTime(version.publishedAt ?? version.createdAt, timezone)}
                   </p>
                 </li>
               ))}

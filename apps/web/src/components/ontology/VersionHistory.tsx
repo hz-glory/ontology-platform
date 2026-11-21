@@ -1,5 +1,6 @@
 "use client";
 
+import { useTimezone } from "@/components/workspace/TimezoneProvider";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -23,6 +24,7 @@ export function VersionHistory({
   versions,
   draftRevision,
 }: VersionHistoryProps) {
+  const timezone = useTimezone();
   const router = useRouter();
   const [result, setResult] = useState<RollbackVersionResult | null>(null);
   const [pendingVersion, setPendingVersion] = useState<number | null>(null);
@@ -159,10 +161,10 @@ export function VersionHistory({
                     {version.revision}
                   </td>
                   <td className="px-5 py-4 text-xs text-ink/55">
-                    {formatDateTime(version.createdAt)}
+                    {formatDateTime(version.createdAt, timezone)}
                   </td>
                   <td className="px-5 py-4 text-xs text-ink/55">
-                    {formatDateTime(version.publishedAt)}
+                    {formatDateTime(version.publishedAt, timezone)}
                   </td>
                   <td className="max-w-md px-5 py-4 text-xs leading-5 text-ink/55">
                     {formatChangeSummary(version.changeSummary)}

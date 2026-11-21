@@ -150,14 +150,16 @@ function JsonBlock({
 function EventRow({
   event,
   projectName,
+  timeZone,
 }: {
   event: AuditEvent;
   projectName: string;
+  timeZone: string;
 }) {
   return (
     <details className="group border-b border-ink/5 last:border-0">
       <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,10.5rem)_minmax(0,1.2fr)_minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,7rem)_1.5rem] items-center gap-3 px-4 py-3 text-sm transition hover:bg-ink/[0.02]">
-        <span className="truncate text-xs text-ink/55">{formatDateTime(event.createdAt)}</span>
+        <span className="truncate text-xs text-ink/55">{formatDateTime(event.createdAt, timeZone)}</span>
         <span className="min-w-0 truncate">
           <Badge tone={eventTone(event.eventType)}>{event.eventType}</Badge>
         </span>
@@ -214,6 +216,7 @@ export default async function AuditSettingsPage({ params, searchParams }: PagePr
   const { tenant: tenantSlug } = await params;
   const query = await searchParams;
   const tenant = await getSettingsTenant(tenantSlug);
+  const timezone = tenant.timezone || "UTC";
 
   if (!canAudit(tenant.role)) {
     return (
@@ -425,7 +428,7 @@ export default async function AuditSettingsPage({ params, searchParams }: PagePr
                   projectName={
                     event.projectId ? projectNames.get(event.projectId) ?? event.projectId : "—"
                   }
-                />
+                 timeZone={timezone} />
               ))}
             </div>
           )}

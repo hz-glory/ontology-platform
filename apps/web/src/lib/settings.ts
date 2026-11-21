@@ -80,6 +80,21 @@ export type AccountProfile = {
   displayName: string | null;
   status: string;
   emailVerifiedAt: string | null;
+  mfaEnabled: boolean;
+  oidcLinked: boolean;
+};
+
+export type MfaStatus = {
+  enabled: boolean;
+  recoveryCodesRemaining: number;
+};
+
+export type OidcIdentity = {
+  id: string;
+  issuer: string;
+  subject: string;
+  boundEmail: string | null;
+  createdAt: string;
 };
 
 export type SupportGrant = {
@@ -252,6 +267,18 @@ export async function getAccountProfile(): Promise<AccountProfile> {
 
 export async function getAccountSessions(): Promise<AccountSession[]> {
   return settingsGet<AccountSession[]>("/api/v1/auth/me/sessions");
+}
+
+export async function getMfaStatus(): Promise<MfaStatus> {
+  return settingsGet<MfaStatus>("/api/v1/auth/mfa/status");
+}
+
+export async function getOidcIdentities(): Promise<OidcIdentity[]> {
+  return settingsGet<OidcIdentity[]>("/api/v1/auth/oidc/identities");
+}
+
+export async function getOidcStatus(): Promise<{ enabled: boolean }> {
+  return settingsGet<{ enabled: boolean }>("/api/v1/auth/oidc/status");
 }
 
 export async function getSupportGrants(tenantId: string): Promise<SupportGrant[]> {

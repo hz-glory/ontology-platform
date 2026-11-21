@@ -62,6 +62,7 @@ export default async function ProjectHomePage({ params }: ProjectHomeProps) {
     throw error;
   }
 
+  const timezone = context.tenant.timezone || "UTC";
   const projectId = context.project.id;
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
 
@@ -317,7 +318,7 @@ export default async function ProjectHomePage({ params }: ProjectHomeProps) {
                           {execution.requestedBy}
                         </td>
                         <td className="py-2.5 text-xs text-ink/50">
-                          {formatDateTime(execution.createdAt)}
+                          {formatDateTime(execution.createdAt, timezone)}
                         </td>
                       </tr>
                     ))}
@@ -357,7 +358,7 @@ export default async function ProjectHomePage({ params }: ProjectHomeProps) {
               </dl>
               <p className="mt-4 text-xs leading-5 text-ink/45">
                 {published
-                  ? `发布于 ${formatDateTime(published.createdAt)}`
+                  ? `发布于 ${formatDateTime(published.createdAt, timezone)}`
                   : "发布后对象数据与动作才会对外可用。"}
               </p>
             </div>

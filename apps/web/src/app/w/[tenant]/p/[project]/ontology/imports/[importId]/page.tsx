@@ -36,6 +36,7 @@ type ImportDetailPageProps = {
 export default async function ImportDetailPage({ params }: ImportDetailPageProps) {
   const { tenant, project, importId } = await params;
   const context = await getDevContext(tenant, project);
+  const timezone = context.tenant.timezone || "UTC";
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
 
   let job: ImportJob;
@@ -186,10 +187,10 @@ export default async function ImportDetailPage({ params }: ImportDetailPageProps
             <Row label="对象类型" value={<span className="font-mono">{job.objectType}</span>} />
             <Row label="写入模式" value={job.mode} />
             <Row label="发起人" value={job.requestedBy ?? "—"} />
-            <Row label="创建时间" value={formatDateTime(job.createdAt)} />
-            <Row label="开始时间" value={formatDateTime(job.startedAt)} />
-            <Row label="结束时间" value={formatDateTime(job.finishedAt)} />
-            <Row label="文件保留至" value={formatDateTime(job.expiresAt)} />
+            <Row label="创建时间" value={formatDateTime(job.createdAt, timezone)} />
+            <Row label="开始时间" value={formatDateTime(job.startedAt, timezone)} />
+            <Row label="结束时间" value={formatDateTime(job.finishedAt, timezone)} />
+            <Row label="文件保留至" value={formatDateTime(job.expiresAt, timezone)} />
             <Row label="关系链接" value={`${linksCreated} 创建 · ${linkErrors} 错误`} />
           </dl>
 

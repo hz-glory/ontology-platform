@@ -38,6 +38,7 @@ export default async function ApprovalsPage({ params, searchParams }: ApprovalsP
   const { tenant, project } = await params;
   const sp = await searchParams;
   const context = await getDevContext(tenant, project);
+  const timezone = context.tenant.timezone || "UTC";
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
   const limit = clampInt(single(sp.limit), 50, 1, 200);
   const offset = clampInt(single(sp.offset), 0, 0, 1_000_000);
@@ -124,7 +125,7 @@ export default async function ApprovalsPage({ params, searchParams }: ApprovalsP
                       </div>
                       <p className="text-xs text-ink/55">
                         申请人 {approval.requestedBy} ·{" "}
-                        {formatDateTime(execution.createdAt)}
+                        {formatDateTime(execution.createdAt, timezone)}
                         {execution.target ? (
                           <>
                             {" · 目标 "}
@@ -151,7 +152,7 @@ export default async function ApprovalsPage({ params, searchParams }: ApprovalsP
                           <span>组：{approval.requiredGroups.join("、")}</span>
                         ) : null}
                         {timeoutInfo ? (
-                          <span>{timeoutText(timeoutInfo)}</span>
+                          <span>{timeoutText(timeoutInfo, timezone)}</span>
                         ) : approval.timeout ? (
                           <span>超时窗口 {approval.timeout}（无法解析）</span>
                         ) : null}

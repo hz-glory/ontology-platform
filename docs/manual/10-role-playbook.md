@@ -21,6 +21,7 @@
 
 - **看数据**：对象浏览器支持搜索、分面过滤、保存视图（[04](./04-object-data.md)）。常用筛选组合可保存为**项目级视图**（团队成员可复用），不用每次重新点。
 - **导数据**：对象列表右上角的**导出 CSV** 按当前搜索/筛选/排序与列配置下载全部匹配对象（不限于当前页），后端流式产出，2 万行也能直接下载（[04](./04-object-data.md#csv-导出)）。
+- **账号安全**：Settings → 我的账号可自助改密码、开启 TOTP MFA（验证码 + 一次性恢复码）、绑定 OIDC 身份；开启 MFA 后登录需先输密码再输验证码（[08](./08-auth-and-org.md#账号安全密码mfa-与-oidc-绑定)）。
 - **跑动作**：在对象详情页选动作 → 先**预览**（看规则、副作用、警告，不落数据）→ 提交（[05](./05-actions-governance.md)）。普通动作立即执行；高风险动作进审批箱，等人批。同类动作要批量处理多个对象时，可用批量 API（`POST /actions/{type}/batch`，每个对象独立执行与审计，[05](./05-actions-governance.md#批量执行对象批量动作)）。
 - **等审批**：审批箱里能看到你提交的项——风险等级、预计到期、已投几票。**申请人不能批准自己的高风险动作**（SELF_APPROVAL_FORBIDDEN）；如果超时窗口到了还没人批，系统会自动取消并写审计，你需要重新提交。
 
@@ -81,7 +82,7 @@
 
 ## API 与集成开发者
 
-- **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——119 个端点全部可在线调试（[09](./09-api-and-mcp.md)）。
+- **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——127 个端点全部可在线调试（[09](./09-api-and-mcp.md)）。
 - **开发者控制台**：Settings · 开发者（`/w/{tenant}/settings/developer`）——创建/撤销 API Key、复制 MCP 配置、导出 OpenAPI/本体 schema，并在线调用 `query_objects` 等工具验证权限（[09](./09-api-and-mcp.md)）。
 - **认证**：用户走 Bearer JWT；机器对机器走 `X-API-Key`（owner/admin 在开发者控制台签发，scope 限权）。**两种凭证不可混用**（同请求都带会 401）。三种 scope：`read`（只读）、`write`（写 + 动作）、`data:write`（Agent 数据录入：只写对象、不能执行动作）。scope 不足返回 403 `SCOPE_REQUIRED`。
 - **MCP**：Agent / LLM 客户端通过 MCP 工具服务（端口 8001）调用平台能力，走同一套动作契约与权限门（[09](./09-api-and-mcp.md)）。`create_object` / `update_object` 两个写工具带幂等键和乐观锁，适合 Agent 把数据录进本体。

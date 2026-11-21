@@ -131,6 +131,8 @@ class DevTenantResponse(ApiModel):
     id: uuid.UUID
     slug: str
     name: str
+    timezone: str = "UTC"
+    locale: str = "en"
 
 
 class DevProjectResponse(ApiModel):

@@ -9,17 +9,23 @@ resolution those tasks will wire in.
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import hmac
 import re
 import secrets
+import struct
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
 import jwt as pyjwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
+from cryptography.fernet import Fernet
+from cryptography.fernet import InvalidToken as FernetInvalidToken
 from email_validator import EmailNotValidError, validate_email
 from sqlalchemy import delete, func, select, update
 
@@ -47,6 +53,7 @@ from odp_db.models import (
     SupportGrant,
     Tenant,
     User,
+    UserIdentity,
 )
 
 _SESSION_AUDIT_RESOURCE = "session"
@@ -120,6 +127,39 @@ class InvalidToken(AuthServiceError):
         super().__init__("token is invalid, expired, or already used")
 
 
+class MfaError(AuthServiceError):
+    """TOTP enrollment/verification failures (P0-7)."""
+
+    code = "MFA_INVALID_CODE"
+    status_code = 400
+
+    def __init__(self, message: str = "invalid TOTP code or recovery code") -> None:
+        super().__init__(message)
+
+
+class MfaNotEnabled(MfaError):
+    code = "MFA_NOT_ENABLED"
+
+
+class MfaAlreadyEnabled(MfaError):
+    code = "MFA_ALREADY_ENABLED"
+    status_code = 409
+
+
+class InvalidCurrentPassword(AuthServiceError):
+    code = "INVALID_CURRENT_PASSWORD"
+    status_code = 400
+
+
+@dataclass(frozen=True, slots=True)
+class MfaChallenge:
+    """Password verified, but a second factor must be supplied before a session."""
+
+    challenge_token: str
+    user_id: uuid.UUID
+    email: str
+
+
 @dataclass(frozen=True, slots=True)
 class AcceptInvitationResult:
     """Outcome of ``accept_invitation``; a session is issued to new users only."""
@@ -154,6 +194,26 @@ def _sha256_hex(token: str) -> str:
 def _slugify(raw: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", raw.strip().lower()).strip("-")
     return slug
+
+
+def _totp_code(secret: str, counter: int) -> str:
+    """RFC 6238 TOTP/SHA-1, 6 digits, 30-second step (no runtime dependency)."""
+
+    padded = secret + "=" * (-len(secret) % 8)
+    key = base64.b32decode(padded, casefold=True)
+    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    binary = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
+    return f"{binary % 1_000_000:06d}"
+
+
+def _totp_valid(secret: str, code: str) -> bool:
+    if not re.fullmatch(r"\d{6}", code):
+        return False
+    counter = int(datetime.now(UTC).timestamp()) // 30
+    return any(
+        hmac.compare_digest(_totp_code(secret, counter + delta), code) for delta in (-1, 0, 1)
+    )
 
 
 class AuthService:
@@ -256,7 +316,7 @@ class AuthService:
         password: str,
         ip: str | None = None,
         user_agent: str | None = None,
-    ) -> SessionIssued:
+    ) -> SessionIssued | MfaChallenge:
         normalized = self._normalize_email(email)
         self._enforce_rate_limit(normalized, ip)
 
@@ -270,6 +330,10 @@ class AuthService:
             raise InvalidCredentials()
         if user.status == UserStatus.DISABLED.value:
             raise AccountDisabled("account is disabled")
+
+        if user.mfa_enabled:
+            challenge = self._issue_auth_token(user.id, AuthTokenType.MFA_CHALLENGE)
+            return MfaChallenge(challenge_token=challenge, user_id=user.id, email=normalized)
 
         tenant_id = self._primary_tenant_id(user)
         issued = self._issue_session(user, tenant_id=tenant_id, audit=True, ip=ip, ua=user_agent)
@@ -634,6 +698,188 @@ class AuthService:
         self.session.flush()
         return user
 
+    # -- identity baseline: password, TOTP MFA, OIDC bindings (P0-7) -----------
+
+    def change_password(
+        self, principal: Principal, current_password: str, new_password: str
+    ) -> None:
+        """Change a user's own password after verifying the current one."""
+
+        user = self._user_of(principal)
+        if user.password_hash is None or not self._verify_password(user, current_password):
+            raise InvalidCurrentPassword("current password is incorrect")
+        self._validate_password(new_password)
+        user.password_hash = self.hasher.hash(new_password)
+        self._audit_identity(user, "user.password_changed", {"selfService": True})
+
+    def mfa_status(self, principal: Principal) -> dict[str, Any]:
+        user = self._user_of(principal)
+        return {
+            "enabled": bool(user.mfa_enabled),
+            "recoveryCodesRemaining": len(user.mfa_recovery_codes or []),
+        }
+
+    def mfa_setup(self, principal: Principal) -> dict[str, str]:
+        """Generate a pending secret; MFA is not active until ``mfa_enable``."""
+
+        user = self._user_of(principal)
+        if user.mfa_enabled:
+            raise MfaAlreadyEnabled("MFA is already enabled")
+        secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+        user.mfa_secret = self._encrypt_secret(secret)
+        self.session.flush()
+        label = quote(user.email, safe="")
+        return {
+            "secret": secret,
+            "otpauthUri": (
+                f"otpauth://totp/ODP:{label}?secret={secret}"
+                "&issuer=ODP&algorithm=SHA1&digits=6&period=30"
+            ),
+        }
+
+    def mfa_enable(self, principal: Principal, code: str) -> list[str]:
+        user = self._user_of(principal)
+        secret = self._decrypt_secret(user)
+        if not _totp_valid(secret, code):
+            raise MfaError()
+        if user.mfa_enabled:
+            raise MfaAlreadyEnabled("MFA is already enabled")
+        codes = self._new_recovery_codes()
+        user.mfa_recovery_codes = [self._recovery_hash(code) for code in codes]
+        user.mfa_enabled = True
+        self._audit_identity(user, "user.mfa_enabled", {"recoveryCodes": len(codes)})
+        return codes
+
+    def mfa_disable(self, principal: Principal, code: str) -> None:
+        user = self._user_of(principal)
+        self._verify_second_factor(user, code)
+        user.mfa_enabled = False
+        user.mfa_secret = None
+        user.mfa_recovery_codes = []
+        self._audit_identity(user, "user.mfa_disabled", {})
+
+    def regenerate_recovery_codes(self, principal: Principal, code: str) -> list[str]:
+        user = self._user_of(principal)
+        self._verify_second_factor(user, code)
+        codes = self._new_recovery_codes()
+        user.mfa_recovery_codes = [self._recovery_hash(item) for item in codes]
+        self._audit_identity(user, "user.mfa_recovery_codes_regenerated", {})
+        return codes
+
+    def verify_mfa(
+        self,
+        challenge_token: str,
+        *,
+        code: str | None = None,
+        recovery_code: str | None = None,
+        ip: str | None = None,
+        user_agent: str | None = None,
+    ) -> SessionIssued:
+        """Exchange a verified password challenge for a session."""
+
+        row = self.session.scalar(
+            select(AuthToken).where(
+                AuthToken.token_hash == _sha256_hex(challenge_token),
+                AuthToken.type == AuthTokenType.MFA_CHALLENGE.value,
+            )
+        )
+        if row is None or row.consumed_at is not None or row.expires_at <= datetime.now(UTC):
+            raise InvalidToken()
+        user = self.session.get(User, row.user_id)
+        if user is None or not user.mfa_enabled:
+            raise InvalidToken()
+        if recovery_code:
+            hashed = self._recovery_hash(recovery_code.strip().upper())
+            codes = list(user.mfa_recovery_codes or [])
+            if hashed not in codes:
+                raise MfaError()
+            codes.remove(hashed)
+            user.mfa_recovery_codes = codes
+        elif code:
+            if not _totp_valid(self._decrypt_secret(user), code):
+                raise MfaError()
+        else:
+            raise MfaError()
+        row.consumed_at = datetime.now(UTC)
+        self.session.flush()
+        return self._issue_session(
+            user,
+            tenant_id=self._primary_tenant_id(user),
+            audit=True,
+            ip=ip,
+            ua=user_agent,
+        )
+
+    def oidc_identities(self, principal: Principal) -> list[UserIdentity]:
+        """Bound external identities shown in account settings."""
+
+        user = self._user_of(principal)
+        return list(
+            self.session.scalars(
+                select(UserIdentity)
+                .where(UserIdentity.user_id == user.id)
+                .order_by(UserIdentity.created_at)
+            )
+        )
+
+    # -- MFA internals ---------------------------------------------------------
+
+    def _fernet(self) -> Fernet:
+        key = base64.urlsafe_b64encode(
+            hashlib.sha256(f"{self.settings.jwt_secret}:totp-mfa".encode()).digest()
+        )
+        return Fernet(key)
+
+    def _encrypt_secret(self, secret: str) -> str:
+        return self._fernet().encrypt(secret.encode("ascii")).decode("ascii")
+
+    def _decrypt_secret(self, user: User) -> str:
+        if not user.mfa_secret:
+            raise MfaNotEnabled("MFA is not enrolled")
+        try:
+            return self._fernet().decrypt(user.mfa_secret.encode("ascii")).decode("ascii")
+        except FernetInvalidToken as exc:
+            raise MfaNotEnabled("MFA secret cannot be decrypted") from exc
+
+    @staticmethod
+    def _recovery_hash(code: str) -> str:
+        return _sha256_hex(code.strip().upper())
+
+    @staticmethod
+    def _new_recovery_codes() -> list[str]:
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        return [
+            "-".join("".join(secrets.choice(alphabet) for _ in range(5)) for _ in range(2))
+            for _ in range(10)
+        ]
+
+    def _verify_second_factor(self, user: User, code: str) -> None:
+        if not user.mfa_enabled:
+            raise MfaNotEnabled("MFA is not enabled")
+        stripped = code.strip().upper()
+        if "-" in stripped:
+            hashed = self._recovery_hash(stripped)
+            codes = list(user.mfa_recovery_codes or [])
+            if hashed not in codes:
+                raise MfaError()
+            codes.remove(hashed)
+            user.mfa_recovery_codes = codes
+            return
+        if not _totp_valid(self._decrypt_secret(user), stripped):
+            raise MfaError()
+
+    def _audit_identity(self, user: User, event_type: str, metadata: dict[str, Any]) -> None:
+        tenant_id = self._primary_tenant_id(user)
+        if tenant_id is None:
+            return
+        self._audit(
+            tenant_id=tenant_id,
+            event_type=event_type,
+            resource_type="user",
+            resource_id=str(user.id),
+            metadata=metadata,
+        )
+
     def create_invitation(
         self,
         *,
@@ -859,6 +1105,7 @@ class AuthService:
             AuthTokenType.EMAIL_VERIFICATION: self.settings.email_verification_ttl,
             AuthTokenType.PASSWORD_RESET: self.settings.password_reset_ttl,
             AuthTokenType.INVITATION: self.settings.invitation_ttl,
+            AuthTokenType.MFA_CHALLENGE: min(self.settings.password_reset_ttl, 300),
         }[type_]
         self.session.add(
             AuthToken(

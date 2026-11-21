@@ -60,6 +60,51 @@ class TokenResponse(ApiModel):
     roles: list[str]
 
 
+class MfaRequiredResponse(ApiModel):
+    """Password was valid; a TOTP/recovery code is required to issue a session."""
+
+    mfa_required: bool = True
+    challenge_token: str = Field(min_length=16, max_length=512)
+    email: str
+
+
+class MfaVerifyRequest(ApiModel):
+    challenge_token: str = Field(min_length=16, max_length=512)
+    code: str | None = Field(default=None, max_length=6)
+    recovery_code: str | None = Field(default=None, max_length=64)
+
+
+class MfaSetupResponse(ApiModel):
+    secret: str
+    otpauth_uri: str
+
+
+class MfaCodeRequest(ApiModel):
+    code: str = Field(min_length=6, max_length=64)
+
+
+class MfaRecoveryCodesResponse(ApiModel):
+    recovery_codes: list[str]
+
+
+class MfaStatusResponse(ApiModel):
+    enabled: bool
+    recovery_codes_remaining: int
+
+
+class ChangePasswordRequest(ApiModel):
+    current_password: str = Field(min_length=1, max_length=255)
+    new_password: str = Field(min_length=1, max_length=255)
+
+
+class OidcIdentityResponse(ApiModel):
+    id: uuid.UUID
+    issuer: str
+    subject: str
+    bound_email: str | None
+    created_at: datetime
+
+
 class MeResponse(ApiModel):
     id: uuid.UUID
     email: str
@@ -75,6 +120,9 @@ class MeResponse(ApiModel):
     grant_id: uuid.UUID | None = None
     grant_scopes: list[str] = Field(default_factory=list)
     grant_expires_at: datetime | None = None
+    # P0-7 identity baseline: account settings surface these as capability flags.
+    mfa_enabled: bool = False
+    oidc_linked: bool = False
 
 
 class UpdateMeRequest(ApiModel):

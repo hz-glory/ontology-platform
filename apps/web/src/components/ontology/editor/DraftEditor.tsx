@@ -1,5 +1,6 @@
 "use client";
 
+import { useTimezone } from "@/components/workspace/TimezoneProvider";
 import { useEffect, useState } from "react";
 import type { KeyboardEvent } from "react";
 
@@ -37,6 +38,7 @@ export function DraftEditor({
   initialUpdatedAt,
   initialPublishedVersion,
 }: DraftEditorProps) {
+  const timezone = useTimezone();
   const [yaml, setYaml] = useState(initialYaml);
   const [savedYaml, setSavedYaml] = useState(initialYaml);
   const [revision, setRevision] = useState(initialRevision);
@@ -229,7 +231,7 @@ export function DraftEditor({
         </Badge>
         <Badge tone={dirty ? "warning" : "success"}>{dirty ? "未保存" : "已同步"}</Badge>
         <span className="hidden text-xs text-ink/40 lg:inline">
-          最近保存 {formatDateTime(updatedAt)}
+          最近保存 {formatDateTime(updatedAt, timezone)}
         </span>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">

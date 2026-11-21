@@ -71,6 +71,8 @@ class ProjectView:
     tenant_id: uuid.UUID
     tenant_slug: str
     tenant_name: str
+    tenant_timezone: str
+    tenant_locale: str
     slug: str
     name: str
     description: str | None
@@ -267,6 +269,8 @@ class ProjectService:
             tenant_id=tenant.id,
             tenant_slug=tenant.slug,
             tenant_name=tenant.name,
+            tenant_timezone=tenant.timezone,
+            tenant_locale=tenant.locale,
             slug=project.slug,
             name=project.name,
             description=project.description,

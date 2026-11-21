@@ -1,5 +1,6 @@
 "use client";
 
+import { useTimezone } from "@/components/workspace/TimezoneProvider";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -46,6 +47,7 @@ export function BatchObjectTable({
   actions,
   sharedTypes,
 }: BatchObjectTableProps) {
+  const timezone = useTimezone();
   const router = useRouter();
   const selectable = actions.length > 0 && items.length > 0;
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -334,7 +336,7 @@ export function BatchObjectTable({
                     </td>
                   ))}
                   <td className="px-5 py-4 text-xs text-ink/45">
-                    {formatDateTime(item.updatedAt)}
+                    {formatDateTime(item.updatedAt, timezone)}
                   </td>
                 </tr>
               );

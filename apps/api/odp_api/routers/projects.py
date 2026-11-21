@@ -95,6 +95,8 @@ def _project_response(view: ProjectView) -> ProjectResponse:
         tenant_id=view.tenant_id,
         tenant_slug=view.tenant_slug,
         tenant_name=view.tenant_name,
+        tenant_timezone=view.tenant_timezone,
+        tenant_locale=view.tenant_locale,
         slug=view.slug,
         name=view.name,
         description=view.description,

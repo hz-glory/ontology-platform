@@ -17,6 +17,8 @@ class ProjectResponse(ApiModel):
     tenant_id: uuid.UUID
     tenant_slug: str
     tenant_name: str
+    tenant_timezone: str = "UTC"
+    tenant_locale: str = "en"
     slug: str
     name: str
     description: str | None
