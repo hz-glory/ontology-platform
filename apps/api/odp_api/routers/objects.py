@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
+from fastapi.responses import StreamingResponse
 
 from odp_api.dependencies import (
     IdempotencyKeyDep,
@@ -80,6 +82,44 @@ def list_objects_endpoint(
     )
 
 
+@router.get(
+    "/projects/{project_id}/objects/{object_type}/export.csv",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/csv": {}}, "description": "Filtered object list"}},
+)
+def export_objects_endpoint(
+    project_id: UUID,
+    object_type: str,
+    principal: PrincipalDep,
+    service: ObjectServiceDep,
+    query: Annotated[str | None, Query(alias="q", max_length=200)] = None,
+    filter_params: Annotated[list[str] | None, Query(alias="filter")] = None,
+    sort_params: Annotated[list[str] | None, Query(alias="sort")] = None,
+    columns: Annotated[str | None, Query(alias="cols", max_length=2000)] = None,
+) -> StreamingResponse:
+    filters = tuple(ObjectFilter.parse(item) for item in filter_params or [])
+    sorts = tuple(ObjectSort.parse(item) for item in sort_params or [])
+    requested_columns = tuple(item.strip() for item in (columns or "").split(",") if item.strip())
+    rows = service.iter_export(
+        project_id,
+        object_type,
+        principal,
+        query=query,
+        filters=filters,
+        sorts=sorts,
+        columns=requested_columns,
+    )
+    filename = f"{object_type}-{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}.csv"
+    return StreamingResponse(
+        rows,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.post(
     "/projects/{project_id}/objects/{object_type}/aggregate",
     response_model=ObjectAggregateResponse,
@@ -96,13 +136,11 @@ def aggregate_objects_endpoint(
         object_type,
         principal,
         filters=tuple(
-            ObjectFilter(item.property, item.operator, item.value)
-            for item in body.filters
+            ObjectFilter(item.property, item.operator, item.value) for item in body.filters
         ),
         group_by=tuple(body.group_by),
         metrics=tuple(
-            AggregateMetric(item.function, item.property, item.alias)
-            for item in body.metrics
+            AggregateMetric(item.function, item.property, item.alias) for item in body.metrics
         ),
         limit=body.limit,
         offset=body.offset,
@@ -127,8 +165,7 @@ def facet_objects_endpoint(
         principal,
         query=body.query,
         filters=tuple(
-            ObjectFilter(item.property, item.operator, item.value)
-            for item in body.filters
+            ObjectFilter(item.property, item.operator, item.value) for item in body.filters
         ),
         facets=tuple(body.facets),
         limit=body.limit,

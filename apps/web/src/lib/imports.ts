@@ -5,6 +5,8 @@
  * ``/api/backend`` proxy so the bearer stays in the httpOnly cookie.
  */
 
+import { backendDownloadHref } from "@/lib/downloads";
+
 export type ImportIssue = {
   code: string;
   message: string;
@@ -176,9 +178,11 @@ export async function cancelCsvImport(
 }
 
 export function importErrorsHref(projectId: string, importId: string): string {
-  return `/api/backend/v1/projects/${encodeURIComponent(
-    projectId,
-  )}/imports/${encodeURIComponent(importId)}/errors.csv`;
+  return backendDownloadHref(
+    `/v1/projects/${encodeURIComponent(projectId)}/imports/${encodeURIComponent(
+      importId,
+    )}/errors.csv`,
+  );
 }
 
 export function importProgress(job: ImportJob): {

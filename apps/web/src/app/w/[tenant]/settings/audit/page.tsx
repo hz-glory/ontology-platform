@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { Badge, Panel, type Tone } from "@/components/ontology/ui";
 import { SettingsShell } from "@/components/settings/SettingsShell";
+import { backendDownloadHref } from "@/lib/downloads";
 import { formatDateTime } from "@/lib/format";
 import {
   canAudit,
@@ -259,9 +260,10 @@ export default async function AuditSettingsPage({ params, searchParams }: PagePr
     params.set("page", String(target));
     return `/w/${tenantSlug}/settings/audit?${params.toString()}`;
   };
-  const exportHref = `/api/backend/v1/tenants/${tenant.id}/audit-events/export.csv${
-    exportQuery ? `?${exportQuery}` : ""
-  }`;
+  const exportHref = backendDownloadHref(
+    `/v1/tenants/${tenant.id}/audit-events/export.csv`,
+    new URLSearchParams(exportQuery),
+  );
 
   return (
     <SettingsShell tenantSlug={tenantSlug} active="audit">

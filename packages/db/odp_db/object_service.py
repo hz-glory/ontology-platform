@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import copy
+import csv
 import hashlib
+import io
 import json
 import re
 import uuid
@@ -19,6 +21,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     Numeric,
+    Select,
     String,
     Time,
     bindparam,
@@ -184,6 +187,8 @@ _FILTER_OPERATORS = frozenset({"eq", "neq", "in", "contains", "gt", "gte", "lt",
 _SORT_DIRECTIONS = frozenset({"asc", "desc"})
 _MAX_FILTERS = 5
 _MAX_SORTS = 2
+_EXPORT_BATCH = 500
+_EXPORT_SPECIAL_COLUMNS = {"primaryKey", "title", "updatedAt", "createdAt", "id"}
 _AGGREGATE_FUNCTIONS = frozenset({"count", "sum", "avg", "min", "max"})
 _MAX_AGGREGATE_METRICS = 10
 _MAX_GROUP_BY = 3
@@ -712,11 +717,7 @@ def _array_filter_expression(
 
     item_type = data_type.get("itemType")
     item_name = item_type.get("type") if isinstance(item_type, dict) else None
-    if (
-        not isinstance(item_name, str)
-        or item_name in _COMPLEX_TYPE_NAMES
-        or item_name == "shared"
-    ):
+    if not isinstance(item_name, str) or item_name in _COMPLEX_TYPE_NAMES or item_name == "shared":
         raise InvalidObjectQuery(
             "filtering is not supported for arrays of this item type",
             details=[{"field": field, "itemType": item_name}],
@@ -1025,7 +1026,11 @@ def _validate_group_by(
             )
         data_type = resolve_data_type(property_config.get("dataType"), shared_types)
         type_name = data_type.get("type")
-        if not isinstance(type_name, str) or type_name in _COMPLEX_TYPE_NAMES or type_name == "shared":
+        if (
+            not isinstance(type_name, str)
+            or type_name in _COMPLEX_TYPE_NAMES
+            or type_name == "shared"
+        ):
             raise InvalidAggregateQuery(
                 "group-by is not supported for this property type",
                 details=[{"field": name, "dataType": type_name}],
@@ -1157,6 +1162,22 @@ def _property_map(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Backward-compatible private alias used by existing object-service code."""
 
     return property_map(config)
+
+
+def _csv_value(value: Any) -> Any:
+    """Render an object property for CSV without losing structure."""
+
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return str(value)
+    return value
 
 
 def derived_property_map(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -1508,9 +1529,7 @@ def build_object_data(
                 data[name] = copy.deepcopy(property_config["default"])
     else:
         data = {
-            key: copy.deepcopy(value)
-            for key, value in existing.items()
-            if key not in derived_names
+            key: copy.deepcopy(value) for key, value in existing.items() if key not in derived_names
         }
         for name, value in supplied.items():
             property_config = properties.get(name)
@@ -1613,6 +1632,122 @@ class ObjectService:
         sorts: Sequence[ObjectSort] = (),
     ) -> ObjectPage:
         self._validate_page(limit, offset)
+        type_index, _, _, query_filters, order_by = self._prepare_list_query(
+            project_id,
+            object_type,
+            principal,
+            query=query,
+            filters=filters,
+            sorts=sorts,
+        )
+
+        total = self.session.scalar(
+            select(func.count()).select_from(ObjectRecord).where(*query_filters)
+        )
+        rows = self.session.scalars(
+            select(ObjectRecord)
+            .where(*query_filters)
+            .order_by(*order_by)
+            .limit(limit)
+            .offset(offset)
+        )
+        return ObjectPage(
+            items=tuple(
+                apply_view_derived(ObjectView.from_record(row), type_index.config_json)
+                for row in rows
+            ),
+            total=int(total or 0),
+            limit=limit,
+            offset=offset,
+        )
+
+    def iter_export(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        principal: Principal,
+        *,
+        query: str | None = None,
+        filters: Sequence[ObjectFilter] = (),
+        sorts: Sequence[ObjectSort] = (),
+        columns: Sequence[str] = (),
+    ) -> Iterator[str]:
+        """Stream the filtered object list as CSV.
+
+        Authorization and column validation run eagerly so the router can still
+        return 403/404/422 before the streaming response starts. The CSV always
+        starts with the primary key, then the requested list columns (the same
+        ``cols`` configuration the Web table uses), then ``updatedAt``.
+        """
+
+        type_index, properties, shared_types, query_filters, order_by = self._prepare_list_query(
+            project_id,
+            object_type,
+            principal,
+            query=query,
+            filters=filters,
+            sorts=sorts,
+        )
+        selected = self._export_columns(type_index, properties, shared_types, columns)
+        statement = (
+            select(ObjectRecord)
+            .where(*query_filters)
+            .order_by(*order_by)
+            .execution_options(yield_per=_EXPORT_BATCH)
+        )
+        return self._export_rows(statement, type_index.config_json, selected)
+
+    def _export_rows(
+        self,
+        statement: Select[Any],
+        type_config: dict[str, Any],
+        columns: Sequence[str],
+    ) -> Iterator[str]:
+        primary_key = str(type_config.get("primaryKey") or "")
+        title_key = str(type_config.get("titleKey") or primary_key)
+        include_title = bool(title_key) and title_key != primary_key
+        header = ["primaryKey"]
+        if include_title:
+            header.append("title")
+        header.extend(columns)
+        header.append("updatedAt")
+
+        buffer = io.StringIO(newline="")
+        writer = csv.writer(buffer, lineterminator="\n")
+        writer.writerow(header)
+        yield buffer.getvalue()
+        buffer.seek(0)
+        buffer.truncate(0)
+
+        record: ObjectRecord
+        for record in self.session.execute(statement).scalars():
+            view = apply_view_derived(ObjectView.from_record(record), type_config)
+            row: list[Any] = [view.primary_key]
+            if include_title:
+                row.append(view.title)
+            for column in columns:
+                row.append(_csv_value(view.data.get(column)))
+            row.append(view.updated_at.isoformat())
+            writer.writerow(row)
+            if buffer.tell() >= 64 * 1024:
+                yield buffer.getvalue()
+                buffer.seek(0)
+                buffer.truncate(0)
+
+        remaining = buffer.getvalue()
+        if remaining:
+            yield remaining
+
+    def _prepare_list_query(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        principal: Principal,
+        *,
+        query: str | None,
+        filters: Sequence[ObjectFilter],
+        sorts: Sequence[ObjectSort],
+    ) -> tuple[ObjectTypeIndex, dict[str, Any], dict[str, Any], list[Any], list[Any]]:
         require_role(principal, MEMBER_ROLES)
         project = self._project(project_id, principal)
         version = self._require_published(project)
@@ -1663,26 +1798,43 @@ class ObjectService:
                 order_by.append(rank.asc())
             order_by.append(ObjectRecord.updated_at.desc())
         order_by.extend([ObjectRecord.updated_at.desc(), ObjectRecord.primary_key.asc()])
+        return type_index, properties, shared_types, query_filters, order_by
 
-        total = self.session.scalar(
-            select(func.count()).select_from(ObjectRecord).where(*query_filters)
-        )
-        rows = self.session.scalars(
-            select(ObjectRecord)
-            .where(*query_filters)
-            .order_by(*order_by)
-            .limit(limit)
-            .offset(offset)
-        )
-        return ObjectPage(
-            items=tuple(
-                apply_view_derived(ObjectView.from_record(row), type_index.config_json)
-                for row in rows
-            ),
-            total=int(total or 0),
-            limit=limit,
-            offset=offset,
-        )
+    def _export_columns(
+        self,
+        type_index: ObjectTypeIndex,
+        properties: dict[str, Any],
+        shared_types: dict[str, Any],
+        columns: Sequence[str],
+    ) -> list[str]:
+        primary_key = str(type_index.config_json.get("primaryKey") or "")
+        title_key = str(type_index.config_json.get("titleKey") or primary_key)
+        excluded = {primary_key, title_key}
+        resolved: list[str] = []
+        for column in columns:
+            if column in excluded or column in resolved:
+                continue
+            if column not in properties:
+                raise InvalidObjectQuery(
+                    f"unknown export column: {column}",
+                    details=[{"field": column}],
+                )
+            resolved.append(column)
+        if columns:
+            return resolved
+
+        for name, config in properties.items():
+            if name in excluded or name in resolved:
+                continue
+            if isinstance(config.get("derived"), dict):
+                continue
+            data_type = resolve_data_type(config.get("dataType"), shared_types)
+            if isinstance(data_type, dict) and data_type.get("type") == "json":
+                continue
+            resolved.append(name)
+            if len(resolved) == 5:
+                break
+        return resolved
 
     def aggregate_objects(
         self,
@@ -1798,9 +1950,7 @@ class ObjectService:
         """Return value counts for up to three scalar properties."""
 
         if limit < 1 or limit > _MAX_FACET_LIMIT:
-            raise InvalidFacetQuery(
-                f"facet limit must be between 1 and {_MAX_FACET_LIMIT}"
-            )
+            raise InvalidFacetQuery(f"facet limit must be between 1 and {_MAX_FACET_LIMIT}")
         require_role(principal, MEMBER_ROLES)
         project = self._project(project_id, principal)
         version = self._require_published(project)
@@ -1927,7 +2077,9 @@ class ObjectService:
         if minimum is None or maximum is None:
             return ()
         total_count = self.session.scalar(
-            select(func.count()).select_from(ObjectRecord).where(
+            select(func.count())
+            .select_from(ObjectRecord)
+            .where(
                 *query_filters,
                 numeric.is_not(None),
             )
@@ -1954,9 +2106,7 @@ class ObjectService:
         bucket_counts: dict[int, int] = {}
         for row in rows:
             index = min(int(row._mapping["bucket"]), self._RANGE_BUCKET_COUNT)
-            bucket_counts[index] = bucket_counts.get(index, 0) + int(
-                row._mapping["facet_count"]
-            )
+            bucket_counts[index] = bucket_counts.get(index, 0) + int(row._mapping["facet_count"])
         width = (maximum - minimum) / self._RANGE_BUCKET_COUNT
         values: list[ObjectFacetValue] = []
         for index in sorted(bucket_counts):

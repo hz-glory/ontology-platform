@@ -7,6 +7,7 @@ import { ObjectFacets } from "@/components/ontology/data/ObjectFacets";
 import { SavedObjectViews } from "@/components/ontology/data/SavedObjectViews";
 import { Badge, EmptyState, PageHeader, Panel } from "@/components/ontology/ui";
 import { fetchObjectEntries, fetchObjectFacets, fetchObjectSets, isApiError } from "@/lib/api";
+import { backendDownloadHref } from "@/lib/downloads";
 import type {
   ObjectFacetResponse,
   ObjectListResponse,
@@ -165,6 +166,14 @@ export default async function ObjectDataPage({
   redirectParams.set("limit", String(limit));
   const listPath = `${basePath}/data/${encodeURIComponent(objectType.apiName)}`;
   const redirectTo = `${listPath}?${redirectParams.toString()}`;
+  const exportParams = new URLSearchParams(redirectParams);
+  exportParams.delete("limit");
+  const exportHref = backendDownloadHref(
+    `/v1/projects/${context.project.id}/objects/${encodeURIComponent(
+      objectType.apiName,
+    )}/export.csv`,
+    exportParams,
+  );
   const savedViewError = firstValue(sp.savedViewError);
   const risky = ["high", "critical"].includes(riskTier(objectType));
   const titleKey = objectType.titleKey || objectType.primaryKey;
@@ -195,6 +204,13 @@ export default async function ObjectDataPage({
           <>
             <Badge>{page.total} 条对象</Badge>
             <Badge tone={risky ? "warning" : "neutral"}>risk {riskTier(objectType)}</Badge>
+            <a
+              href={exportHref}
+              className="rounded-lg border border-ink/10 bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-ink/5"
+              title="按当前搜索、筛选、排序和列配置导出 CSV"
+            >
+              导出 CSV
+            </a>
             <Link
               href={`${basePath}/data`}
               className="rounded-lg border border-ink/10 bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-ink/5"

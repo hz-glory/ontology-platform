@@ -82,6 +82,20 @@
 2. `POST .../imports`（multipart：`file`、`objectType`、`mapping`、`mode`、`materializeLinks`）创建异步任务。
 3. `GET .../imports/{id}` 查进度与逐行错误；`POST .../imports/{id}/cancel` 取消；`GET .../imports/{id}/errors.csv` 下载错误行。
 
+## CSV 导出
+
+对象数据页右上角的**导出 CSV** 按当前视图下载全部匹配对象，不受分页限制：
+
+![按当前筛选导出 CSV](./images/44-object-export.png)
+
+- **与当前列配置一致**：导出列 = 主键 + 标题（标题键不同于主键时）+「配置列」面板选中的列（最多 5 列）+ `updatedAt`。列顺序与表格一致；复杂值以 JSON 字符串落盘。
+- **与当前查询一致**：搜索词 `q`、筛选 `filter`、排序 `sort` 全部透传，导出的是当前筛选下的完整结果，而非当前页。
+- **流式响应**：后端按 500 行一批从数据库游标产出，每积满 64 KB 刷出一块；Web 代理对 `text/csv` 直接透传响应流，不整体缓冲。实测 2 万行对象约 1.9 MB / 4 秒完成下载。
+- **权限一致**：导出复用对象列表的同一套角色与项目门禁；未知列返回 400 `INVALID_FILTER`，跨项目仍是 404。
+- **同一套下载通道**：对象导出、审计导出（[08](./08-auth-and-org.md#审计中心)）与导入错误 CSV 都走 `/api/backend` 代理，链接由同一个 helper 生成，浏览器 token 始终留在 httpOnly Cookie 中。
+
+**REST API**：`GET /api/v1/projects/{project_id}/objects/{object_type}/export.csv?q=...&filter=...&sort=...&cols=...`。`cols` 为逗号分隔的属性 API 名；省略时回退到 schema 中的前 5 个非派生简单属性。
+
 ## 点击分面之后
 
 点击一个分面值（区间/多值/标量都一样）会把该条件追加到筛选列表并收窄结果；分面本身会基于新筛选重新计算——这就是分面导航（faceted navigation）：每点一次，剩下的选项都是「与当前选择兼容」的分布：

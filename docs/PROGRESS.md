@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-19
+> 最后更新：2026-11-21
 
 ## 1. 当前状态
 
@@ -20,6 +20,12 @@
 
 
 ### 本轮已完成
+
+- **数据出口（2026-11-21，§9.72，P0-6）**：
+  - **服务** `packages/db/odp_db/object_service.py`：抽出 `_prepare_list_query` 让列表与导出共享角色/项目/published/类型检查、筛选与排序校验；新增 `iter_export` 以 `yield_per=500` 流式产出 CSV，授权与列校验在流开始前完成（403/404/400 正常返回）。导出列 = 主键 + 标题（标题键≠主键时）+ `cols` 配置列 + `updatedAt`；复杂值落 JSON 字符串，64 KB 刷出一块；未提供 `cols` 时回退 schema 前 5 个非派生简单属性。
+  - **API** `GET /api/v1/projects/{project_id}/objects/{object_type}/export.csv`：透传 `q`/`filter`/`sort`/`cols`（逗号分隔），返回 `text/csv` 附件与 `Cache-Control: no-store`；路由声明在 `{primary_key}` 之前避免冲突。
+  - **Web**：对象数据页右上角「导出 CSV」按当前搜索/筛选/排序/列配置生成链接；新增 `lib/downloads.ts` 统一对象导出、审计导出与导入错误 CSV 的 `/api/backend` 下载链接；BFF 对 `text/csv` 直接透传响应流，不再整体缓冲。
+  - **验证**：新增 `tests/test_api_object_export.py` 1 项 + `tests/test_object_export_pg.py` 4 项（筛选/列/排序、搜索复用、未知列 400、250 行大结果分块）；全量 **677 passed**；ruff/mypy/web lint/tsc/next build 全绿；live Machine 过滤导出 12 行、Batch 2 万行/1.9 MB/3.8 s、BFF 透过分块响应；截图 **44 按当前筛选导出 CSV**；手册 04/09/10 章与 README 同步，端点数 118→119。无迁移、无快照变更。
 
 - **通知中心（2026-11-19，§9.71，P0-5）**：
   - **模型/迁移**：新增 `notifications` 表（`packages/db/odp_db/models.py`）+ 迁移 **0024_notifications**（tenant/project/user  nullable、kind/title/body/resource/link/metadata/read_at，索引 tenant+created、tenant+user+read、project+created）；`make demo-snapshot` 刷新 meta 到 `0024_notifications`。
@@ -2452,7 +2458,7 @@ npm run build
 - [x] D9 T1–T11 认证/租户/成员/组/项目/Web BFF/设置 UI/OIDC 登录/E4 验收收口（全部完成，2026-11-13）
 - [x] 顺序提示：快照 `artifacts/demo-snapshot.dump` 已随 0017 迁移重建（alembicRevision=0017_auth_tenancy）；改 generators/迁移后记得 `make demo-snapshot`。（2026-11-14 已随 0018 重建；同轮把 datadir 迁到 `~/.odp/pgdata`，见 §9.48。**§9.49 教训：加迁移后不刷 meta 会让 demo-reset 静默退化到慢路径**——现 meta 已随 0020 刷新，2026-11-15；P0-5 后已随 0024 刷新，2026-11-19）
 - [x] 审批箱 UI / 高风险自批限制（§9.49：inbox 页 + 执行详情审批按钮 + `risk_tier` 透出；dev 模式高风险动作 Web 恒不可自批，禁用态即治理演示）
-- [x] 客户使用手册（§9.50：`docs/manual/` 10 篇 + 43 张截图 + mermaid 架构/治理图；**常设规则：每轮功能交付后同步更新手册**）
+- [x] 客户使用手册（§9.50：`docs/manual/` 10 篇 + 44 张截图 + mermaid 架构/治理图；**常设规则：每轮功能交付后同步更新手册**）
 
 #### 当前优先级（2026-11-19 评审）：产品壳与最后一公里
 
@@ -2465,7 +2471,7 @@ npm run build
 - [x] P0-3 开发者控制台：Settings API Key 创建/列表/撤销（一次性明文）、OpenAPI 下载、schema 导出、MCP 配置片段、工具测试台、`llms.txt` 内容修正与入口；MCP 接受 API Key（§9.69，截图 38/39）
 - [x] P0-4 审计中心：租户级审计 API（时间/类型/actor/resource 过滤 + 分页）+ 审计页 + before/after + CSV 导出 + `auditor` 只读门（§9.70，截图 40/41）
 - [x] P0-5 通知 v1：通知表/服务 + 审批待办/结果、动作失败、同步失败；铃铛/徽标/已读（不做邮件）（§9.71，截图 42/43）
-- [ ] P0-6 数据出口：对象列表按当前筛选流式导出 CSV；导入错误 CSV 复用下载
+- [x] P0-6 数据出口：对象列表按当前筛选流式导出 CSV；导入错误 CSV 复用下载（§9.72，截图 44）
 - [ ] P0-7 身份与时区基线：修改密码、OIDC 绑定 UI、TOTP MFA、全站按租户 `timezone` 展示时间
 - [ ] P0-8 文案与环境状态：DEV MODE/无登录横幅仅 dev 显示；生产显示真实认证状态与版本；清理 E1 文案
 
@@ -2489,7 +2495,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P0-6 数据出口（对象列表按当前列配置/筛选流式导出 CSV，导入错误 CSV 复用同一套下载），复用现有导入/审计的流式导出与分页筛选基础设施。验收口径见 PRD §11.6.2。
+**下一轮建议**：P0-7 身份与时区基线（修改密码、OIDC 绑定 UI、TOTP MFA、全站按租户 `timezone` 展示时间），验收口径见 PRD §11.6.2；P0-8 剩余生产文案清理随 P0-7 收口。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 
@@ -2516,6 +2522,7 @@ npm run build
 - [x] 开发者控制台 P0-3（§9.69：API Key 创建/列表/撤销 + MCP 配置 + 测试台 + schema/OpenAPI 导出 + MCP API Key 认证 + 截图 38/39 + 手册 09/10 章）
 - [x] 审计中心 P0-4（§9.70：租户审计 API + 时间/类型/actor/resource/项目过滤 + 分页/facets + before/after + CSV 导出 + auditor 只读门 + 截图 40/41 + 手册 08/10 章）
 - [x] 通知中心 P0-5（§9.71：通知表/迁移 0024 + 六类事件写入 + 审批人/发起人收件解析 + 列表/未读/标记已读 API + 铃铛徽标与通知页 + 截图 42/43 + 手册 08/10 章）
+- [x] 数据出口 P0-6（§9.72：`iter_export` 共享筛选/排序 + 流式 CSV + `/export.csv` 端点 + 导出按钮 + 统一下载 helper/BFF 流式透传 + 截图 44 + 手册 04/09/10 章）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：

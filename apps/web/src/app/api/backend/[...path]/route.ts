@@ -80,10 +80,22 @@ async function proxy(request: NextRequest, segments: string[]): Promise<Response
     );
   }
 
-  const payload = await backend.arrayBuffer();
+  // CSV downloads (object/audit exports, import errors) are streamed through
+  // instead of buffered, so large exports keep a constant memory footprint.
+  const backendContentType = (backend.headers.get("content-type") ?? "").toLowerCase();
+  const canStream = backendContentType.startsWith("text/csv");
   // 204/304 must not carry a body (NextResponse rejects that combination).
-  const hasBody = backend.status !== 204 && backend.status !== 304 && payload.byteLength > 0;
-  const response = new NextResponse(hasBody ? payload : null, {
+  const hasBody = backend.status !== 204 && backend.status !== 304;
+  let payload: BodyInit | null = null;
+  if (hasBody) {
+    if (canStream) {
+      payload = backend.body;
+    } else {
+      const buffer = await backend.arrayBuffer();
+      payload = buffer.byteLength > 0 ? buffer : null;
+    }
+  }
+  const response = new NextResponse(payload, {
     status: backend.status,
     statusText: backend.statusText,
   });
