@@ -280,6 +280,8 @@ class ActionApprovalResponse(ApiModel):
     current_stage: int = 0
     stage_count: int = 1
     stage_started_at: datetime | None = None
+    stage_reminded_at: datetime | None = None
+    stage_escalated_at: datetime | None = None
     stages: list[ActionApprovalStageResponse] = Field(default_factory=list)
     votes: list[ActionApprovalVoteResponse] = Field(default_factory=list)
 

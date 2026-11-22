@@ -104,6 +104,21 @@ def sweep_expired_approvals() -> None:
         )
 
 
+def sweep_approval_sla() -> None:
+    """Send pre-timeout reminders/escalations for pending approvals (P1-1b)."""
+
+    with SessionLocal() as session:
+        result = ActionService(session).sweep_approval_sla()
+    if result.reminded or result.escalated:
+        logger.info(
+            "approval.sla_notices",
+            extra={
+                "reminded": len(result.reminded),
+                "escalated": len(result.escalated),
+            },
+        )
+
+
 def sweep_expired_support_grants() -> None:
     """Auto-expire support grants past their expiry (PRD §5.14, §9.58)."""
     with SessionLocal() as session:
@@ -215,6 +230,7 @@ def run_forever() -> None:
         if now >= next_approval_tick:
             next_approval_tick = now + settings.approval_sweep_interval
             try:
+                sweep_approval_sla()
                 sweep_expired_approvals()
                 sweep_expired_support_grants()
             except Exception:

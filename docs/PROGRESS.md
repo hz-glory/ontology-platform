@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **审批 SLA 提醒与升级（2026-11-22，§9.76，P1-1b）**：
+  - **配置与迁移**：新增 `APPROVAL_REMINDER_RATIO`（默认 0.7）与 `APPROVAL_ESCALATION_RATIO`（默认 0.9）；迁移 **0027_approval_sla_notices** 为审批单增加当前级的提醒/升级时间戳。`make demo-snapshot` 已刷新 meta 到 `0027_approval_sla_notices`。
+  - **服务/worker**：`ActionService.sweep_approval_sla()` 按当前级 `stage_started_at` 与 timeout 比例，分别写入 `approval.reminder`（提醒当前审批人）与 `approval.escalated`（升级给租户 owner/admin）站内通知，并写 `action.approval.reminded` / `action.approval.escalated` 审计；每级只发一次，阶段推进时重置标记。worker 在既有 30s tick 中先跑 SLA 扫描再跑超时取消，避免升级晚于取消。
+  - **API/Web**：审批响应新增 `stageRemindedAt` / `stageEscalatedAt`；审批箱与执行详情显示剩余时间、「已提醒」「已升级」badge（悬停看通知时间）；通知中心补齐两类文案与色调。
+  - **验证**：新增 1 项 PG 端到端（20h 提醒 → 23h 升级 → 幂等 + 审计类型）+ API 字段断言；全量 **687 passed**；ruff/mypy/schema/web lint/tsc/next build/alembic check 全绿；live 在 acme/manufacturing-demo 制造临期审批并验证 UI，截图 **50 审批 SLA 提醒与升级**、**51 审批 SLA 状态详情**，随后 `make demo-reset` 还原。
+
 - **多级串行审批（2026-11-22，§9.75，P1-1a）**：
   - **配置与迁移**：本体 `governance.autonomy.approval.stages[]` 支持有序级别（`name` / `roles` / `groups` / `users` / `quorum` / `timeout`，缺失字段继承顶层）；JSON Schema 与模板 warning 同步。迁移 **0026_approval_stages**：审批单记录完整级别快照、当前级、`required_users` 与当前级开始时间；投票按级别记录，唯一约束由「每审批单一票」改为「每级别一票」。`make demo-snapshot` 已刷新 meta 到 `0026_approval_stages`。
   - **服务**：提交时把顶层或 `stages` 规范化为级别快照；批准达到当前级 quorum 后自动进入下一级（重置计数、更新审批人/quorum/timeout、更新 `stage_started_at`、通知下一审批人并写 `action.approval.stage_advanced` 审计）；全部通过才执行；任一级拒绝即终止。超时扫描按当前级窗口计时；`users` 配置参与审批人与通知收件人匹配。
@@ -2500,7 +2506,8 @@ npm run build
 
 - [ ] 审批 2.0：多级/串行审批、升级/委托、与通知联动
   - [x] P1-1a 多级串行审批 + 逐级通知 + 阶段审计（§9.75，截图 48/49）
-  - [ ] P1-1b 审批升级/委托（超时提醒、代理人、SLA）
+  - [x] P1-1b SLA 临期提醒 + 管理员升级 + 状态可见性（§9.76，截图 50/51）
+  - [ ] P1-1c 审批委托（代理人、时间窗、审计）
 - [ ] 动作安全：dry-run 影响预览（规则 + 副作用 + 影响对象/关系）、补偿发起 UI
 - [ ] 集成可靠性：Webhook 投递日志/重试/死信页、全局 outbox/DLQ、同步失败通知
 - [ ] 搜索与类型页：跨类型全局搜索、对象/动作类型详情与引用页、schema 导出入口
@@ -2518,7 +2525,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-1b 审批升级/委托（超时前提醒、审批人委托、SLA 可见性）；其后按 PRD §11.6.3 做「动作安全」（dry-run 影响预览 + 补偿发起 UI）。
+**下一轮建议**：P1-1c 审批委托（按用户设置代理人与生效时间窗，审批人/通知收件人同时解析代理人，写审计）；其后进入 P1-2 动作安全（dry-run 影响预览 + 补偿发起 UI）。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

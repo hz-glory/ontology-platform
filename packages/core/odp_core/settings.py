@@ -100,6 +100,9 @@ class Settings(BaseSettings):
     # Approval timeout sweep (§9.57): pending approvals whose declared timeout
     # window elapsed are auto-cancelled with a system audit event.
     approval_sweep_interval: float = 30.0
+    # P1-1b: pre-timeout SLA notices. Fractions of the current stage timeout.
+    approval_reminder_ratio: float = Field(default=0.7, ge=0.1, le=1.0)
+    approval_escalation_ratio: float = Field(default=0.9, ge=0.1, le=1.0)
 
     # Outbox delivery. Each event may override maxAttempts/backoff through its
     # side-effect contract; these values are the fallback used by the worker.

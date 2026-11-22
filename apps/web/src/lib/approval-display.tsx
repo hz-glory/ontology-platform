@@ -35,6 +35,13 @@ export type ApprovalTimeoutInfo = {
   expired: boolean;
 };
 
+export type ApprovalSlaInfo = {
+  remainingMs: number;
+  ratio: number;
+  expired: boolean;
+  remainingText: string;
+};
+
 /** 解析 ISO-8601 duration（P nD T nH nM nS，支持小数秒）；不合法返回 null。 */
 export function parseIsoDuration(value: string): number | null {
   const match = /^P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/.exec(
@@ -82,6 +89,41 @@ export function approvalTimeoutInfo(
     expiresAt,
     expired: expiresAt.getTime() <= Date.now(),
   };
+}
+
+/** SLA progress for the current approval stage (0–1, clamped). */
+export function approvalSlaInfo(
+  timeout: string | null | undefined,
+  startedAt: string | null | undefined,
+  now: number = Date.now(),
+): ApprovalSlaInfo | null {
+  const info = approvalTimeoutInfo(timeout, startedAt ?? new Date(now).toISOString());
+  if (!info?.expiresAt) {
+    return null;
+  }
+  const remainingMs = info.expiresAt.getTime() - now;
+  const totalMs = info.expiresAt.getTime() - new Date(
+    startedAt ?? new Date(now).toISOString(),
+  ).getTime();
+  return {
+    remainingMs,
+    ratio: totalMs > 0 ? Math.min(1, Math.max(0, 1 - remainingMs / totalMs)) : 1,
+    expired: remainingMs <= 0,
+    remainingText: formatRemaining(remainingMs),
+  };
+}
+
+export function formatRemaining(ms: number): string {
+  if (ms <= 0) {
+    return "已超时";
+  }
+  const minutes = Math.max(1, Math.floor(ms / 60_000));
+  if (minutes < 60) {
+    return `剩余 ${minutes} 分钟`;
+  }
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `剩余 ${hours} 小时` : `剩余 ${hours} 小时 ${rest} 分钟`;
 }
 
 /** 超时行的展示文案；info 为 null 时不渲染。 */
@@ -150,6 +192,58 @@ export function VoteList({
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Reminder/escalation status badges for the current approval stage. */
+export function ApprovalSlaBadges({
+  remindedAt,
+  escalatedAt,
+  sla,
+  timeZone = "UTC",
+  remindedLabel,
+  escalatedLabel,
+}: {
+  remindedAt: string | null;
+  escalatedAt: string | null;
+  sla: ApprovalSlaInfo | null;
+  timeZone?: string;
+  remindedLabel?: string;
+  escalatedLabel?: string;
+}): ReactNode {
+  if (!remindedAt && !escalatedAt && !sla) {
+    return null;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {sla ? (
+        <span
+          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+            sla.expired
+              ? "border-rose-200 bg-rose-50 text-rose-700"
+              : "border-ink/10 bg-white text-ink/55"
+          }`}
+        >
+          {sla.remainingText}
+        </span>
+      ) : null}
+      {remindedAt ? (
+        <span
+          title={`提醒时间 ${formatDateTime(remindedAt, timeZone)}`}
+          className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800"
+        >
+          {remindedLabel ?? "已提醒"}
+        </span>
+      ) : null}
+      {escalatedAt ? (
+        <span
+          title={`升级时间 ${formatDateTime(escalatedAt, timeZone)}`}
+          className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700"
+        >
+          {escalatedLabel ?? "已升级"}
+        </span>
+      ) : null}
+    </div>
   );
 }
 

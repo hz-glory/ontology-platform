@@ -27,6 +27,8 @@ const KIND_LABELS: Record<string, string> = {
   "approval.approved": "审批通过",
   "approval.rejected": "审批拒绝",
   "approval.cancelled": "审批取消",
+  "approval.reminder": "审批临期提醒",
+  "approval.escalated": "审批升级",
   "action.failed": "动作失败",
   "sync.failed": "同步失败",
 };
@@ -35,8 +37,11 @@ function kindTone(kind: string): Tone {
   if (kind === "action.failed" || kind === "sync.failed" || kind === "approval.rejected") {
     return "danger";
   }
-  if (kind === "approval.pending") {
+  if (kind === "approval.pending" || kind === "approval.reminder") {
     return "warning";
+  }
+  if (kind === "approval.escalated") {
+    return "danger";
   }
   if (kind === "approval.approved") {
     return "success";

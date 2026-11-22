@@ -11,7 +11,9 @@ import {
 import { fetchApprovalInbox, isApiError } from "@/lib/api";
 import type { ActionExecutionListResponse } from "@/lib/api";
 import {
+  ApprovalSlaBadges,
   ApprovalStageList,
+  approvalSlaInfo,
   approvalTimeoutInfo,
   timeoutText,
   voteSummary,
@@ -102,6 +104,10 @@ export default async function ApprovalsPage({ params, searchParams }: ApprovalsP
                 approval.timeout,
                 approval.stageStartedAt ?? execution.createdAt,
               );
+              const slaInfo = approvalSlaInfo(
+                approval.timeout,
+                approval.stageStartedAt ?? execution.createdAt,
+              );
               const voted = voteSummary(approval.votes);
               return (
                 <Panel key={execution.id}>
@@ -174,6 +180,14 @@ export default async function ApprovalsPage({ params, searchParams }: ApprovalsP
                         <ApprovalStageList
                           stages={approval.stages}
                           currentStage={approval.currentStage}
+                        />
+                      ) : null}
+                      {approval.status === "pending" ? (
+                        <ApprovalSlaBadges
+                          remindedAt={approval.stageRemindedAt}
+                          escalatedAt={approval.stageEscalatedAt}
+                          sla={slaInfo}
+                          timeZone={timezone}
                         />
                       ) : null}
                       <div className="max-w-sm">

@@ -5,7 +5,9 @@ import { Badge, PageHeader, Panel, StatusBadge } from "@/components/ontology/ui"
 import { ApprovalDecisionButtons } from "@/components/ontology/actions/ApprovalDecisionButtons";
 import { OutboxReplayButton } from "@/components/ontology/actions/OutboxReplayButton";
 import {
+  ApprovalSlaBadges,
   ApprovalStageList,
+  approvalSlaInfo,
   approvalTimeoutInfo,
   timeoutText,
   VoteList,
@@ -50,6 +52,10 @@ export default async function ExecutionDetailPage({
       )}`
     : null;
   const timeoutInfo = approvalTimeoutInfo(
+    execution.approval?.timeout,
+    execution.approval?.stageStartedAt ?? execution.createdAt,
+  );
+  const slaInfo = approvalSlaInfo(
     execution.approval?.timeout,
     execution.approval?.stageStartedAt ?? execution.createdAt,
   );
@@ -343,6 +349,14 @@ export default async function ExecutionDetailPage({
                   <ApprovalStageList
                     stages={execution.approval.stages}
                     currentStage={execution.approval.currentStage}
+                  />
+                ) : null}
+                {execution.approval.status === "pending" ? (
+                  <ApprovalSlaBadges
+                    remindedAt={execution.approval.stageRemindedAt}
+                    escalatedAt={execution.approval.stageEscalatedAt}
+                    sla={slaInfo}
+                    timeZone={timezone}
                   />
                 ) : null}
                 <p className="text-xs leading-5 text-ink/55">

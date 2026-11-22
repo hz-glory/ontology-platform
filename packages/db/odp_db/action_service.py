@@ -40,6 +40,7 @@ from odp_core.enums import (
     ProjectStatus,
 )
 from odp_core.ids import uuid7
+from odp_core.settings import get_settings
 from odp_db.models import (
     ActionApproval,
     ActionApprovalVote,
@@ -60,7 +61,9 @@ from odp_db.notification_service import (
     KIND_APPROVAL_REJECTED,
     notify_action_failed,
     notify_approval_cancelled,
+    notify_approval_escalated,
     notify_approval_pending,
+    notify_approval_reminder,
     notify_approval_result,
 )
 from odp_db.object_service import (
@@ -462,6 +465,12 @@ class ActionApprovalStageView:
 
 
 @dataclass(frozen=True, slots=True)
+class ApprovalSlaSweepResult:
+    reminded: tuple[uuid.UUID, ...]
+    escalated: tuple[uuid.UUID, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ActionApprovalView:
     id: uuid.UUID
     status: str
@@ -477,6 +486,8 @@ class ActionApprovalView:
     votes: tuple[ActionApprovalVoteView, ...] = ()
     current_stage: int = 0
     stage_started_at: datetime | None = None
+    stage_reminded_at: datetime | None = None
+    stage_escalated_at: datetime | None = None
     stages: tuple[ActionApprovalStageView, ...] = ()
 
     @property
@@ -505,6 +516,8 @@ class ActionApprovalView:
             risk_tier=record.risk_tier,
             current_stage=record.current_stage,
             stage_started_at=record.stage_started_at,
+            stage_reminded_at=record.stage_reminded_at,
+            stage_escalated_at=record.stage_escalated_at,
             stages=stage_views,
         )
 
@@ -525,6 +538,12 @@ class ActionApprovalView:
             "stageCount": len(self.stages) or 1,
             "stageStartedAt": (
                 _utc(self.stage_started_at).isoformat() if self.stage_started_at else None
+            ),
+            "stageRemindedAt": (
+                _utc(self.stage_reminded_at).isoformat() if self.stage_reminded_at else None
+            ),
+            "stageEscalatedAt": (
+                _utc(self.stage_escalated_at).isoformat() if self.stage_escalated_at else None
             ),
             "stages": [stage.to_dict() for stage in self.stages],
             "votes": [vote.to_dict() for vote in self.votes],
@@ -1585,6 +1604,8 @@ class ActionService:
                         else None
                     )
                     approval.stage_started_at = now
+                    approval.stage_reminded_at = None
+                    approval.stage_escalated_at = None
                     advanced = True
                     notify_approval_pending(self.session, project, execution, approval)
                 else:
@@ -1730,6 +1751,109 @@ class ActionService:
             )
             self.session.flush()
             return self._execution_view(execution, approval=approval)
+
+    def sweep_approval_sla(self) -> ApprovalSlaSweepResult:
+        """Emit one reminder and one escalation notice per approval stage.
+
+        Timings are fractions of the current stage's declared timeout, so
+        multi-stage approvals get a fresh SLA when they advance. Notices are
+        written in the same transaction as their markers; a second worker tick
+        cannot duplicate them because the rows are locked with ``skip_locked``.
+        """
+
+        settings = get_settings()
+        system = Principal(
+            subject="odp-system",
+            actor_type=ActorType.SYSTEM,
+            roles=frozenset(),
+        )
+        now = datetime.now(UTC)
+        reminded: list[uuid.UUID] = []
+        escalated: list[uuid.UUID] = []
+        with self._write():
+            rows = self.session.execute(
+                select(ActionApproval, ActionExecution, Project)
+                .join(ActionExecution, ActionApproval.execution_id == ActionExecution.id)
+                .join(Project, ActionExecution.project_id == Project.id)
+                .where(
+                    ActionApproval.status == ActionApprovalStatus.PENDING.value,
+                    ActionExecution.status == ActionExecutionStatus.PENDING_APPROVAL.value,
+                    ActionApproval.timeout.is_not(None),
+                )
+                .order_by(ActionApproval.created_at)
+                .with_for_update(of=[ActionApproval, ActionExecution], skip_locked=True)
+            ).all()
+            for approval, execution, project in rows:
+                total = parse_duration_seconds(approval.timeout)
+                if total is None or total <= 0:
+                    continue
+                started = approval.stage_started_at or approval.created_at
+                elapsed = (now - _utc(started)).total_seconds()
+                if elapsed < 0:
+                    continue
+                remaining = total - elapsed
+                progress = elapsed / total
+                stage_index = approval.current_stage
+
+                if (
+                    progress >= settings.approval_escalation_ratio
+                    and approval.stage_escalated_at is None
+                ):
+                    if approval.stage_reminded_at is None:
+                        approval.stage_reminded_at = now
+                    approval.stage_escalated_at = now
+                    notify_approval_escalated(
+                        self.session,
+                        project,
+                        execution,
+                        approval,
+                        remaining_seconds=remaining,
+                    )
+                    self._approval_audit(
+                        project,
+                        system,
+                        execution,
+                        approval,
+                        event_type="action.approval.escalated",
+                        decision="escalate",
+                        comment="审批 SLA 即将到期，已升级给租户管理员",
+                        before_status=ActionExecutionStatus.PENDING_APPROVAL.value,
+                        before_count=approval.approval_count,
+                        auto=True,
+                        stage_index=stage_index,
+                    )
+                    escalated.append(execution.id)
+                elif (
+                    progress >= settings.approval_reminder_ratio
+                    and approval.stage_reminded_at is None
+                ):
+                    approval.stage_reminded_at = now
+                    notify_approval_reminder(
+                        self.session,
+                        project,
+                        execution,
+                        approval,
+                        remaining_seconds=remaining,
+                    )
+                    self._approval_audit(
+                        project,
+                        system,
+                        execution,
+                        approval,
+                        event_type="action.approval.reminded",
+                        decision="remind",
+                        comment="审批 SLA 即将到期，已提醒当前审批人",
+                        before_status=ActionExecutionStatus.PENDING_APPROVAL.value,
+                        before_count=approval.approval_count,
+                        auto=True,
+                        stage_index=stage_index,
+                    )
+                    reminded.append(execution.id)
+            if reminded or escalated:
+                self.session.flush()
+        return ApprovalSlaSweepResult(
+            reminded=tuple(reminded), escalated=tuple(escalated)
+        )
 
     def cancel_expired_approvals(self) -> list[uuid.UUID]:
         """Auto-cancel pending approvals whose timeout window has elapsed.

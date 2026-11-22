@@ -737,6 +737,12 @@ class ActionApproval(TimestampMixin, Base):
     stage_started_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    stage_reminded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    stage_escalated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     requested_by_subject: Mapped[str] = mapped_column(String(255), nullable=False)
     # Governance risk tier snapshot taken at request time; the Web approval
     # inbox uses it to surface the self-approval guard for high/critical risk.

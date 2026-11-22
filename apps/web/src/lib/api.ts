@@ -337,6 +337,8 @@ export type ActionApproval = {
   currentStage: number;
   stageCount: number;
   stageStartedAt: string | null;
+  stageRemindedAt: string | null;
+  stageEscalatedAt: string | null;
   stages: ActionApprovalStage[];
   votes: ActionApprovalVote[];
 };

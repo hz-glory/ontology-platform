@@ -50,6 +50,8 @@ KIND_APPROVAL_PENDING = "approval.pending"
 KIND_APPROVAL_APPROVED = "approval.approved"
 KIND_APPROVAL_REJECTED = "approval.rejected"
 KIND_APPROVAL_CANCELLED = "approval.cancelled"
+KIND_APPROVAL_REMINDER = "approval.reminder"
+KIND_APPROVAL_ESCALATED = "approval.escalated"
 KIND_ACTION_FAILED = "action.failed"
 KIND_SYNC_FAILED = "sync.failed"
 
@@ -58,6 +60,8 @@ NOTIFICATION_KINDS = (
     KIND_APPROVAL_APPROVED,
     KIND_APPROVAL_REJECTED,
     KIND_APPROVAL_CANCELLED,
+    KIND_APPROVAL_REMINDER,
+    KIND_APPROVAL_ESCALATED,
     KIND_ACTION_FAILED,
     KIND_SYNC_FAILED,
 )
@@ -216,6 +220,29 @@ def approval_recipient_user_ids(
     return recipients
 
 
+def approval_escalation_recipient_user_ids(
+    session: Session,
+    approval: ActionApproval,
+) -> list[uuid.UUID]:
+    """Active tenant owners/admins who receive escalation notices."""
+
+    rows = session.execute(
+        select(Membership.user_id, User.email)
+        .join(User, User.id == Membership.user_id)
+        .where(
+            Membership.tenant_id == approval.tenant_id,
+            Membership.status == "active",
+            User.status == "active",
+            Membership.role.in_(sorted(role.value for role in MANAGER_ROLES)),
+        )
+    ).all()
+    return [
+        user_id
+        for user_id, email in rows
+        if email and email != approval.requested_by_subject
+    ]
+
+
 def _approval_stage_name(approval: ActionApproval, index: int) -> str:
     stages = approval.stages or []
     if 0 <= index < len(stages):
@@ -289,6 +316,110 @@ def notify_approval_pending(
             link_path=link,
             metadata=metadata,
         )
+
+
+def notify_approval_reminder(
+    session: Session,
+    project: Project,
+    execution: ActionExecution,
+    approval: ActionApproval,
+    *,
+    remaining_seconds: float,
+) -> None:
+    """Nudge the current stage's approvers before the SLA window closes."""
+
+    recipients = approval_recipient_user_ids(session, approval)
+    _write_sla_notice(
+        session,
+        project,
+        execution,
+        approval,
+        kind=KIND_APPROVAL_REMINDER,
+        title=f"审批即将超时：{execution.action_type}",
+        body=(
+            f"{_approval_stage_name(approval, approval.current_stage)}阶段的审批"
+            f"将在 {_human_duration(remaining_seconds)} 后超时，请及时处理。"
+        ),
+        recipients=recipients,
+        remaining_seconds=remaining_seconds,
+    )
+
+
+def notify_approval_escalated(
+    session: Session,
+    project: Project,
+    execution: ActionExecution,
+    approval: ActionApproval,
+    *,
+    remaining_seconds: float,
+) -> None:
+    """Escalate a stale approval to tenant owners/admins before auto-cancel."""
+
+    recipients = approval_escalation_recipient_user_ids(session, approval)
+    _write_sla_notice(
+        session,
+        project,
+        execution,
+        approval,
+        kind=KIND_APPROVAL_ESCALATED,
+        title=f"审批已升级：{execution.action_type}",
+        body=(
+            f"{_approval_stage_name(approval, approval.current_stage)}阶段的审批"
+            f"将在 {_human_duration(remaining_seconds)} 后超时，已升级给租户管理员。"
+        ),
+        recipients=recipients,
+        remaining_seconds=remaining_seconds,
+    )
+
+
+def _write_sla_notice(
+    session: Session,
+    project: Project,
+    execution: ActionExecution,
+    approval: ActionApproval,
+    *,
+    kind: str,
+    title: str,
+    body: str,
+    recipients: list[uuid.UUID],
+    remaining_seconds: float,
+) -> None:
+    link = _project_link(session, project, "ontology/actions/approvals")
+    stages = approval.stages or []
+    metadata = {
+        "actionType": execution.action_type,
+        "executionId": str(execution.id),
+        "stageIndex": approval.current_stage,
+        "stageName": _approval_stage_name(approval, approval.current_stage),
+        "stageCount": len(stages) or 1,
+        "remainingSeconds": int(max(0, remaining_seconds)),
+        "riskTier": approval.risk_tier,
+    }
+    targets: list[uuid.UUID | None] = list(recipients) if recipients else [None]
+    for user_id in targets:
+        add_notification(
+            session,
+            tenant_id=project.tenant_id,
+            project_id=project.id,
+            user_id=user_id,
+            kind=kind,
+            title=title,
+            body=body,
+            resource_type="action_execution",
+            resource_id=str(execution.id),
+            link_path=link,
+            metadata=metadata,
+        )
+
+
+def _human_duration(seconds: float) -> str:
+    minutes = max(1, int(seconds // 60))
+    if minutes < 60:
+        return f"{minutes} 分钟"
+    hours, rest = divmod(minutes, 60)
+    if rest == 0:
+        return f"{hours} 小时"
+    return f"{hours} 小时 {rest} 分钟"
 
 
 def notify_approval_result(

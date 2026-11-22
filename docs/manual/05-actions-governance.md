@@ -68,6 +68,18 @@ curl -X POST "http://localhost:8000/api/v1/projects/{project_id}/actions/UpdateS
 
 ![多级审批执行详情](./images/49-serial-approval-stage-two.png)
 
+### SLA 提醒与升级
+
+临近超时（默认经过当前级窗口的 **70%**）时，worker 会给当前审批人发一条 `approval.reminder` 站内提醒；到 **90%** 仍未决策时发 `approval.escalated` 升级通知给租户 owner/admin，并在 100% 时按既有逻辑自动取消。每个级别只提醒/升级一次，进入下一级会重置计时与标记。
+
+审批卡片和执行详情的「审批」区会显示**剩余时间**以及「已提醒」「已升级」badge，悬停可看到具体通知时间；这些标记来自审批单的当前级快照，不会和上一级的通知混淆。
+
+> 说明：`70%` / `90%` 由部署配置 `APPROVAL_REMINDER_RATIO` / `APPROVAL_ESCALATION_RATIO` 控制，默认 `0.7` / `0.9`；worker 扫描间隔仍是 `APPROVAL_SWEEP_INTERVAL`（默认 30 秒）。
+
+![审批 SLA 提醒与升级](./images/50-approval-sla-notices.png)
+
+![审批 SLA 状态详情](./images/51-approval-sla-detail.png)
+
 ### 高风险动作禁止自批
 
 申请人不能批准自己的高风险动作（`high`/`critical`）。服务层强制校验，绕过界面直接调 API 也返回 **403 SELF_APPROVAL_FORBIDDEN**；界面不预先猜测当前登录身份，决策后会把服务端的错误与原因显示在按钮下方：
@@ -122,6 +134,8 @@ flowchart TD
 | 法定人数 | `approval.quorum` 或各级 `quorum` | 未达票数不进入下一级；每票记录投票人/级别/决定/意见，详情页可见 |
 | 串行级别 | `approval.stages[]` | 逐级推进；全部通过才执行，任一级拒绝即终止；每级独立超时 |
 | 超时 | `approval.timeout` 或各级 `timeout` | 显示当前级窗口与预计到期，超时项标「已超时」；**worker 每 30s 扫描自动取消**（system 审计事件） |
+| SLA 提醒/升级 | `APPROVAL_REMINDER_RATIO` / `APPROVAL_ESCALATION_RATIO` | 70% 提醒当前审批人，90% 升级给 owner/admin，100% 自动取消；每级一次，界面显示剩余时间与状态 badge |
+| 站内通知 | `approval.pending` / `.reminder` / `.escalated` / `.approved` / `.rejected` / `.cancelled` | 待办、临期、升级与结果都进通知中心，铃铛汇总未读 |
 | 写回外部 | `effects[].delivery` | outbox 重试 + 死信重放 |
 | 补偿 | `governance.compensation` | 窗口期内可恢复 |
 

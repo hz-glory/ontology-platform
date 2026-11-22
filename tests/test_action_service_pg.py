@@ -40,12 +40,14 @@ from odp_db.models import (
     ActionExecution,
     AuditEvent,
     Connection,
+    Notification,
     ObjectLink,
     ObjectRecord,
     OutboxEvent,
     Project,
     Tenant,
 )
+from odp_db.notification_service import KIND_APPROVAL_ESCALATED, KIND_APPROVAL_REMINDER
 from odp_db.object_service import ObjectService
 from odp_db.ontology_service import OntologyService, ProjectNotFound
 
@@ -2938,3 +2940,89 @@ def test_serial_approval_reject_in_second_stage_stops_execution(
         )
         assert refund is not None
         assert refund.data["status"] == "pending"
+
+
+def test_approval_sla_reminder_then_escalation_are_emitted_once(
+    project_context: ProjectContext,
+) -> None:
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        _custom_actions(),
+    )
+    with _session() as session:
+        pending = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveRefundGated",
+            _parameters(),
+            project_context.principal,
+            idempotency_key="approval-sla-1",
+        )
+    assert pending.status == "pending_approval"
+
+    # 20h of a 24h window: past the reminder ratio but below escalation.
+    with _session() as session:
+        approval = session.scalar(
+            select(ActionApproval).where(ActionApproval.execution_id == pending.id)
+        )
+        assert approval is not None
+        approval.stage_started_at = datetime.now(UTC) - timedelta(hours=20)
+        session.commit()
+
+    with _session() as session:
+        first = ActionService(session).sweep_approval_sla()
+    assert pending.id in first.reminded
+    assert first.escalated == ()
+
+    with _session() as session:
+        view = ActionService(session).get_execution(
+            project_context.project_id, pending.id, project_context.principal
+        )
+        assert view.approval is not None
+        assert view.approval.stage_reminded_at is not None
+        assert view.approval.stage_escalated_at is None
+        kinds = {
+            row.kind
+            for row in session.scalars(select(Notification).where(Notification.tenant_id == project_context.tenant_id))
+        }
+        assert KIND_APPROVAL_REMINDER in kinds
+        assert KIND_APPROVAL_ESCALATED not in kinds
+
+    with _session() as session:
+        repeat = ActionService(session).sweep_approval_sla()
+    assert repeat.reminded == ()
+    assert repeat.escalated == ()
+
+    # 23h of 24h: escalation is due and must not be duplicated either.
+    with _session() as session:
+        approval = session.scalar(
+            select(ActionApproval).where(ActionApproval.execution_id == pending.id)
+        )
+        assert approval is not None
+        approval.stage_started_at = datetime.now(UTC) - timedelta(hours=23)
+        session.commit()
+
+    with _session() as session:
+        second = ActionService(session).sweep_approval_sla()
+    assert pending.id in second.escalated
+    assert second.reminded == ()
+
+    with _session() as session:
+        view = ActionService(session).get_execution(
+            project_context.project_id, pending.id, project_context.principal
+        )
+        assert view.approval is not None
+        assert view.approval.stage_escalated_at is not None
+        kinds = {
+            row.kind
+            for row in session.scalars(select(Notification).where(Notification.tenant_id == project_context.tenant_id))
+        }
+        assert KIND_APPROVAL_ESCALATED in kinds
+        events = {
+            row.event_type
+            for row in session.scalars(
+                select(AuditEvent).where(AuditEvent.resource_id == str(pending.id))
+            )
+        }
+        assert "action.approval.reminded" in events
+        assert "action.approval.escalated" in events
