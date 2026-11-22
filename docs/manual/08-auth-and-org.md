@@ -122,6 +122,21 @@ curl -X POST "http://localhost:8000/api/v1/tenants/{tenant_id}/support-grants/{g
 
 **API**：`POST /api/v1/auth/change-password`、`GET/POST /api/v1/auth/mfa/{status,setup,enable,disable,recovery-codes}`、`POST /api/v1/auth/mfa/verify`（与 `/login` 的 `MfaRequiredResponse` 配套）、`GET /api/v1/auth/oidc/identities`。所有身份变更写租户级审计（`user.password_changed`、`user.mfa_enabled/disabled`、`user.oidc_bound`）。
 
+## 环境与版本
+
+工作台顶栏右侧的环境徽标展示**真实状态**，不再固定显示开发文案：
+
+- **已启用认证**（`AUTH_ENFORCE=1` 或 `AUTH_MODE=jwt`）：绿色「已登录 · v0.1.0」，悬停可看到认证方式、部署环境与 API 版本；不会再出现 `DEV MODE` 或「无登录」说明。
+- **本地开发**（未启用认证）：琥珀色「开发模式 · v0.1.0」，明确提示当前是仅本地演示。
+
+**Settings → 租户信息** 底部新增「环境与版本」面板，展示 API 上报的部署环境（development/test/production）、API 版本、当前 Web 认证状态，以及 API/数据库健康检查。徽标与面板都从 `/healthz`、`/readyz` 与同一认证开关读取，不会出现「页面说开发、路由却要求登录」的矛盾。
+
+![工作台环境徽标](./images/46-environment-badge.png)
+
+![环境与版本面板](./images/47-runtime-status.png)
+
+**API**：`GET /healthz` 与 `GET /version` 现在都返回 `environment` 字段（`development` / `test` / `production`）。
+
 ## 租户时区
 
 租户的 `timezone`（IANA 名称，如 `Asia/Shanghai`）现在贯穿 Web 时间展示：布局层解析租户时区并下发给服务端单元格与客户端组件，`formatDateTime(value, timeZone)` 统一输出本地时间与时区缩写（不再固定 UTC）。无效时区自动回退 UTC；跨时区团队不再看到错误的「今天/昨天」。

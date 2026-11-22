@@ -159,7 +159,7 @@ export default async function Home() {
             )}
           </div>
           <p className="mt-4 text-xs text-ink/40">
-            演示路径：{demoPath} · 认证模式：{secure ? "会话登录（jwt）" : "开发上下文"}
+            演示路径：{demoPath} · 认证模式：{secure ? "会话登录" : "开发模式（仅本地演示）"}
           </p>
         </div>
 

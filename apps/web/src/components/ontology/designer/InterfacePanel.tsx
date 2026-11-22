@@ -302,7 +302,7 @@ export function InterfacePanel({
         </section>
 
         <section className="rounded-2xl border border-ink/10 bg-ink/[0.025] px-4 py-4 text-xs leading-6 text-ink/55">
-          <h3 className="text-sm font-semibold text-ink">T9d 共享属性与接口表单</h3>
+          <h3 className="text-sm font-semibold text-ink">共享属性与接口</h3>
           <p className="mt-2">
             已覆盖共享属性数据类型、接口属性、对象类型接口引用和引用检查。接口至少保留一个属性。
           </p>

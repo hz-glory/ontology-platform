@@ -13,6 +13,16 @@ def test_liveness() -> None:
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
     assert response.json()["service"]
+    assert response.json()["environment"]
+
+
+def test_version_reports_environment() -> None:
+    client = TestClient(app)
+    response = client.get("/version")
+
+    assert response.status_code == 200
+    assert response.json()["version"]
+    assert response.json()["environment"]
 
 
 def test_request_id_is_echoed() -> None:

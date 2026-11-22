@@ -5,7 +5,6 @@ import { Badge, Panel } from "@/components/ontology/ui";
 import { NotificationsManager } from "@/components/workspace/NotificationsManager";
 import { WorkspaceBar } from "@/components/workspace/WorkspaceBar";
 import { listNotifications } from "@/lib/notifications";
-import { authEnforced } from "@/lib/session";
 import { getSettingsTenant } from "@/lib/settings";
 import { listTenants, loadProjects } from "@/lib/workspace";
 
@@ -70,7 +69,6 @@ export default async function NotificationsPage({ params, searchParams }: PagePr
             tenantSlug={tenant.slug}
             projects={projects}
             unreadNotifications={page.unread}
-            secure={authEnforced()}
           />
 
           <div className="mt-7 flex flex-wrap items-end justify-between gap-3">

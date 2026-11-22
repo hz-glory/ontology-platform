@@ -10,6 +10,7 @@ import {
   getVersions,
   ontologyBasePath,
 } from "@/lib/ontology";
+import { authEnforced } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ type DesignerPageProps = {
 export default async function OntologyDesignerPage({ params }: DesignerPageProps) {
   const { tenant, project } = await params;
   const context = await getDevContext(tenant, project);
+  const secure = authEnforced();
 
   let draft;
   let versions;
@@ -34,10 +36,10 @@ export default async function OntologyDesignerPage({ params }: DesignerPageProps
       return (
         <div className="space-y-6">
           <PageHeader
-            eyebrow="Form designer · T9a–T9d"
+            eyebrow="本体设计器"
             title="本体设计器"
             description="当前项目没有 draft，无法进入表单设计。"
-            actions={<Badge tone="warning">NO DRAFT</Badge>}
+            actions={<Badge tone="warning">无草稿</Badge>}
           />
           <EmptyState
             title="当前没有可用 draft"
@@ -63,12 +65,16 @@ export default async function OntologyDesignerPage({ params }: DesignerPageProps
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Form designer · T9a–T9d"
+        eyebrow="本体设计器"
         title="本体设计器"
         description="用表单编辑对象类型、关系类型、动作类型、共享属性和接口。保存写入当前 draft；保存并发布会先校验再发布。复杂字段仍可在 YAML 编辑器中处理。"
         actions={
           <>
-            <Badge tone="warning">DEV MODE</Badge>
+            {secure ? (
+              <Badge tone="success">已登录会话</Badge>
+            ) : (
+              <Badge tone="warning">开发模式</Badge>
+            )}
             <Badge tone="accent">If-Match revision</Badge>
             <Link
               href={`${basePath}/editor`}

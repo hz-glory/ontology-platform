@@ -283,7 +283,7 @@ export function SharedPropertyPanel({
         </section>
 
         <section className="rounded-2xl border border-ink/10 bg-ink/[0.025] px-4 py-4 text-xs leading-6 text-ink/55">
-          <h3 className="text-sm font-semibold text-ink">T9d 共享属性表单</h3>
+          <h3 className="text-sm font-semibold text-ink">共享属性</h3>
           <p className="mt-2">
             共享属性可被对象属性、动作参数和接口属性通过 dataType.shared 引用。新建共享属性的改名/删除会同步更新未保存引用。
           </p>

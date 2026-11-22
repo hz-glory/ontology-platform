@@ -219,12 +219,12 @@ export function ActionTypePanel({
         </section>
 
         <section className="rounded-2xl border border-ink/10 bg-ink/[0.025] px-4 py-4 text-xs leading-6 text-ink/55">
-          <h3 className="text-sm font-semibold text-ink">T9c 动作类型表单</h3>
+          <h3 className="text-sm font-semibold text-ink">动作类型</h3>
           <p className="mt-2">
             已覆盖参数、规则、提交条件、副作用、权限和治理。表单会实时检查对象/关系/共享属性引用以及规则表达式。
           </p>
           <p className="mt-3 border-t border-ink/10 pt-3">
-            T9d 共享属性/接口已完成。execution、audit、projections 与复杂 options/default
+            共享属性/接口表单已可用。execution、audit、projections 与复杂 options/default
             保留原值，可在 YAML 编辑器维护。
           </p>
         </section>

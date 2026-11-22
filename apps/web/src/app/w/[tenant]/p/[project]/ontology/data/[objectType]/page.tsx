@@ -364,7 +364,7 @@ export default async function ObjectDataPage({
           CSV import
         </p>
         <p className="mt-2 text-sm leading-6 text-white/65">
-          CSV 批量导入使用 E2-T3 提供的 REST 端点：
+          CSV 批量导入使用以下 REST 端点：
           <code className="ml-1 rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">
             POST /api/v1/projects/{context.project.id}/imports
           </code>

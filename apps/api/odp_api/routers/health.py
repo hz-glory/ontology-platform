@@ -16,7 +16,12 @@ router = APIRouter(tags=["health"])
 @router.get("/healthz")
 def healthz() -> dict[str, str]:
     settings = get_settings()
-    return {"status": "ok", "service": settings.service_name, "version": settings.version}
+    return {
+        "status": "ok",
+        "service": settings.service_name,
+        "version": settings.version,
+        "environment": settings.app_env,
+    }
 
 
 @router.get("/readyz")
@@ -42,4 +47,8 @@ def readyz(response: Response) -> dict[str, object]:
 @router.get("/version")
 def version() -> dict[str, str]:
     settings = get_settings()
-    return {"service": settings.service_name, "version": settings.version}
+    return {
+        "service": settings.service_name,
+        "version": settings.version,
+        "environment": settings.app_env,
+    }

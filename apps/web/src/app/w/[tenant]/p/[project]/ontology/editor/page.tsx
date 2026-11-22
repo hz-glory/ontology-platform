@@ -10,6 +10,7 @@ import {
   getVersions,
   ontologyBasePath,
 } from "@/lib/ontology";
+import { authEnforced } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ type EditorPageProps = {
 export default async function OntologyEditorPage({ params }: EditorPageProps) {
   const { tenant, project } = await params;
   const context = await getDevContext(tenant, project);
+  const secure = authEnforced();
 
   let draft;
   let versions;
@@ -34,10 +36,10 @@ export default async function OntologyEditorPage({ params }: EditorPageProps) {
       return (
         <div className="space-y-6">
           <PageHeader
-            eyebrow="Draft editor"
+            eyebrow="草稿编辑"
             title="本体草稿编辑"
             description="当前项目没有 draft，无法进入 YAML 编辑闭环。"
-            actions={<Badge tone="warning">NO DRAFT</Badge>}
+            actions={<Badge tone="warning">无草稿</Badge>}
           />
           <EmptyState
             title="当前没有可用 draft"
@@ -63,12 +65,16 @@ export default async function OntologyEditorPage({ params }: EditorPageProps) {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Draft editor"
+        eyebrow="草稿编辑"
         title="本体草稿编辑"
         description="直接编辑 YAML 工作草稿。校验和 Diff 会先保存当前文本；发布成功后自动生成下一 draft，丢弃会从最新 published 版本重建。"
         actions={
           <>
-            <Badge tone="warning">DEV MODE</Badge>
+            {secure ? (
+              <Badge tone="success">已登录会话</Badge>
+            ) : (
+              <Badge tone="warning">开发模式</Badge>
+            )}
             <Badge tone="accent">If-Match revision</Badge>
           </>
         }

@@ -21,7 +21,6 @@ import {
   ontologyBasePath,
 } from "@/lib/ontology";
 import type { ActionTypeIndex, ObjectTypeIndex, VersionSummary } from "@/lib/api";
-import { authEnforced } from "@/lib/session";
 import {
   listTenants,
   loadProjects,
@@ -147,7 +146,6 @@ export default async function ProjectHomePage({ params }: ProjectHomeProps) {
             pendingApprovals={pending}
             approvalsHref={`${basePath}/actions/approvals`}
             unreadNotifications={unread}
-            secure={authEnforced()}
           />
 
           <div className="mt-7 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">

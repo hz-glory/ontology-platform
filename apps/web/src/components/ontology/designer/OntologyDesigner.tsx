@@ -582,7 +582,7 @@ export function OntologyDesigner({
           </span>
         </button>
         <span className="ml-1 hidden text-xs text-ink/35 md:inline">
-          T9 表单设计器已完成
+          可视化表单设计
         </span>
       </div>
 
@@ -650,13 +650,13 @@ export function OntologyDesigner({
           </section>
 
           <section className="rounded-2xl border border-ink/10 bg-ink/[0.025] px-4 py-4 text-xs leading-6 text-ink/55">
-            <h3 className="text-sm font-semibold text-ink">T9a 对象类型表单</h3>
+            <h3 className="text-sm font-semibold text-ink">对象类型</h3>
             <p className="mt-2">
               当前覆盖对象类型基本信息、属性、主键和标题键。复杂 default、validation、projections
               与嵌套 array/struct 字段保留原值，可在 YAML 编辑器继续维护。
             </p>
             <p className="mt-3 border-t border-ink/10 pt-3">
-              T9b 关系、T9c 动作、T9d 共享属性/接口已完成。对象类型可以勾选接口；表单保存仍使用 If-Match revision。
+              关系、动作、共享属性/接口表单已可用。对象类型可以勾选接口；表单保存仍使用 If-Match revision。
             </p>
           </section>
         </aside>

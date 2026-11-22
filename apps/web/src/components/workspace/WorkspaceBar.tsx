@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { WorkspaceSwitcher } from "@/components/workspace/WorkspaceSwitcher";
+import { getRuntimeInfo } from "@/lib/runtime";
 
 type WorkspaceBarProps = {
   tenants: Array<{ slug: string; name: string }>;
@@ -10,14 +11,16 @@ type WorkspaceBarProps = {
   pendingApprovals?: number | null;
   approvalsHref?: string;
   unreadNotifications?: number | null;
-  secure?: boolean;
 };
 
 /**
  * Shared top bar for the tenant home, project home and ontology workspace:
- * product mark, tenant/project switcher, approvals shortcut and env badge.
+ * product mark, tenant/project switcher, approvals shortcut and environment
+ * badge. The badge is derived from the same auth switch as the middleware:
+ * authenticated deployments show the real session state and API version,
+ * while the development badge only appears when auth is not enforced (P0-8).
  */
-export function WorkspaceBar({
+export async function WorkspaceBar({
   tenants,
   tenantSlug,
   projects,
@@ -25,8 +28,12 @@ export function WorkspaceBar({
   pendingApprovals,
   approvalsHref,
   unreadNotifications,
-  secure = false,
 }: WorkspaceBarProps) {
+  const runtime = await getRuntimeInfo();
+  const secure = runtime.authEnforced;
+  const version = runtime.version === "unknown" ? null : runtime.version;
+  const badgeLabel = secure ? "已登录" : "开发模式";
+
   return (
     <div className="flex flex-wrap items-center gap-3 text-sm">
       <Link href="/" className="shrink-0 font-semibold tracking-tight text-ink">
@@ -85,6 +92,7 @@ export function WorkspaceBar({
           设置
         </Link>
         <span
+          title={`认证：${secure ? "会话登录" : "开发模式（仅本地）"} · 环境：${runtime.environment} · API：${version ? `v${version}` : "不可用"}`}
           className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
             secure
               ? "border-emerald-200 bg-emerald-50 text-emerald-700"
@@ -94,7 +102,8 @@ export function WorkspaceBar({
           <span
             className={`h-1.5 w-1.5 rounded-full ${secure ? "bg-emerald-500" : "bg-amber-500"}`}
           />
-          {secure ? "SECURE MODE" : "DEV MODE"}
+          {badgeLabel}
+          {version ? <span className="font-normal opacity-70">v{version}</span> : null}
         </span>
       </div>
     </div>

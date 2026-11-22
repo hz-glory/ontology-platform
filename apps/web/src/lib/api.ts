@@ -2,6 +2,7 @@ export type ApiHealth = {
   status: "ok" | "error" | "unreachable";
   service?: string;
   version?: string;
+  environment?: string;
   checks?: Record<string, string>;
   error?: string;
 };
@@ -931,6 +932,27 @@ export async function fetchApiHealth(): Promise<ApiHealth> {
     }
 
     return (await response.json()) as ApiHealth;
+  } catch (error) {
+    return {
+      status: "unreachable",
+      error: error instanceof Error ? error.message : "API request failed",
+    };
+  }
+}
+
+/** Readiness probe used by the settings runtime panel (database check). */
+export async function fetchApiReadiness(): Promise<ApiHealth> {
+  try {
+    const response = await fetch(`${apiBaseUrl()}/readyz`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(2000),
+    });
+    const payload = (await response.json().catch(() => ({}))) as Partial<ApiHealth>;
+    return {
+      status: response.ok ? "ok" : "error",
+      checks: payload.checks,
+      error: response.ok ? undefined : `API returned HTTP ${response.status}`,
+    };
   } catch (error) {
     return {
       status: "unreachable",

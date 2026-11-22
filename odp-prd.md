@@ -231,7 +231,7 @@ ODP Core 不是数据平台，也不是 BI 工具。它只做三件事：
 5. **通知**：审批待办、动作失败、同步失败没有应用内通知或徽标（§5.16 MVP 明确要求）。
 6. **数据出口**：对象列表没有 CSV 导出；项目/租户导出缺失（§3.2 权限表已承诺“导出项目”）。**对象列表导出已交付（2026-11-21，§9.72）；项目/租户整体导出仍属 P1。**
 7. **身份基线**：MFA、修改密码、OIDC 绑定 UI 缺失；租户 `timezone`/`locale` 已存储，但所有页面时间仍按 UTC 展示。
-8. **环境文案**：生产/登录模式下仍显示 “DEV MODE / 无登录 / Development context · no authentication”。
+8. **环境文案**：生产/登录模式下仍显示 “DEV MODE / 无登录 / Development context · no authentication”。**（2026-11-22 已交付，§9.74）**
 
 **P1（治理闭环与企业采购）**：多级/串行审批、dry-run 影响预览、补偿操作 UI、Webhook 投递日志/DLQ、全局搜索、对象/动作类型详情与引用、FDE 待发布提案、模型配置与 token/成本、API/MCP 限流、SSO/SAML/SCIM、监控告警与备份自动化。
 
@@ -2349,7 +2349,7 @@ FEATURE_MULTI_STEP_APPROVAL=false
 | A4 | 全局搜索对象/动作/页面 | 只有单对象类型内搜索 | 不知道对象属于哪个类型时无法查找 | P1 | M |
 | A5 | 收到审批/失败通知 | 无通知表、无铃铛/徽标；审批超时只靠 worker 静默取消 | 审批积压、动作失败不可见（§5.16 MVP 要求） | P0 | M |
 | A6 | 首次进入看到可信的产品首页 | 根 `/` 仍是 E1 里程碑页（“E1 in progress”、PRD v0.1） | 投资人/客户第一印象与真实能力严重不符 | P0 | S |
-| A7 | 生产模式不出现开发文案 | Ontology 头部固定显示 DEV MODE、无登录说明，页脚固定 Development context | 登录/生产环境显得未完成，也泄露实现细节 | P0 | S |
+| A7 | 生产模式不出现开发文案 | Ontology 头部固定显示 DEV MODE、无登录说明，页脚固定 Development context（**P0-8 已修复：徽标/描述/页脚按认证开关与 API 运行时信息渲染**） | 登录/生产环境显得未完成，也泄露实现细节 | P0 | S |
 
 **B. 数据进入与离开**
 
@@ -2418,7 +2418,7 @@ FEATURE_MULTI_STEP_APPROVAL=false
 | P0-7 身份与时区基线 | 修改密码、OIDC 绑定 UI、TOTP MFA、租户时区展示统一改造 | 开启 MFA 后登录需验证码；所有页面时间按租户时区显示 |
 | P0-8 文案与环境状态 | 开发横幅仅在 dev 模式显示；生产显示真实认证状态与版本；清理 E1 文案 | `AUTH_ENFORCE=1` 下无 DEV MODE/无登录文案 |
 
-> **进度（2026-11-19）**：P0-1 已交付（租户/项目工作台、切换器、登录落点、根产品首页、面包屑；截图 34/35）。P0-2 已交付（`/ontology/imports` 向导 + 任务列表/详情 + 进度/错误 CSV/取消；截图 36/37，live 验证 preview→create→partial→errors.csv→cancel）。P0-3 已交付（Settings · 开发者：API Key 创建/列表/撤销、MCP 配置、工具测试台、OpenAPI/本体导出；MCP 补齐 API Key 认证，撤销即时 401；截图 38/39）。P0-4 已交付（租户级审计 API + Settings · 审计：时间/类型/actor/resource/项目过滤、分页/facets、before/after、按当前筛选导出 CSV、auditor 只读门；跨租户 404；截图 40/41）。P0-5 已交付（notifications 表 + 迁移 0024、六类事件写入、审批人/发起人收件解析、列表/未读/标记已读 API、WorkspaceBar 铃铛徽标 + 通知中心；live 造三类通知后徽标 3；截图 42/43）。P0-6 已交付（对象列表 `/export.csv` 按当前搜索/筛选/排序/列配置流式导出，BFF 对 CSV 流式透传，导入错误 CSV/审计导出复用同一下载通道；live 2 万行/1.9 MB/3.8 s；截图 44；§9.72）。P0-7 已交付（自助改密码、TOTP MFA 挑战+恢复码、OIDC 绑定 UI、租户时区贯通 Web 时间展示；截图 45；§9.73）。P0-8 的「DEV MODE 仅 dev 显示 + 根首页去 E1」已随 P0-1 完成，剩余生产文案清理随 P0-7 收口。
+> **进度（2026-11-22）**：P0-1 已交付（租户/项目工作台、切换器、登录落点、根产品首页、面包屑；截图 34/35）。P0-2 已交付（`/ontology/imports` 向导 + 任务列表/详情 + 进度/错误 CSV/取消；截图 36/37，live 验证 preview→create→partial→errors.csv→cancel）。P0-3 已交付（Settings · 开发者：API Key 创建/列表/撤销、MCP 配置、工具测试台、OpenAPI/本体导出；MCP 补齐 API Key 认证，撤销即时 401；截图 38/39）。P0-4 已交付（租户级审计 API + Settings · 审计：时间/类型/actor/resource/项目过滤、分页/facets、before/after、按当前筛选导出 CSV、auditor 只读门；跨租户 404；截图 40/41）。P0-5 已交付（notifications 表 + 迁移 0024、六类事件写入、审批人/发起人收件解析、列表/未读/标记已读 API、WorkspaceBar 铃铛徽标 + 通知中心；live 造三类通知后徽标 3；截图 42/43）。P0-6 已交付（对象列表 `/export.csv` 按当前搜索/筛选/排序/列配置流式导出，BFF 对 CSV 流式透传，导入错误 CSV/审计导出复用同一下载通道；live 2 万行/1.9 MB/3.8 s；截图 44；§9.72）。P0-7 已交付（自助改密码、TOTP MFA 挑战+恢复码、OIDC 绑定 UI、租户时区贯通 Web 时间展示；截图 45；§9.73）。P0-8 已交付（`/healthz`/`/version` 增加 `environment`、运行时状态探测、顶栏真实认证/版本徽标、Ontology 与 designer/editor 条件文案、Settings「环境与版本」面板、清理内部编号；`AUTH_ENFORCE=1` live 校验无 DEV MODE/无登录文案；截图 46/47；§9.74）。**P0 批次 8/8 全部完成。**
 
 #### 11.6.3 P1 批次（治理闭环与企业采购）
 

@@ -200,13 +200,13 @@ export function LinkTypePanel({
         </section>
 
         <section className="rounded-2xl border border-ink/10 bg-ink/[0.025] px-4 py-4 text-xs leading-6 text-ink/55">
-          <h3 className="text-sm font-semibold text-ink">T9b 关系类型表单</h3>
+          <h3 className="text-sm font-semibold text-ink">关系类型</h3>
           <p className="mt-2">
             已覆盖 from/to、基数、外键与 many_to_many join 配置，以及新建/删除关系。
             侧栏会实时标记失效的 object/property 引用。
           </p>
           <p className="mt-3 border-t border-ink/10 pt-3">
-            T9c 动作类型与 T9d 共享属性/接口已完成。复杂 projections 与 join 额外扩展保留原值。
+            动作类型与共享属性/接口表单已可用。复杂 projections 与 join 额外扩展保留原值。
           </p>
         </section>
       </aside>

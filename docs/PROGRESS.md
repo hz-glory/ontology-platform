@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-21
+> 最后更新：2026-11-22
 
 ## 1. 当前状态
 
@@ -20,6 +20,14 @@
 
 
 ### 本轮已完成
+
+- **文案与环境状态（2026-11-22，§9.74，P0-8）**：
+  - **运行时事实**：`/healthz` 与 `/version` 返回 `environment`（`settings.app_env`）；Web 新增 `lib/runtime.ts`，用 React `cache` 每次请求只探测一次 `/healthz`，同时读取与 middleware 相同的 `authEnforced()`，保证 UI 不可能在受保护路由上自称「开发模式」。`fetchApiHealth` 类型补 `environment`，新增 `fetchApiReadiness` 读取 `/readyz` 的数据库检查。
+  - **顶栏徽标**：`WorkspaceBar` 改为 async，徽标显示绿色「已登录 · vX」或琥珀色「开发模式 · vX」，悬停展示认证方式、部署环境与 API 版本；租户首页、通知中心、项目首页、Ontology 布局 4 个调用点移除 `secure` prop，统一取运行时状态。
+  - **Ontology 工作台**：布局描述与页脚按认证模式分支（「已登录会话」/「开发模式 · 无需登录」），`ContextFailure` 在生产态只提示登录/租户成员，不再教用户执行 `make seed` 或设置 `AUTH_MODE=dev`；designer/editor 的 `DEV MODE` 改为条件徽标，无草稿态文案同步中文化。
+  - **内部编号清理**：移除客户可见的 `E1 complete`、`E2-T3`、`T9a–T9d`、`T9 表单设计器已完成` 等任务编号，改为功能描述（代码注释保留）。
+  - **Settings 运行状态**：租户设置页新增「环境与版本」面板：部署环境（中文标签 + 原始值）、API 版本、认证状态、API/数据库健康徽标。
+  - **验证**：`tests/test_health.py` 补 `environment` 断言；全量 **681 passed**；ruff/mypy/web lint/tsc/next build 全绿。以 `AUTH_MODE=jwt AUTH_ENFORCE=1` + 独立 API(8010)/Web(3100) 做 live 校验：租户首页、项目首页、Settings、Ontology、designer 均 200，页面不含 `DEV MODE`/`SECURE MODE`/`Development context`/`无登录`/`E1 complete`/`T9a–T9d`/`E2-T3`，且显示「已登录」与 `v0.1.0`；`/`、`/login`、`/register` 同样干净。截图 **46 工作台环境徽标**、**47 环境与版本面板**；手册 02/08 章与 README 同步，无迁移、无快照变更。
 
 - **身份与时区基线（2026-11-21，§9.73，P0-7）**：
   - **迁移 0025_user_mfa**：`users` 增加 `mfa_enabled` / `mfa_secret`（Fernet 加密，密钥由 `jwt_secret` 派生）/ `mfa_recovery_codes`（SHA-256 哈希，仅存哈希）；`make demo-snapshot` 已刷新 meta 到 `0025_user_mfa`。
@@ -2480,7 +2488,7 @@ npm run build
 - [x] P0-5 通知 v1：通知表/服务 + 审批待办/结果、动作失败、同步失败；铃铛/徽标/已读（不做邮件）（§9.71，截图 42/43）
 - [x] P0-6 数据出口：对象列表按当前筛选流式导出 CSV；导入错误 CSV 复用下载（§9.72，截图 44）
 - [x] P0-7 身份与时区基线：修改密码、OIDC 绑定 UI、TOTP MFA、全站按租户 `timezone` 展示时间（§9.73，截图 45）
-- [ ] P0-8 文案与环境状态：DEV MODE/无登录横幅仅 dev 显示；生产显示真实认证状态与版本；清理 E1 文案
+- [x] P0-8 文案与环境状态：DEV MODE/无登录横幅仅 dev 显示；生产显示真实认证状态与版本；清理 E1 文案（§9.74，截图 46/47）
 
 **P1 — 治理闭环与企业采购**
 
@@ -2502,7 +2510,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P0-8 文案与环境状态（生产/登录态下不出现 DEV MODE/无登录文案、显示真实认证状态与版本、清理 E1 文案）；之后进入 P1 治理闭环，优先级见 PRD §11.6.3。
+**下一轮建议**：P1 治理闭环，按 PRD §11.6.3 顺序从「审批 2.0（多级/串行审批、升级/委托、通知联动）」开始；P0 批次已全部交付。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 
@@ -2531,6 +2539,7 @@ npm run build
 - [x] 通知中心 P0-5（§9.71：通知表/迁移 0024 + 六类事件写入 + 审批人/发起人收件解析 + 列表/未读/标记已读 API + 铃铛徽标与通知页 + 截图 42/43 + 手册 08/10 章）
 - [x] 数据出口 P0-6（§9.72：`iter_export` 共享筛选/排序 + 流式 CSV + `/export.csv` 端点 + 导出按钮 + 统一下载 helper/BFF 流式透传 + 截图 44 + 手册 04/09/10 章）
 - [x] 身份与时区基线 P0-7（§9.73：迁移 0025 + 改密码/TOTP MFA/恢复码/OIDC 绑定 + 登录挑战与 BFF Cookie + 租户时区贯通全站 + 截图 45 + 手册 08/09/10 章）
+- [x] 文案与环境状态 P0-8（§9.74：`environment` 字段 + `lib/runtime.ts` 运行时探测 + 顶栏真实认证/版本徽标 + Ontology 条件文案 + Settings 环境与版本面板 + 内部编号清理 + 截图 46/47 + 手册 02/08 章）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
 非功能因素（降级，待功能化基本完成后再开始）：

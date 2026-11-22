@@ -318,10 +318,10 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
             <span className="rounded-full border border-white/15 px-3 py-1 text-xs text-white/70">
-              visual map live
+              可视化图谱
             </span>
             <span className="rounded-full border border-white/15 px-3 py-1 text-xs text-white/70">
-              E1 complete
+              发布即版本
             </span>
           </div>
         </div>

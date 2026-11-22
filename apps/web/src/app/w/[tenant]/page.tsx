@@ -76,7 +76,6 @@ export default async function TenantHomePage({ params }: TenantHomeProps) {
                 : undefined
             }
             unreadNotifications={unread}
-            secure={authEnforced()}
           />
 
           <div className="mt-7 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
@@ -329,7 +328,7 @@ export default async function TenantHomePage({ params }: TenantHomeProps) {
 
       <footer className="mx-auto flex max-w-7xl flex-col gap-2 border-t border-ink/10 px-6 py-6 text-xs text-ink/45 md:flex-row md:justify-between md:px-8">
         <span>ODP Core · 工作台</span>
-        <span>{authEnforced() ? "已登录会话" : "开发上下文"}</span>
+        <span>{authEnforced() ? "已登录会话" : "开发模式 · 无需登录"}</span>
       </footer>
     </div>
   );
