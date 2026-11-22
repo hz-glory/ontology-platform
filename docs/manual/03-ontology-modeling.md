@@ -54,6 +54,27 @@
       approval: { roles: [admin], quorum: 1, timeout: PT24H }
 ```
 
+需要财务复核 + 总监终审时，把 `approval` 换成有序的 `stages`（单级配置完全兼容，仍表示一级审批）：
+
+```yaml
+      governance:
+        riskTier: high
+        autonomy:
+          requiresHumanApproval: true
+          approval:
+            stages:
+              - name: 财务复核
+                roles: [finance-approver]
+                quorum: 1
+                timeout: PT24H
+              - name: 总监审批
+                roles: [finance-director]
+                quorum: 1
+                timeout: PT12H
+```
+
+每一级可声明 `roles` / `groups` / `users`、`quorum` 和 `timeout`；未声明的字段继承顶层 `approval` 配置。上一级达到 quorum 后自动进入下一级，所有级别通过后才执行动作；任一级拒绝即终止。同一审批单内每个投票人在每一级只能投一票，不同级别可以由同一人处理（高风险动作仍禁止申请人自批）。
+
 ### 方式二：可视化表单设计器（推荐给业务建模新手）
 
 **Ontology · 设计** 提供对象类型、关系类型、动作类型、共享属性、接口的表单设计器：字段类型下拉、必填开关、CEL 条件编辑、治理配置等都是结构化表单，保存后同样写入 draft。

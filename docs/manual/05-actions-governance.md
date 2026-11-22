@@ -55,9 +55,22 @@ curl -X POST "http://localhost:8000/api/v1/projects/{project_id}/actions/UpdateS
 - 业务规则不因超时运行——目标对象数据保持原状，由管理员决定后续处理。
 - 扫描间隔可在部署配置里调整（`APPROVAL_SWEEP_INTERVAL`，默认 30 秒）。
 
+### 多级串行审批（P1-1a）
+
+审批可以声明为**有序的多级**：本体 `approval.stages` 列出每一级的名称、审批人（角色/组/指定用户）、quorum 与超时窗口。上一级达到 quorum 后自动进入下一级；所有级别通过后才真正执行动作，任一级拒绝立即终止（零业务写入）。单级配置仍按一级审批工作，旧审批单显示为隐式「审批」一级。
+
+![多级串行审批箱](./images/48-serial-approval-stage-one.png)
+
+- 审批卡片与执行详情会显示「第 X/Y 级」badge 和每级状态胶囊（已完成 / 当前 / 等待）。当前级显示其法定人数进度，历史级的投票保留在明细里并标注级别名称。
+- 每一级的超时独立计时：进入下一级时重置窗口，worker 按**当前级**窗口自动取消，不会用第一级的到期时间误杀后续级别。
+- 阶段推进、投票与拒绝都会写审计事件；阶段推进事件类型为 `action.approval.stage_advanced`，审计里带 `stageIndex` / `stageName` / `stageCount`。
+- 新审批人会在进入其级别时收到站内待办通知；通知标题带级别序号，避免把上一级的通过误认为整个流程结束。
+
+![多级审批执行详情](./images/49-serial-approval-stage-two.png)
+
 ### 高风险动作禁止自批
 
-申请人不能批准自己的高风险动作。当风险等级为 `high`/`critical` 且申请人就是当前审批人时，界面直接呈现 `SELF_APPROVAL_FORBIDDEN` 禁用态并说明原因；即使绕过界面直接调 API，服务层也返回 **403 SELF_APPROVAL_FORBIDDEN**：
+申请人不能批准自己的高风险动作（`high`/`critical`）。服务层强制校验，绕过界面直接调 API 也返回 **403 SELF_APPROVAL_FORBIDDEN**；界面不预先猜测当前登录身份，决策后会把服务端的错误与原因显示在按钮下方：
 
 ```mermaid
 flowchart TD
@@ -67,7 +80,7 @@ flowchart TD
     C -->|否| D[立即执行规则]
     C -->|是| E[进入审批箱 pending_approval]
     E --> F{决策者是谁?}
-    F -->|申请人本人且风险 high/critical| R2[SELF_APPROVAL_FORBIDDEN<br/>界面禁用 + API 403]
+    F -->|申请人本人且风险 high/critical| R2[SELF_APPROVAL_FORBIDDEN<br/>API 403 + 界面提示]
     F -->|有权限的其他成员| G{批准或拒绝}
     G -->|批准达 quorum| D
     G -->|拒绝| R3[rejected<br/>零业务写入]
@@ -104,10 +117,11 @@ flowchart TD
 | 治理项 | 配置位置 | 运行时行为 |
 | --- | --- | --- |
 | 谁能执行 | `permissions.execute.roles/groups` | 无权限 403 FORBIDDEN |
-| 谁能审批 | `governance.autonomy.approval.roles/groups` | 不在角色/组无法决策 |
+| 谁能审批 | `governance.autonomy.approval.roles/groups/users` 或各级 `stages[].roles/groups/users` | 不在角色/组/名单无法决策 |
 | 风险等级 | `governance.riskTier` | high/critical 强制审批 + 禁自批 |
-| 法定人数 | `approval.quorum` | 未达票数不执行；每票记录投票人/决定/意见，详情页可见 |
-| 超时 | `approval.timeout` | 显示窗口与预计到期，超时项标「已超时」；**worker 每 30s 扫描自动取消**（system 审计事件） |
+| 法定人数 | `approval.quorum` 或各级 `quorum` | 未达票数不进入下一级；每票记录投票人/级别/决定/意见，详情页可见 |
+| 串行级别 | `approval.stages[]` | 逐级推进；全部通过才执行，任一级拒绝即终止；每级独立超时 |
+| 超时 | `approval.timeout` 或各级 `timeout` | 显示当前级窗口与预计到期，超时项标「已超时」；**worker 每 30s 扫描自动取消**（system 审计事件） |
 | 写回外部 | `effects[].delivery` | outbox 重试 + 死信重放 |
 | 补偿 | `governance.compensation` | 窗口期内可恢复 |
 

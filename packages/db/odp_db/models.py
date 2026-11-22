@@ -680,6 +680,10 @@ class ActionApproval(TimestampMixin, Base):
         ),
         CheckConstraint("quorum >= 1", name="ck_action_approvals_quorum_positive"),
         CheckConstraint("approval_count >= 0", name="ck_action_approvals_count_non_negative"),
+        CheckConstraint(
+            "current_stage >= 0",
+            name="ck_action_approvals_current_stage_non_negative",
+        ),
         UniqueConstraint("execution_id", name="uq_action_approvals_execution"),
         Index(
             "ix_action_approvals_tenant_project_status",
@@ -715,11 +719,24 @@ class ActionApproval(TimestampMixin, Base):
     )
     required_roles: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     required_groups: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    required_users: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     quorum: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     approval_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
     timeout: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Full ordered stage snapshot. ``required_roles``/``required_groups``/
+    # ``quorum``/``timeout`` above mirror the *current* stage so the existing
+    # inbox and notification code keeps reading a single set of requirements.
+    stages: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
+    current_stage: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    stage_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     requested_by_subject: Mapped[str] = mapped_column(String(255), nullable=False)
     # Governance risk tier snapshot taken at request time; the Web approval
     # inbox uses it to surface the self-approval guard for high/critical risk.
@@ -736,7 +753,16 @@ class ActionApprovalVote(Base):
             "decision IN ('approve', 'reject')",
             name="ck_action_approval_votes_decision",
         ),
-        UniqueConstraint("approval_id", "voter_subject", name="uq_action_approval_votes_voter"),
+        UniqueConstraint(
+            "approval_id",
+            "stage_index",
+            "voter_subject",
+            name="uq_action_approval_votes_stage_voter",
+        ),
+        CheckConstraint(
+            "stage_index >= 0",
+            name="ck_action_approval_votes_stage_non_negative",
+        ),
         Index("ix_action_approval_votes_approval", "approval_id", "created_at"),
     )
 
@@ -760,6 +786,9 @@ class ActionApprovalVote(Base):
     voter_actor_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     voter_subject: Mapped[str] = mapped_column(String(255), nullable=False)
     decision: Mapped[str] = mapped_column(String(16), nullable=False)
+    stage_index: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     comment: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

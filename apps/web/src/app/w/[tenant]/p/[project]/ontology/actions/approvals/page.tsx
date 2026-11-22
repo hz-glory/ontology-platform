@@ -11,6 +11,7 @@ import {
 import { fetchApprovalInbox, isApiError } from "@/lib/api";
 import type { ActionExecutionListResponse } from "@/lib/api";
 import {
+  ApprovalStageList,
   approvalTimeoutInfo,
   timeoutText,
   voteSummary,
@@ -97,7 +98,10 @@ export default async function ApprovalsPage({ params, searchParams }: ApprovalsP
                 100,
                 Math.round((approval.approvalCount / approval.quorum) * 100),
               );
-              const timeoutInfo = approvalTimeoutInfo(approval.timeout, execution.createdAt);
+              const timeoutInfo = approvalTimeoutInfo(
+                approval.timeout,
+                approval.stageStartedAt ?? execution.createdAt,
+              );
               const voted = voteSummary(approval.votes);
               return (
                 <Panel key={execution.id}>
@@ -118,6 +122,11 @@ export default async function ApprovalsPage({ params, searchParams }: ApprovalsP
                         ) : null}
                         {HIGH_RISK_TIERS.has(approval.riskTier ?? "") ? (
                           <Badge tone="danger">禁止自批</Badge>
+                        ) : null}
+                        {approval.stageCount > 1 ? (
+                          <Badge tone="accent">
+                            第 {approval.currentStage + 1}/{approval.stageCount} 级
+                          </Badge>
                         ) : null}
                         {timeoutInfo?.expired ? (
                           <Badge tone="danger">已超时</Badge>
@@ -151,6 +160,9 @@ export default async function ApprovalsPage({ params, searchParams }: ApprovalsP
                         {approval.requiredGroups.length > 0 ? (
                           <span>组：{approval.requiredGroups.join("、")}</span>
                         ) : null}
+                        {approval.requiredUsers.length > 0 ? (
+                          <span>指定审批人：{approval.requiredUsers.join("、")}</span>
+                        ) : null}
                         {timeoutInfo ? (
                           <span>{timeoutText(timeoutInfo, timezone)}</span>
                         ) : approval.timeout ? (
@@ -158,6 +170,12 @@ export default async function ApprovalsPage({ params, searchParams }: ApprovalsP
                         ) : null}
                         {voted ? <span>{voted}</span> : null}
                       </div>
+                      {approval.stageCount > 1 ? (
+                        <ApprovalStageList
+                          stages={approval.stages}
+                          currentStage={approval.currentStage}
+                        />
+                      ) : null}
                       <div className="max-w-sm">
                         <div className="flex items-center justify-between text-[11px] text-ink/45">
                           <span>
@@ -178,8 +196,6 @@ export default async function ApprovalsPage({ params, searchParams }: ApprovalsP
                         tenant={tenant}
                         project={project}
                         executionId={execution.id}
-                        requestedBy={approval.requestedBy}
-                        riskTier={approval.riskTier}
                       />
                     </div>
                   </div>

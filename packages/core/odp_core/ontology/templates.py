@@ -236,6 +236,20 @@ def template_warnings(pack: dict[str, Any]) -> ValidationResult:
                 action_name=action_name,
                 path_prefix=f"ActionType.{action_name}.governance.autonomy.approval",
             )
+            stages = approval.get("stages")
+            if isinstance(stages, list):
+                for index, stage in enumerate(stages):
+                    if not isinstance(stage, dict):
+                        continue
+                    _collect_binding_warnings(
+                        warnings,
+                        stage,
+                        action_name=action_name,
+                        path_prefix=(
+                            f"ActionType.{action_name}.governance.autonomy.approval"
+                            f".stages[{index}]"
+                        ),
+                    )
 
         object_refs = [
             parameter

@@ -198,6 +198,7 @@ def approval_recipient_user_ids(
 
     required_roles = set(approval.required_roles or ())
     required_groups = set(approval.required_groups or ())
+    required_users = set(approval.required_users or ())
     manager_roles = {role.value for role in MANAGER_ROLES}
 
     recipients: list[uuid.UUID] = []
@@ -206,12 +207,20 @@ def approval_recipient_user_ids(
             continue
         if (
             role in manager_roles
-            or (not required_roles and not required_groups)
+            or (not required_roles and not required_groups and not required_users)
             or role in required_roles
             or (groups.get(user_id, set()) & required_groups)
+            or email in required_users
         ):
             recipients.append(user_id)
     return recipients
+
+
+def _approval_stage_name(approval: ActionApproval, index: int) -> str:
+    stages = approval.stages or []
+    if 0 <= index < len(stages):
+        return str(stages[index].get("name") or f"第 {index + 1} 级")
+    return f"第 {index + 1} 级"
 
 
 def _project_link(session: Session, project: Project, suffix: str) -> str | None:
@@ -237,10 +246,20 @@ def notify_approval_pending(
 ) -> None:
     recipients = approval_recipient_user_ids(session, approval)
     link = _project_link(session, project, "ontology/actions/approvals")
-    title = f"待审批：{execution.action_type}"
+    stages = approval.stages or []
+    stage_count = len(stages) or 1
+    stage_index = approval.current_stage
+    stage_name = _approval_stage_name(approval, stage_index)
+    stage_label = f"第 {stage_index + 1}/{stage_count} 级 · {stage_name}"
+    title = (
+        f"待审批：{execution.action_type}"
+        if stage_count == 1
+        else f"待审批（第 {stage_index + 1}/{stage_count} 级）：{execution.action_type}"
+    )
     body = (
         f"{approval.requested_by_subject} 提交了 {execution.action_type}，"
         f"需要 {approval.quorum} 人审批。"
+        + (f" 当前 {stage_label}。" if stage_count > 1 else "")
     )
     metadata = {
         "actionType": execution.action_type,
@@ -250,6 +269,10 @@ def notify_approval_pending(
         "riskTier": approval.risk_tier,
         "requiredRoles": list(approval.required_roles or ()),
         "requiredGroups": list(approval.required_groups or ()),
+        "requiredUsers": list(approval.required_users or ()),
+        "stageIndex": stage_index,
+        "stageName": stage_name,
+        "stageCount": stage_count,
     }
     targets: list[uuid.UUID | None] = list(recipients) if recipients else [None]
     for user_id in targets:

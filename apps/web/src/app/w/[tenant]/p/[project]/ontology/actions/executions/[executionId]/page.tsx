@@ -5,6 +5,7 @@ import { Badge, PageHeader, Panel, StatusBadge } from "@/components/ontology/ui"
 import { ApprovalDecisionButtons } from "@/components/ontology/actions/ApprovalDecisionButtons";
 import { OutboxReplayButton } from "@/components/ontology/actions/OutboxReplayButton";
 import {
+  ApprovalStageList,
   approvalTimeoutInfo,
   timeoutText,
   VoteList,
@@ -50,7 +51,7 @@ export default async function ExecutionDetailPage({
     : null;
   const timeoutInfo = approvalTimeoutInfo(
     execution.approval?.timeout,
-    execution.createdAt,
+    execution.approval?.stageStartedAt ?? execution.createdAt,
   );
 
   let outboxEvents: OutboxEvent[] = [];
@@ -330,8 +331,20 @@ export default async function ExecutionDetailPage({
                       风险 {execution.approval.riskTier}
                     </Badge>
                   ) : null}
+                  {execution.approval.stageCount > 1 ? (
+                    <Badge tone="accent">
+                      第 {execution.approval.currentStage + 1}/
+                      {execution.approval.stageCount} 级
+                    </Badge>
+                  ) : null}
                   {timeoutInfo?.expired ? <Badge tone="danger">已超时</Badge> : null}
                 </div>
+                {execution.approval.stageCount > 1 ? (
+                  <ApprovalStageList
+                    stages={execution.approval.stages}
+                    currentStage={execution.approval.currentStage}
+                  />
+                ) : null}
                 <p className="text-xs leading-5 text-ink/55">
                   申请人 {execution.approval.requestedBy}
                 </p>
@@ -345,6 +358,11 @@ export default async function ExecutionDetailPage({
                     组：{execution.approval.requiredGroups.join("、")}
                   </p>
                 ) : null}
+                {execution.approval.requiredUsers.length > 0 ? (
+                  <p className="text-xs leading-5 text-ink/55">
+                    指定审批人：{execution.approval.requiredUsers.join("、")}
+                  </p>
+                ) : null}
                 {timeoutInfo ? (
                   <p className="text-xs leading-5 text-ink/45">
                     {timeoutText(timeoutInfo, timezone)}
@@ -356,8 +374,8 @@ export default async function ExecutionDetailPage({
                 ) : null}
                 {timeoutInfo?.expired && execution.approval.status === "pending" ? (
                   <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-800">
-                    该审批已超过声明窗口。当前版本的超时不会自动失效，需要
-                    owner/管理员手动取消这次执行。
+                    该审批已超过当前阶段的声明窗口。worker 会自动取消超时审批，
+                    也可由申请人主动取消；如需继续请重新发起。
                   </p>
                 ) : null}
                 <div>
@@ -378,8 +396,6 @@ export default async function ExecutionDetailPage({
                     tenant={tenant}
                     project={project}
                     executionId={execution.id}
-                    requestedBy={execution.approval.requestedBy}
-                    riskTier={execution.approval.riskTier}
                   />
                 ) : (
                   <p className="text-xs leading-5 text-ink/45">

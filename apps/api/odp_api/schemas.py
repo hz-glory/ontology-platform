@@ -249,6 +249,20 @@ class ActionApprovalVoteResponse(ApiModel):
     decision: str
     comment: str | None = None
     created_at: datetime
+    stage_index: int = 0
+    stage_name: str | None = None
+
+
+class ActionApprovalStageResponse(ApiModel):
+    index: int
+    name: str
+    status: str
+    required_roles: list[str] = Field(default_factory=list)
+    required_groups: list[str] = Field(default_factory=list)
+    required_users: list[str] = Field(default_factory=list)
+    quorum: int
+    approval_count: int
+    timeout: str | None = None
 
 
 class ActionApprovalResponse(ApiModel):
@@ -256,12 +270,17 @@ class ActionApprovalResponse(ApiModel):
     status: str
     required_roles: list[str]
     required_groups: list[str]
+    required_users: list[str] = Field(default_factory=list)
     quorum: int
     approval_count: int
     timeout: str | None = None
     requested_by: str
     decided_at: datetime | None = None
     risk_tier: str | None = None
+    current_stage: int = 0
+    stage_count: int = 1
+    stage_started_at: datetime | None = None
+    stages: list[ActionApprovalStageResponse] = Field(default_factory=list)
     votes: list[ActionApprovalVoteResponse] = Field(default_factory=list)
 
 

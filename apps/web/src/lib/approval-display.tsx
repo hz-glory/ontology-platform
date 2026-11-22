@@ -13,6 +13,20 @@ export type ApprovalVote = {
   decision: string;
   comment: string | null;
   createdAt: string;
+  stageIndex?: number;
+  stageName?: string | null;
+};
+
+export type ApprovalStage = {
+  index: number;
+  name: string;
+  status: string;
+  requiredRoles: string[];
+  requiredGroups: string[];
+  requiredUsers: string[];
+  quorum: number;
+  approvalCount: number;
+  timeout: string | null;
 };
 
 export type ApprovalTimeoutInfo = {
@@ -105,10 +119,13 @@ export function VoteList({
     <ul className="space-y-2">
       {votes.map((vote, index) => (
         <li
-          key={`${vote.voterSubject}-${index}`}
+          key={`${vote.stageIndex ?? 0}-${vote.voterSubject}-${index}`}
           className="rounded-lg border border-ink/10 bg-ink/[0.02] px-3 py-2"
         >
           <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[11px] text-ink/55">
+              {vote.stageName ?? `第 ${(vote.stageIndex ?? 0) + 1} 级`}
+            </span>
             <span className="font-mono text-[11px] text-ink/70">
               {vote.voterSubject}
             </span>
@@ -133,5 +150,60 @@ export function VoteList({
         </li>
       ))}
     </ul>
+  );
+}
+
+const STAGE_TONE: Record<string, string> = {
+  approved: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  pending: "border-amber-200 bg-amber-50 text-amber-800",
+  rejected: "border-rose-200 bg-rose-50 text-rose-700",
+  cancelled: "border-ink/10 bg-ink/5 text-ink/50",
+  waiting: "border-ink/10 bg-white text-ink/40",
+};
+
+const STAGE_LABEL: Record<string, string> = {
+  approved: "已通过",
+  pending: "当前",
+  rejected: "已拒绝",
+  cancelled: "已取消",
+  waiting: "等待",
+};
+
+/** Serial stage pills: completed, current and waiting levels. */
+export function ApprovalStageList({
+  stages,
+  currentStage,
+}: {
+  stages: ApprovalStage[];
+  currentStage: number;
+}): ReactNode {
+  if (stages.length <= 1) {
+    return null;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {stages.map((stage) => (
+        <span
+          key={stage.index}
+          title={`需要 ${stage.quorum} 人审批${
+            stage.timeout ? ` · 超时 ${stage.timeout}` : ""
+          }`}
+          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+            STAGE_TONE[stage.status] ?? STAGE_TONE.waiting
+          }`}
+        >
+          <span className="font-mono text-[10px] opacity-70">{stage.index + 1}</span>
+          {stage.name}
+          <span className="opacity-70">
+            {stage.status === "pending"
+              ? `${stage.approvalCount}/${stage.quorum}`
+              : (STAGE_LABEL[stage.status] ?? stage.status)}
+          </span>
+          {stage.index === currentStage && stage.status === "pending" ? (
+            <span className="h-1 w-1 rounded-full bg-current" />
+          ) : null}
+        </span>
+      ))}
+    </div>
   );
 }

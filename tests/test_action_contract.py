@@ -8,6 +8,7 @@ from jsonschema import Draft202012Validator
 from odp_db.action_service import (
     ActionContractInvalid,
     ActionTargetAmbiguous,
+    _approval_config,
     build_parameter_schema,
     target_parameter,
     validate_parameters,
@@ -192,3 +193,89 @@ def test_shared_property_cycle_is_rejected() -> None:
     }
     with pytest.raises(ActionContractInvalid):
         build_parameter_schema(action, shared)
+
+
+def test_approval_config_keeps_simple_approval_as_one_stage() -> None:
+    config = {
+        "governance": {
+            "autonomy": {
+                "requiresHumanApproval": True,
+                "approval": {
+                    "roles": ["finance-approver"],
+                    "users": ["lead@example.com"],
+                    "quorum": 2,
+                    "timeout": "PT24H",
+                },
+            }
+        }
+    }
+
+    resolved = _approval_config(config)
+
+    assert resolved is not None
+    assert resolved["quorum"] == 2
+    assert resolved["stageCount"] == 1
+    assert resolved["stages"] == [
+        {
+            "name": "审批",
+            "requiredRoles": ["finance-approver"],
+            "requiredGroups": [],
+            "requiredUsers": ["lead@example.com"],
+            "quorum": 2,
+            "timeout": "PT24H",
+        }
+    ]
+
+
+def test_approval_config_normalizes_serial_stages_and_inherits_defaults() -> None:
+    config = {
+        "governance": {
+            "autonomy": {
+                "requiresHumanApproval": True,
+                "approval": {
+                    "roles": ["finance-approver"],
+                    "quorum": 2,
+                    "timeout": "PT24H",
+                    "stages": [
+                        {"name": "财务复核", "quorum": 1},
+                        {
+                            "name": "总监审批",
+                            "roles": ["finance-director"],
+                            "groups": ["finance"],
+                            "timeout": "PT12H",
+                        },
+                    ],
+                },
+            }
+        }
+    }
+
+    resolved = _approval_config(config)
+
+    assert resolved is not None
+    assert resolved["stageCount"] == 2
+    # Top-level fields describe the first current stage for the existing UI.
+    assert resolved["requiredRoles"] == ["finance-approver"]
+    assert resolved["quorum"] == 1
+    assert resolved["stages"] == [
+        {
+            "name": "财务复核",
+            "requiredRoles": ["finance-approver"],
+            "requiredGroups": [],
+            "requiredUsers": [],
+            "quorum": 1,
+            "timeout": "PT24H",
+        },
+        {
+            "name": "总监审批",
+            "requiredRoles": ["finance-director"],
+            "requiredGroups": ["finance"],
+            "requiredUsers": [],
+            "quorum": 2,
+            "timeout": "PT12H",
+        },
+    ]
+
+
+def test_approval_config_absent_without_human_approval() -> None:
+    assert _approval_config({"governance": {"autonomy": {"requiresHumanApproval": False}}}) is None

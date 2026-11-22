@@ -421,6 +421,8 @@ class ActionApprovalVoteView:
     decision: str
     comment: str | None
     created_at: datetime
+    stage_index: int = 0
+    stage_name: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -428,6 +430,34 @@ class ActionApprovalVoteView:
             "decision": self.decision,
             "comment": self.comment,
             "createdAt": _utc(self.created_at).isoformat(),
+            "stageIndex": self.stage_index,
+            "stageName": self.stage_name,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ActionApprovalStageView:
+    index: int
+    name: str
+    status: str
+    required_roles: tuple[str, ...]
+    required_groups: tuple[str, ...]
+    required_users: tuple[str, ...]
+    quorum: int
+    approval_count: int
+    timeout: str | None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "index": self.index,
+            "name": self.name,
+            "status": self.status,
+            "requiredRoles": list(self.required_roles),
+            "requiredGroups": list(self.required_groups),
+            "requiredUsers": list(self.required_users),
+            "quorum": self.quorum,
+            "approvalCount": self.approval_count,
+            "timeout": self.timeout,
         }
 
 
@@ -443,7 +473,15 @@ class ActionApprovalView:
     requested_by: str
     decided_at: datetime | None
     risk_tier: str | None = None
+    required_users: tuple[str, ...] = ()
     votes: tuple[ActionApprovalVoteView, ...] = ()
+    current_stage: int = 0
+    stage_started_at: datetime | None = None
+    stages: tuple[ActionApprovalStageView, ...] = ()
+
+    @property
+    def stage_count(self) -> int:
+        return len(self.stages) or 1
 
     def with_votes(self, votes: tuple[ActionApprovalVoteView, ...]) -> ActionApprovalView:
         """Return a copy of this view with vote details attached."""
@@ -452,17 +490,22 @@ class ActionApprovalView:
 
     @classmethod
     def from_record(cls, record: ActionApproval) -> ActionApprovalView:
+        stage_views = _approval_stage_views(record)
         return cls(
             id=record.id,
             status=record.status,
             required_roles=tuple(record.required_roles),
             required_groups=tuple(record.required_groups),
+            required_users=tuple(record.required_users),
             quorum=record.quorum,
             approval_count=record.approval_count,
             timeout=record.timeout,
             requested_by=record.requested_by_subject,
             decided_at=record.decided_at,
             risk_tier=record.risk_tier,
+            current_stage=record.current_stage,
+            stage_started_at=record.stage_started_at,
+            stages=stage_views,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -471,14 +514,75 @@ class ActionApprovalView:
             "status": self.status,
             "requiredRoles": list(self.required_roles),
             "requiredGroups": list(self.required_groups),
+            "requiredUsers": list(self.required_users),
             "quorum": self.quorum,
             "approvalCount": self.approval_count,
             "timeout": self.timeout,
             "requestedBy": self.requested_by,
             "decidedAt": _utc(self.decided_at).isoformat() if self.decided_at else None,
             "riskTier": self.risk_tier,
+            "currentStage": self.current_stage,
+            "stageCount": len(self.stages) or 1,
+            "stageStartedAt": (
+                _utc(self.stage_started_at).isoformat() if self.stage_started_at else None
+            ),
+            "stages": [stage.to_dict() for stage in self.stages],
             "votes": [vote.to_dict() for vote in self.votes],
         }
+
+
+def _stage_name(record: ActionApproval, index: int) -> str:
+    stages = record.stages or []
+    if 0 <= index < len(stages):
+        return str(stages[index].get("name") or f"第 {index + 1} 级")
+    return f"第 {index + 1} 级"
+
+
+def _approval_stage_views(record: ActionApproval) -> tuple[ActionApprovalStageView, ...]:
+    """Render the stage snapshot with per-stage progress.
+
+    Older approvals created before multi-stage support have an empty snapshot;
+    they are represented as a single implicit stage so the UI has one shape.
+    """
+
+    raw_stages = record.stages or []
+    if not raw_stages:
+        raw_stages = [
+            {
+                "name": "审批",
+                "requiredRoles": list(record.required_roles or ()),
+                "requiredGroups": list(record.required_groups or ()),
+                "requiredUsers": list(record.required_users or ()),
+                "quorum": record.quorum,
+                "timeout": record.timeout,
+            }
+        ]
+    current = record.current_stage
+    views: list[ActionApprovalStageView] = []
+    for index, stage in enumerate(raw_stages):
+        if index < current:
+            status = ActionApprovalStatus.APPROVED.value
+            count = int(stage.get("quorum") or 1)
+        elif index > current:
+            status = "waiting"
+            count = 0
+        else:
+            status = record.status
+            count = record.approval_count
+        views.append(
+            ActionApprovalStageView(
+                index=index,
+                name=str(stage.get("name") or f"第 {index + 1} 级"),
+                status=status,
+                required_roles=tuple(stage.get("requiredRoles") or ()),
+                required_groups=tuple(stage.get("requiredGroups") or ()),
+                required_users=tuple(stage.get("requiredUsers") or ()),
+                quorum=int(stage.get("quorum") or 1),
+                approval_count=count,
+                timeout=stage.get("timeout") if isinstance(stage.get("timeout"), str) else None,
+            )
+        )
+    return tuple(views)
 
 
 @dataclass(frozen=True, slots=True)
@@ -900,16 +1004,23 @@ class ActionService:
 
             approval: ActionApproval | None = None
             if approval_config is not None:
+                stages = list(approval_config["stages"])
+                first_stage = stages[0]
+                now = datetime.now(UTC)
                 approval = ActionApproval(
                     tenant_id=project.tenant_id,
                     project_id=project.id,
                     execution_id=execution.id,
                     status="pending",
-                    required_roles=list(approval_config["requiredRoles"]),
-                    required_groups=list(approval_config["requiredGroups"]),
-                    quorum=int(approval_config["quorum"]),
+                    required_roles=list(first_stage["requiredRoles"]),
+                    required_groups=list(first_stage["requiredGroups"]),
+                    required_users=list(first_stage["requiredUsers"]),
+                    quorum=int(first_stage["quorum"]),
                     approval_count=0,
-                    timeout=approval_config.get("timeout"),
+                    timeout=first_stage.get("timeout"),
+                    stages=stages,
+                    current_stage=0,
+                    stage_started_at=now,
                     requested_by_subject=principal.subject,
                     risk_tier=contract.risk_tier,
                 )
@@ -1426,7 +1537,7 @@ class ActionService:
         *,
         comment: str | None = None,
     ) -> ActionExecutionView:
-        """Record an approval vote and run the action when quorum is reached."""
+        """Record an approval vote and advance the stage or run the action."""
 
         run = False
         with self._write():
@@ -1440,6 +1551,7 @@ class ActionService:
 
             now = datetime.now(UTC)
             before_count = approval.approval_count
+            stage_index = approval.current_stage
             self.session.add(
                 ActionApprovalVote(
                     tenant_id=project.tenant_id,
@@ -1449,35 +1561,59 @@ class ActionService:
                     voter_actor_id=principal.actor_id,
                     voter_subject=principal.subject,
                     decision="approve",
+                    stage_index=stage_index,
                     comment=_clean_comment(comment),
                 )
             )
             approval.approval_count += 1
             execution.updated_at = now
+            advanced = False
             if approval.approval_count >= approval.quorum:
-                approval.status = ActionApprovalStatus.APPROVED.value
-                approval.decided_at = now
-                execution.status = ActionExecutionStatus.APPROVED.value
-                run = True
-                notify_approval_result(
-                    self.session,
-                    project,
-                    execution,
-                    kind=KIND_APPROVAL_APPROVED,
-                    title=f"审批通过：{execution.action_type}",
-                    body=f"{execution.action_type} 已通过审批并开始执行。",
-                    comment=_clean_comment(comment),
-                )
+                stages = approval.stages or []
+                next_index = stage_index + 1
+                if next_index < len(stages):
+                    next_stage = stages[next_index]
+                    approval.current_stage = next_index
+                    approval.approval_count = 0
+                    approval.required_roles = list(next_stage.get("requiredRoles") or ())
+                    approval.required_groups = list(next_stage.get("requiredGroups") or ())
+                    approval.required_users = list(next_stage.get("requiredUsers") or ())
+                    approval.quorum = int(next_stage.get("quorum") or 1)
+                    approval.timeout = (
+                        next_stage.get("timeout")
+                        if isinstance(next_stage.get("timeout"), str)
+                        else None
+                    )
+                    approval.stage_started_at = now
+                    advanced = True
+                    notify_approval_pending(self.session, project, execution, approval)
+                else:
+                    approval.status = ActionApprovalStatus.APPROVED.value
+                    approval.decided_at = now
+                    execution.status = ActionExecutionStatus.APPROVED.value
+                    run = True
+                    notify_approval_result(
+                        self.session,
+                        project,
+                        execution,
+                        kind=KIND_APPROVAL_APPROVED,
+                        title=f"审批通过：{execution.action_type}",
+                        body=f"{execution.action_type} 已通过审批并开始执行。",
+                        comment=_clean_comment(comment),
+                    )
             self._approval_audit(
                 project,
                 principal,
                 execution,
                 approval,
-                event_type="action.approved",
-                decision="approve",
+                event_type=(
+                    "action.approval.stage_advanced" if advanced else "action.approved"
+                ),
+                decision="advance" if advanced else "approve",
                 comment=_clean_comment(comment),
                 before_status=ActionExecutionStatus.PENDING_APPROVAL.value,
                 before_count=before_count,
+                stage_index=stage_index,
             )
             self.session.flush()
             view = self._execution_view(execution, approval=approval)
@@ -1525,6 +1661,7 @@ class ActionService:
                     voter_actor_id=principal.actor_id,
                     voter_subject=principal.subject,
                     decision="reject",
+                    stage_index=approval.current_stage,
                     comment=cleaned,
                 )
             )
@@ -1626,7 +1763,8 @@ class ActionService:
                 seconds = parse_duration_seconds(approval.timeout)
                 if seconds is None:
                     continue
-                expires_at = _utc(approval.created_at) + timedelta(seconds=seconds)
+                stage_started_at = approval.stage_started_at or approval.created_at
+                expires_at = _utc(stage_started_at) + timedelta(seconds=seconds)
                 if now < expires_at:
                     continue
                 approval.status = ActionApprovalStatus.CANCELLED.value
@@ -1691,7 +1829,10 @@ class ActionService:
             return True
         required_roles = set(approval.required_roles or ())
         required_groups = set(approval.required_groups or ())
-        if not required_roles and not required_groups:
+        required_users = set(approval.required_users or ())
+        if not required_roles and not required_groups and not required_users:
+            return True
+        if principal.subject in required_users:
             return True
         principal_roles = {role.value for role in principal.roles}
         principal_groups = set(principal.groups)
@@ -1712,6 +1853,7 @@ class ActionService:
             self.session.scalar(
                 select(ActionApprovalVote.id).where(
                     ActionApprovalVote.approval_id == approval.id,
+                    ActionApprovalVote.stage_index == approval.current_stage,
                     ActionApprovalVote.voter_subject == principal.subject,
                 )
             )
@@ -1741,7 +1883,22 @@ class ActionService:
         before_status: str,
         before_count: int,
         auto: bool = False,
+        stage_index: int | None = None,
     ) -> None:
+        stages = approval.stages or []
+        stage_count = len(stages) or 1
+        position = approval.current_stage if stage_index is None else stage_index
+        stage_name = (
+            str(stages[position].get("name") or f"第 {position + 1} 级")
+            if 0 <= position < len(stages)
+            else f"第 {position + 1} 级"
+        )
+        after_position = approval.current_stage
+        after_stage_name = (
+            str(stages[after_position].get("name") or f"第 {after_position + 1} 级")
+            if 0 <= after_position < len(stages)
+            else stage_name
+        )
         audit = AuditEvent(
             tenant_id=project.tenant_id,
             project_id=project.id,
@@ -1755,6 +1912,9 @@ class ActionService:
                 "status": before_status,
                 "approvalStatus": ActionApprovalStatus.PENDING.value,
                 "approvalCount": before_count,
+                "stageIndex": position,
+                "stageName": stage_name,
+                "stageCount": stage_count,
             },
             after={
                 "status": execution.status,
@@ -1762,11 +1922,17 @@ class ActionService:
                 "approvalCount": approval.approval_count,
                 "decision": decision,
                 "comment": comment,
+                "stageIndex": after_position,
+                "stageName": after_stage_name,
+                "stageCount": stage_count,
             },
             event_metadata={
                 "actionType": execution.action_type,
                 "actionVersion": execution.action_version,
                 "approvalId": str(approval.id),
+                "stageIndex": position,
+                "stageName": stage_name,
+                "stageCount": stage_count,
                 **({"auto": True} if auto else {}),
             },
         )
@@ -3210,6 +3376,8 @@ class ActionService:
                         decision=vote.decision,
                         comment=vote.comment,
                         created_at=vote.created_at,
+                        stage_index=vote.stage_index,
+                        stage_name=_stage_name(approval, vote.stage_index),
                     )
                     for vote in vote_rows
                 )
@@ -3506,17 +3674,94 @@ def _approval_config(config: Mapping[str, Any]) -> dict[str, Any] | None:
         return None
     approval = autonomy.get("approval")
     approval = approval if isinstance(approval, dict) else {}
-    quorum = approval.get("quorum")
-    resolved_quorum = (
-        quorum if isinstance(quorum, int) and not isinstance(quorum, bool) and quorum >= 1 else 1
-    )
-    timeout = approval.get("timeout")
+
+    top_roles = _string_list(approval.get("roles"))
+    top_groups = _string_list(approval.get("groups"))
+    top_users = _string_list(approval.get("users"))
+    top_quorum = _positive_int(approval.get("quorum"))
+    top_timeout = approval.get("timeout") if isinstance(approval.get("timeout"), str) else None
+
+    stages: list[dict[str, Any]] = []
+    raw_stages = approval.get("stages")
+    if isinstance(raw_stages, list):
+        for index, raw in enumerate(raw_stages[:10]):
+            if not isinstance(raw, Mapping):
+                continue
+            stages.append(
+                _approval_stage_config(
+                    raw,
+                    index=index,
+                    fallback_roles=top_roles,
+                    fallback_groups=top_groups,
+                    fallback_users=top_users,
+                    fallback_quorum=top_quorum,
+                    fallback_timeout=top_timeout,
+                )
+            )
+    if not stages:
+        stages = [
+            {
+                "name": "审批",
+                "requiredRoles": top_roles,
+                "requiredGroups": top_groups,
+                "requiredUsers": top_users,
+                "quorum": top_quorum,
+                "timeout": top_timeout,
+            }
+        ]
+
+    first = stages[0]
     return {
-        "requiredRoles": _string_list(approval.get("roles")),
-        "requiredGroups": _string_list(approval.get("groups")),
-        "quorum": resolved_quorum,
-        "timeout": timeout if isinstance(timeout, str) else None,
+        "requiredRoles": list(first["requiredRoles"]),
+        "requiredGroups": list(first["requiredGroups"]),
+        "requiredUsers": list(first["requiredUsers"]),
+        "quorum": int(first["quorum"]),
+        "timeout": first["timeout"],
+        "stages": stages,
+        "stageCount": len(stages),
     }
+
+
+def _approval_stage_config(
+    stage: Mapping[str, Any],
+    *,
+    index: int,
+    fallback_roles: list[str],
+    fallback_groups: list[str],
+    fallback_users: list[str],
+    fallback_quorum: int,
+    fallback_timeout: str | None,
+) -> dict[str, Any]:
+    name = stage.get("name")
+    timeout = stage.get("timeout")
+    stage_quorum = stage.get("quorum")
+    resolved_quorum = (
+        stage_quorum
+        if isinstance(stage_quorum, int)
+        and not isinstance(stage_quorum, bool)
+        and stage_quorum >= 1
+        else fallback_quorum
+    )
+    return {
+        "name": name.strip() if isinstance(name, str) and name.strip() else f"第 {index + 1} 级",
+        "requiredRoles": (
+            _string_list(stage.get("roles")) if "roles" in stage else list(fallback_roles)
+        ),
+        "requiredGroups": (
+            _string_list(stage.get("groups")) if "groups" in stage else list(fallback_groups)
+        ),
+        "requiredUsers": (
+            _string_list(stage.get("users")) if "users" in stage else list(fallback_users)
+        ),
+        "quorum": resolved_quorum,
+        "timeout": timeout if isinstance(timeout, str) else fallback_timeout,
+    }
+
+
+def _positive_int(value: Any) -> int:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 1:
+        return value
+    return 1
 
 
 def _string_list(value: Any) -> list[str]:

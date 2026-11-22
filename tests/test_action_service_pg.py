@@ -452,6 +452,63 @@ def _custom_actions() -> list[dict[str, Any]]:
                 },
             },
         },
+        {
+            "apiName": "ApproveRefundTwoStage",
+            "displayName": "Approve refund with two serial stages",
+            "description": "Finance review followed by director approval.",
+            "status": "active",
+            "parameters": [
+                {
+                    "name": "refund",
+                    "displayName": "Refund",
+                    "dataType": {"type": "objectRef", "objectType": "Refund"},
+                    "required": True,
+                },
+                {
+                    "name": "approvedAmount",
+                    "displayName": "Approved amount",
+                    "dataType": {"type": "shared", "sharedPropertyType": "Money"},
+                    "required": True,
+                },
+                {
+                    "name": "reason",
+                    "displayName": "Reason",
+                    "dataType": {"type": "string"},
+                    "required": True,
+                },
+            ],
+            "rules": [
+                {
+                    "type": "modifyObject",
+                    "object": "$refund",
+                    "assignments": {"status": "approved", "approvedAmount": "$approvedAmount"},
+                }
+            ],
+            "permissions": {"execute": {"roles": ["finance-approver"]}},
+            "audit": {"enabled": True},
+            "governance": {
+                "riskTier": "high",
+                "autonomy": {
+                    "requiresHumanApproval": True,
+                    "approval": {
+                        "stages": [
+                            {
+                                "name": "财务复核",
+                                "roles": ["finance-approver"],
+                                "quorum": 1,
+                                "timeout": "PT24H",
+                            },
+                            {
+                                "name": "总监审批",
+                                "roles": ["finance-director"],
+                                "quorum": 1,
+                                "timeout": "PT12H",
+                            },
+                        ]
+                    },
+                },
+            },
+        },
     ]
 
 
@@ -726,8 +783,20 @@ def test_contract_and_preview_do_not_write(project_context: ProjectContext) -> N
         assert contract.approval == {
             "requiredRoles": ["finance-approver"],
             "requiredGroups": [],
+            "requiredUsers": [],
             "quorum": 1,
             "timeout": "PT24H",
+            "stageCount": 1,
+            "stages": [
+                {
+                    "name": "审批",
+                    "requiredRoles": ["finance-approver"],
+                    "requiredGroups": [],
+                    "requiredUsers": [],
+                    "quorum": 1,
+                    "timeout": "PT24H",
+                }
+            ],
         }
         assert contract.parameter_schema["required"] == [
             "refund",
@@ -2722,3 +2791,150 @@ def test_sweep_skips_approvals_without_timeout(
         execution = session.get(ActionExecution, pending.id)
         assert execution is not None
         assert execution.status == "pending_approval"
+
+
+def test_serial_approval_advances_stage_and_runs_after_final(
+    project_context: ProjectContext,
+) -> None:
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        _custom_actions(),
+    )
+    finance = _principal(project_context.tenant_id, "stage-finance")
+    director = _principal(project_context.tenant_id, "stage-director")
+
+    with _session() as session:
+        pending = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveRefundTwoStage",
+            _parameters(),
+            project_context.principal,
+            idempotency_key="serial-approval-1",
+        )
+    assert pending.status == "pending_approval"
+    assert pending.approval is not None
+    assert pending.approval.current_stage == 0
+    assert pending.approval.stage_count == 2
+    assert pending.approval.quorum == 1
+    assert pending.approval.required_roles == ("finance-approver",)
+    assert [stage.name for stage in pending.approval.stages] == ["财务复核", "总监审批"]
+    assert [stage.status for stage in pending.approval.stages] == ["pending", "waiting"]
+
+    with _session() as session:
+        after_first = ActionService(session).approve_execution(
+            project_context.project_id,
+            pending.id,
+            finance,
+            comment="finance ok",
+        )
+    assert after_first.status == "pending_approval"
+    assert after_first.approval is not None
+    assert after_first.approval.current_stage == 1
+    assert after_first.approval.approval_count == 0
+    assert after_first.approval.required_roles == ("finance-director",)
+    assert after_first.approval.timeout == "PT12H"
+    assert [stage.status for stage in after_first.approval.stages] == ["approved", "pending"]
+    assert len(after_first.approval.votes) == 1
+    assert after_first.approval.votes[0].stage_index == 0
+    assert after_first.approval.votes[0].stage_name == "财务复核"
+
+    with _session() as session:
+        audit = session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.resource_id == str(pending.id),
+                AuditEvent.event_type == "action.approval.stage_advanced",
+            )
+        )
+        assert audit is not None
+        assert audit.event_metadata["stageIndex"] == 0
+        assert audit.after["stageIndex"] == 1
+
+    with _session() as session:
+        refund = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == project_context.project_id,
+                ObjectRecord.object_type == "Refund",
+                ObjectRecord.primary_key == "RF-1",
+            )
+        )
+        assert refund is not None
+        assert refund.data["status"] == "pending"
+
+    with _session() as session:
+        done = ActionService(session).approve_execution(
+            project_context.project_id,
+            pending.id,
+            director,
+            comment="director ok",
+        )
+    assert done.status == "succeeded"
+    assert done.approval is not None
+    assert done.approval.status == "approved"
+    assert done.approval.current_stage == 1
+    assert [stage.status for stage in done.approval.stages] == ["approved", "approved"]
+    assert [vote.stage_index for vote in done.approval.votes] == [0, 1]
+    assert [vote.stage_name for vote in done.approval.votes] == ["财务复核", "总监审批"]
+
+    with _session() as session:
+        refund = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == project_context.project_id,
+                ObjectRecord.object_type == "Refund",
+                ObjectRecord.primary_key == "RF-1",
+            )
+        )
+        assert refund is not None
+        assert refund.data["status"] == "approved"
+
+
+def test_serial_approval_reject_in_second_stage_stops_execution(
+    project_context: ProjectContext,
+) -> None:
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        _custom_actions(),
+    )
+    finance = _principal(project_context.tenant_id, "stage-finance-reject")
+    director = _principal(project_context.tenant_id, "stage-director-reject")
+    _create_refund(project_context, "RF-SR")
+
+    with _session() as session:
+        pending = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveRefundTwoStage",
+            _parameters(primary_key="RF-SR"),
+            project_context.principal,
+            idempotency_key="serial-approval-reject",
+        )
+
+    with _session() as session:
+        after_first = ActionService(session).approve_execution(
+            project_context.project_id, pending.id, finance
+        )
+    assert after_first.status == "pending_approval"
+
+    with _session() as session:
+        rejected = ActionService(session).reject_execution(
+            project_context.project_id,
+            pending.id,
+            director,
+            comment="budget not available",
+        )
+    assert rejected.status == "rejected"
+    assert rejected.approval is not None
+    assert rejected.approval.status == "rejected"
+    assert [stage.status for stage in rejected.approval.stages] == ["approved", "rejected"]
+    assert [vote.stage_index for vote in rejected.approval.votes] == [0, 1]
+
+    with _session() as session:
+        refund = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == project_context.project_id,
+                ObjectRecord.object_type == "Refund",
+                ObjectRecord.primary_key == "RF-SR",
+            )
+        )
+        assert refund is not None
+        assert refund.data["status"] == "pending"

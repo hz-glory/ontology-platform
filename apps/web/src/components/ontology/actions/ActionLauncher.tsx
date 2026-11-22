@@ -273,9 +273,11 @@ export function ActionLauncher({
                   </p>
                   {preview.approval ? (
                     <p className="mt-1 text-xs text-ink/45">
-                      quorum {preview.approval.quorum ?? 1}
+                      {preview.approval.stages && preview.approval.stages.length > 1
+                        ? `${preview.approval.stages.length} 级串行审批 · 当前需 ${preview.approval.quorum ?? 1} 人`
+                        : `需 ${preview.approval.quorum ?? 1} 人审批`}
                       {preview.approval.timeout
-                        ? ` · timeout ${preview.approval.timeout}`
+                        ? ` · 超时 ${preview.approval.timeout}`
                         : ""}
                     </p>
                   ) : null}

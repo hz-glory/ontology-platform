@@ -178,11 +178,23 @@ export type ActionParameter = {
   validation?: Record<string, unknown> | null;
 };
 
+export type ActionApprovalStageRequirement = {
+  name?: string;
+  requiredRoles?: string[];
+  requiredGroups?: string[];
+  requiredUsers?: string[];
+  quorum?: number;
+  timeout?: string | null;
+};
+
 export type ActionApprovalRequirement = {
   requiredRoles?: string[];
   requiredGroups?: string[];
+  requiredUsers?: string[];
   quorum?: number;
   timeout?: string | null;
+  stages?: ActionApprovalStageRequirement[];
+  stageCount?: number;
 };
 
 export type SubmissionCriterion = {
@@ -294,6 +306,20 @@ export type ActionApprovalVote = {
   decision: string;
   comment: string | null;
   createdAt: string;
+  stageIndex: number;
+  stageName: string | null;
+};
+
+export type ActionApprovalStage = {
+  index: number;
+  name: string;
+  status: string;
+  requiredRoles: string[];
+  requiredGroups: string[];
+  requiredUsers: string[];
+  quorum: number;
+  approvalCount: number;
+  timeout: string | null;
 };
 
 export type ActionApproval = {
@@ -301,12 +327,17 @@ export type ActionApproval = {
   status: string;
   requiredRoles: string[];
   requiredGroups: string[];
+  requiredUsers: string[];
   quorum: number;
   approvalCount: number;
   timeout: string | null;
   requestedBy: string;
   decidedAt: string | null;
   riskTier: string | null;
+  currentStage: number;
+  stageCount: number;
+  stageStartedAt: string | null;
+  stages: ActionApprovalStage[];
   votes: ActionApprovalVote[];
 };
 

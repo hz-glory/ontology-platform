@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **多级串行审批（2026-11-22，§9.75，P1-1a）**：
+  - **配置与迁移**：本体 `governance.autonomy.approval.stages[]` 支持有序级别（`name` / `roles` / `groups` / `users` / `quorum` / `timeout`，缺失字段继承顶层）；JSON Schema 与模板 warning 同步。迁移 **0026_approval_stages**：审批单记录完整级别快照、当前级、`required_users` 与当前级开始时间；投票按级别记录，唯一约束由「每审批单一票」改为「每级别一票」。`make demo-snapshot` 已刷新 meta 到 `0026_approval_stages`。
+  - **服务**：提交时把顶层或 `stages` 规范化为级别快照；批准达到当前级 quorum 后自动进入下一级（重置计数、更新审批人/quorum/timeout、更新 `stage_started_at`、通知下一审批人并写 `action.approval.stage_advanced` 审计）；全部通过才执行；任一级拒绝即终止。超时扫描按当前级窗口计时；`users` 配置参与审批人与通知收件人匹配。
+  - **API/Web**：审批响应新增 `currentStage` / `stageCount` / `stageStartedAt` / `stages[]`，投票带 `stageIndex` / `stageName`；审批箱与执行详情展示「第 X/Y 级」与各级状态胶囊、当前级进度、指定审批人；动作预览显示级数；投票明细按级别标注。移除了前端硬编码 `development-owner` 的自批预判断，统一由后端返回 403 并在界面展示。
+  - **验证**：新增 3 项纯单测（配置规范化）+ 2 项 PG 端到端（逐级推进后执行 / 第二级拒绝零写入）+ 1 项阶段审计断言；全量 **686 passed**（基线 681）；ruff/mypy/schema/web lint/tsc/next build 全绿；live 在 acme/manufacturing-demo 发布两级 action 并验证审批箱与执行详情，截图 **48 多级串行审批箱**、**49 多级审批执行详情**，随后 `make demo-reset` 还原演示数据。
+
 - **文案与环境状态（2026-11-22，§9.74，P0-8）**：
   - **运行时事实**：`/healthz` 与 `/version` 返回 `environment`（`settings.app_env`）；Web 新增 `lib/runtime.ts`，用 React `cache` 每次请求只探测一次 `/healthz`，同时读取与 middleware 相同的 `authEnforced()`，保证 UI 不可能在受保护路由上自称「开发模式」。`fetchApiHealth` 类型补 `environment`，新增 `fetchApiReadiness` 读取 `/readyz` 的数据库检查。
   - **顶栏徽标**：`WorkspaceBar` 改为 async，徽标显示绿色「已登录 · vX」或琥珀色「开发模式 · vX」，悬停展示认证方式、部署环境与 API 版本；租户首页、通知中心、项目首页、Ontology 布局 4 个调用点移除 `secure` prop，统一取运行时状态。
@@ -2493,6 +2499,8 @@ npm run build
 **P1 — 治理闭环与企业采购**
 
 - [ ] 审批 2.0：多级/串行审批、升级/委托、与通知联动
+  - [x] P1-1a 多级串行审批 + 逐级通知 + 阶段审计（§9.75，截图 48/49）
+  - [ ] P1-1b 审批升级/委托（超时提醒、代理人、SLA）
 - [ ] 动作安全：dry-run 影响预览（规则 + 副作用 + 影响对象/关系）、补偿发起 UI
 - [ ] 集成可靠性：Webhook 投递日志/重试/死信页、全局 outbox/DLQ、同步失败通知
 - [ ] 搜索与类型页：跨类型全局搜索、对象/动作类型详情与引用页、schema 导出入口
@@ -2510,7 +2518,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1 治理闭环，按 PRD §11.6.3 顺序从「审批 2.0（多级/串行审批、升级/委托、通知联动）」开始；P0 批次已全部交付。
+**下一轮建议**：P1-1b 审批升级/委托（超时前提醒、审批人委托、SLA 可见性）；其后按 PRD §11.6.3 做「动作安全」（dry-run 影响预览 + 补偿发起 UI）。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

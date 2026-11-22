@@ -680,6 +680,8 @@ def test_inbox_endpoint_returns_pending_approvals(client: TestClient) -> None:
     assert payload["items"][0]["approval"]["status"] == "pending"
     assert payload["items"][0]["approval"]["requestedBy"] == "action-api-test"
     assert payload["items"][0]["approval"]["quorum"] == 2
+    assert payload["items"][0]["approval"]["currentStage"] == 0
+    assert payload["items"][0]["approval"]["stageCount"] == 1
     # §9.54：投票明细随审批快照透出（camelCase 别名）。
     votes = payload["items"][0]["approval"]["votes"]
     assert votes[0]["voterSubject"] == "finance-lead"

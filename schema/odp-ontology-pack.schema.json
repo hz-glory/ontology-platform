@@ -656,6 +656,30 @@
       },
       "additionalProperties": false
     },
+    "approvalStage": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "roles": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "groups": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "users": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "quorum": { "type": "integer", "minimum": 1 },
+        "timeout": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
     "approval": {
       "type": "object",
       "properties": {
@@ -675,7 +699,13 @@
           "uniqueItems": true
         },
         "quorum": { "type": "integer", "minimum": 1 },
-        "timeout": { "type": "string" }
+        "timeout": { "type": "string" },
+        "stages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": { "$ref": "#/$defs/approvalStage" }
+        }
       },
       "additionalProperties": false
     },

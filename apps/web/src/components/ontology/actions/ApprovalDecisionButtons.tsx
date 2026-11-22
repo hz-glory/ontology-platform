@@ -12,26 +12,17 @@ type ApprovalDecisionButtonsProps = {
   tenant: string;
   project: string;
   executionId: string;
-  requestedBy: string;
-  riskTier: string | null;
 };
-
-const HIGH_RISK_TIERS = new Set(["high", "critical"]);
 
 export function ApprovalDecisionButtons({
   tenant,
   project,
   executionId,
-  requestedBy,
-  riskTier,
 }: ApprovalDecisionButtonsProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [comment, setComment] = useState("");
   const [failure, setFailure] = useState<{ code: string; message: string } | null>(null);
-
-  const selfApprovalForbidden =
-    riskTier !== null && HIGH_RISK_TIERS.has(riskTier) && requestedBy === "development-owner";
 
   function decide(decision: "approve" | "reject") {
     setFailure(null);
@@ -48,18 +39,6 @@ export function ApprovalDecisionButtons({
       }
       setFailure({ code: result.code, message: result.message });
     });
-  }
-
-  if (selfApprovalForbidden) {
-    return (
-      <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-700">
-        <p className="font-semibold">SELF_APPROVAL_FORBIDDEN</p>
-        <p className="mt-1">
-          该动作风险等级为「{riskTier}」，申请人（{requestedBy}）与当前审批人相同，不允许自批。
-          请由具备审批权限的其他成员在审批箱中处理。
-        </p>
-      </div>
-    );
   }
 
   return (
