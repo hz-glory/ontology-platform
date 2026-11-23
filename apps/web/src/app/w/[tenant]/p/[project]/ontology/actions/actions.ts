@@ -1,9 +1,12 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
+
 import { revalidatePath } from "next/cache";
 
 import {
   approveExecution,
+  compensateExecution,
   executeAction,
   executeActionBatch,
   isApiError,
@@ -88,6 +91,32 @@ export async function executeBatchActionEntryAction(
     revalidatePath(`${basePath}/actions/executions`);
     revalidatePath(`${basePath}/data/${encodeURIComponent(input.objectType)}`);
     return { ok: true, data: result };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function compensateExecutionEntryAction(input: {
+  tenant: string;
+  project: string;
+  executionId: string;
+  reason?: string;
+}): Promise<ActionRequestResult<ActionExecution>> {
+  try {
+    const context = await getDevContext(input.tenant, input.project);
+    const execution = await compensateExecution(
+      context.project.id,
+      input.executionId,
+      input.reason,
+      randomUUID(),
+    );
+    const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
+    revalidatePath(`${basePath}/actions/executions`);
+    revalidatePath(`${basePath}/actions/executions/${input.executionId}`);
+    if (execution.target) {
+      revalidatePath(`${basePath}/data/${encodeURIComponent(execution.target.objectType)}`);
+    }
+    return { ok: true, data: execution };
   } catch (error) {
     return failure(error);
   }

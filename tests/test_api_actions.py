@@ -309,6 +309,15 @@ def _execution() -> ActionExecutionView:
         requested_by="action-api-test",
         created_at=now,
         updated_at=now,
+        compensation={
+            "action": "ReverseRefund",
+            "window": "PT24H",
+            "mode": "manual",
+            "expiredAt": "2026-10-30T12:00:00+00:00",
+            "available": True,
+            "reason": None,
+            "reasonRequired": True,
+        },
     )
 
 
@@ -685,6 +694,7 @@ def _pending_execution() -> ActionExecutionView:
         requested_by=execution.requested_by,
         created_at=execution.created_at,
         updated_at=execution.updated_at,
+        compensation=execution.compensation,
     )
 
 
@@ -733,6 +743,9 @@ def test_inbox_endpoint_returns_pending_approvals(client: TestClient) -> None:
     assert payload["items"][0]["approval"]["quorum"] == 2
     assert payload["items"][0]["approval"]["currentStage"] == 0
     assert payload["items"][0]["approval"]["stageCount"] == 1
+    assert payload["items"][0]["compensation"]["action"] == "ReverseRefund"
+    assert payload["items"][0]["compensation"]["available"] is True
+    assert payload["items"][0]["compensation"]["reasonRequired"] is True
     assert payload["items"][0]["approval"]["stageRemindedAt"] is None
     assert payload["items"][0]["approval"]["stageEscalatedAt"] is None
     # §9.54：投票明细随审批快照透出（camelCase 别名）。

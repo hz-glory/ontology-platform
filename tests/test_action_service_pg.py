@@ -3251,3 +3251,42 @@ def test_preview_impact_simulates_writes_without_persisting(
             )
             == outbox_before
         )
+
+
+def test_execution_view_exposes_compensation_eligibility(
+    project_context: ProjectContext,
+) -> None:
+    _compensable_context(project_context)
+    original = _charge(project_context, "comp-eligibility-1")
+
+    with _session() as session:
+        view = ActionService(session).get_execution(
+            project_context.project_id, original.id, project_context.principal
+        )
+    assert view.compensation is not None
+    assert view.compensation["action"] == "CompReverse"
+    assert view.compensation["window"] == "PT24H"
+    assert view.compensation["mode"] == "manual"
+    assert view.compensation["available"] is True
+    assert view.compensation["reasonRequired"] is True
+    assert view.compensation["expiredAt"] is not None
+
+    with _session() as session:
+        compensation = ActionService(session).compensate_execution(
+            project_context.project_id,
+            original.id,
+            {"reason": "customer returned the item"},
+            project_context.principal,
+            idempotency_key="comp-eligibility-reverse-1",
+            reason="customer returned the item",
+        )
+    assert compensation.status == "succeeded"
+
+    with _session() as session:
+        after = ActionService(session).get_execution(
+            project_context.project_id, original.id, project_context.principal
+        )
+    assert after.compensated_by_execution_id == compensation.id
+    assert after.compensation is not None
+    assert after.compensation["available"] is False
+    assert "已经发起过补偿" in after.compensation["reason"]

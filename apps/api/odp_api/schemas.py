@@ -295,6 +295,16 @@ class ActionApprovalResponse(ApiModel):
     votes: list[ActionApprovalVoteResponse] = Field(default_factory=list)
 
 
+class ActionCompensationEligibilityResponse(ApiModel):
+    action: str | None = None
+    window: str | None = None
+    mode: str
+    expired_at: datetime | None = None
+    available: bool
+    reason: str | None = None
+    reason_required: bool
+
+
 class ActionExecutionResponse(ApiModel):
     id: uuid.UUID
     action_type: str
@@ -312,6 +322,7 @@ class ActionExecutionResponse(ApiModel):
     compensates_execution_id: uuid.UUID | None = None
     compensated_by_execution_id: uuid.UUID | None = None
     compensation_reason: str | None = None
+    compensation: ActionCompensationEligibilityResponse | None = None
 
 
 class ActionBatchFailureResponse(ApiModel):

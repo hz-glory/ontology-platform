@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { Badge, PageHeader, Panel, StatusBadge } from "@/components/ontology/ui";
 import { ApprovalDecisionButtons } from "@/components/ontology/actions/ApprovalDecisionButtons";
+import { CompensateButton } from "@/components/ontology/actions/CompensateButton";
 import { OutboxReplayButton } from "@/components/ontology/actions/OutboxReplayButton";
 import {
   ApprovalSlaBadges,
@@ -309,11 +310,25 @@ export default async function ExecutionDetailPage({
                   </div>
                 ) : null}
               </div>
+            ) : execution.compensation ? (
+              <p className="mt-3 text-sm text-ink/50">
+                尚未发起补偿，可在下方填写原因后发起。
+              </p>
             ) : (
               <p className="mt-3 text-sm text-ink/50">
                 该执行没有补偿关系。
               </p>
             )}
+            {execution.compensation ? (
+              <div className="mt-4 border-t border-ink/10 pt-4">
+                <CompensateButton
+                  tenant={tenant}
+                  project={project}
+                  executionId={execution.id}
+                  eligibility={execution.compensation}
+                />
+              </div>
+            ) : null}
           </Panel>
 
           <Panel>

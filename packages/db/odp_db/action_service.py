@@ -731,6 +731,7 @@ class ActionExecutionView:
     compensates_execution_id: uuid.UUID | None = None
     compensated_by_execution_id: uuid.UUID | None = None
     compensation_reason: str | None = None
+    compensation: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -758,6 +759,7 @@ class ActionExecutionView:
                 else None
             ),
             "compensationReason": self.compensation_reason,
+            "compensation": copy.deepcopy(self.compensation),
         }
 
 
@@ -3777,6 +3779,41 @@ class ActionService:
             )
         )
 
+    @staticmethod
+    def _compensation_eligibility(
+        execution: ActionExecution,
+        compensated_by_id: uuid.UUID | None,
+    ) -> dict[str, Any] | None:
+        governance = execution.action_config.get("governance")
+        governance = governance if isinstance(governance, dict) else {}
+        config = governance.get("compensation")
+        if not isinstance(config, dict):
+            return None
+        action = config.get("action")
+        window = config.get("window")
+        mode = config.get("mode")
+        seconds = parse_duration_seconds(window)
+        base = execution.finished_at or execution.created_at
+        expired_at = _utc(base) + timedelta(seconds=seconds) if seconds is not None else None
+        reason: str | None = None
+        if not isinstance(action, str) or not action.strip():
+            reason = "动作没有声明补偿动作"
+        elif execution.status != ActionExecutionStatus.SUCCEEDED.value:
+            reason = "只有成功执行的动作可以补偿"
+        elif compensated_by_id is not None:
+            reason = "该执行已经发起过补偿"
+        elif expired_at is not None and datetime.now(UTC) > expired_at:
+            reason = "补偿窗口已过期"
+        return {
+            "action": action if isinstance(action, str) else None,
+            "window": window if isinstance(window, str) else None,
+            "mode": mode if mode in {"automatic", "manual"} else "manual",
+            "expiredAt": _utc(expired_at).isoformat() if expired_at else None,
+            "available": reason is None,
+            "reason": reason,
+            "reasonRequired": mode == "manual",
+        }
+
     def _execution_view(
         self,
         execution: ActionExecution,
@@ -3822,6 +3859,12 @@ class ActionService:
                 title=record.title if record is not None else execution.target_primary_key,
                 revision=record.revision if record is not None else 0,
             )
+        compensated_by_id = self.session.scalar(
+            select(ActionExecution.id)
+            .where(ActionExecution.compensates_execution_id == execution.id)
+            .order_by(ActionExecution.created_at.desc())
+            .limit(1)
+        )
         return ActionExecutionView(
             id=execution.id,
             action_type=execution.action_type,
@@ -3837,13 +3880,9 @@ class ActionService:
             created_at=execution.created_at,
             updated_at=execution.updated_at,
             compensates_execution_id=execution.compensates_execution_id,
-            compensated_by_execution_id=self.session.scalar(
-                select(ActionExecution.id)
-                .where(ActionExecution.compensates_execution_id == execution.id)
-                .order_by(ActionExecution.created_at.desc())
-                .limit(1)
-            ),
+            compensated_by_execution_id=compensated_by_id,
             compensation_reason=execution.compensation_reason,
+            compensation=self._compensation_eligibility(execution, compensated_by_id),
         )
 
     def _requested_audit(

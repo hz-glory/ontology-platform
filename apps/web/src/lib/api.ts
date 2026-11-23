@@ -373,6 +373,16 @@ export type ActionApproval = {
   votes: ActionApprovalVote[];
 };
 
+export type ActionCompensationEligibility = {
+  action: string | null;
+  window: string | null;
+  mode: string;
+  expiredAt: string | null;
+  available: boolean;
+  reason: string | null;
+  reasonRequired: boolean;
+};
+
 export type ActionExecution = {
   id: string;
   actionType: string;
@@ -390,6 +400,7 @@ export type ActionExecution = {
   compensatesExecutionId: string | null;
   compensatedByExecutionId: string | null;
   compensationReason: string | null;
+  compensation: ActionCompensationEligibility | null;
 };
 
 export type ActionBatchFailure = {
@@ -1141,6 +1152,27 @@ export async function executeActionBatch(
         "Idempotency-Key": idempotencyKey,
       },
       body: JSON.stringify({ primaryKeys, parameters }),
+    },
+  );
+}
+
+export async function compensateExecution(
+  projectId: string,
+  executionId: string,
+  reason: string | undefined,
+  idempotencyKey: string,
+): Promise<ActionExecution> {
+  return requestJson<ActionExecution>(
+    `/api/v1/projects/${encodeURIComponent(
+      projectId,
+    )}/action-executions/${encodeURIComponent(executionId)}/compensate`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+      body: JSON.stringify({ parameters: {}, reason: reason || undefined }),
     },
   );
 }

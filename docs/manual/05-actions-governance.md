@@ -126,7 +126,11 @@ flowchart TD
 
 ## 补偿（Compensation）
 
-声明了 `governance.compensation` 的动作失败后可在窗口期内发起补偿：指定原因、走同样的审计与状态机，把业务对象恢复到合理状态。
+声明了 `governance.compensation` 的动作成功后可在窗口期内发起补偿：在执行详情的「补偿」面板会展示补偿动作、窗口、到期时间与发起按钮；`manual` 模式要求填写原因（至少 10 字）。提交后调用既有 `POST .../compensate`，服务端重新校验状态/窗口/重复补偿，新补偿执行走同样的审计与状态机，并自动跳转到补偿执行详情；发起人可沿「本执行补偿原执行」链接回溯。
+
+![发起补偿](./images/54-compensation-initiation.png)
+
+窗口已过、执行未成功或已经发起过补偿时，面板会显示不可补偿原因，按钮不会出现——这些规则同时在服务端强制执行，绕过界面直接调 API 也会得到 `COMPENSATION_WINDOW_EXPIRED` / `COMPENSATION_NOT_AVAILABLE` 等稳定错误码。
 
 ## 治理速查
 
@@ -143,6 +147,6 @@ flowchart TD
 | 站内通知 | `approval.pending` / `.reminder` / `.escalated` / `.approved` / `.rejected` / `.cancelled` | 待办、临期、升级与结果都进通知中心，铃铛汇总未读 |
 | 审批委托 | Settings → 我的账号 → 审批委托 | 把审批决策权临时交给同租户 operator+ 成员；代理人出现在审批箱，投票与审计记录被代理人 |
 | 写回外部 | `effects[].delivery` | outbox 重试 + 死信重放 |
-| 补偿 | `governance.compensation` | 窗口期内可恢复 |
+| 补偿 | `governance.compensation` | 成功执行后在窗口期内可从详情页发起；manual 模式必填原因，服务端二次校验，执行详情显示补偿链 |
 
 下一章：[06 业务应用](./06-business-apps.md)。
