@@ -34,6 +34,7 @@ from odp_db.ontology_service import OntologyService
 from odp_db.outbox_service import OutboxService
 from odp_db.project_service import ProjectService
 from odp_db.query_service import QueryService
+from odp_db.search_service import SearchService
 from odp_db.session import get_session
 from odp_db.support_grant_service import SupportGrantService
 from odp_db.tenant_service import TenantService
@@ -115,6 +116,12 @@ def get_query_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> QueryService:
     return QueryService(session)
+
+
+def get_search_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> SearchService:
+    return SearchService(session)
 
 
 def get_object_set_service(
@@ -288,6 +295,7 @@ ImportServiceDep = Annotated[ImportService, Depends(get_import_service)]
 IntegrationServiceDep = Annotated[IntegrationService, Depends(get_integration_service)]
 OutboxServiceDep = Annotated[OutboxService, Depends(get_outbox_service)]
 QueryServiceDep = Annotated[QueryService, Depends(get_query_service)]
+SearchServiceDep = Annotated[SearchService, Depends(get_search_service)]
 ObjectSetServiceDep = Annotated[ObjectSetService, Depends(get_object_set_service)]
 KpiServiceDep = Annotated[KpiService, Depends(get_kpi_service)]
 SemanticServiceDep = Annotated[SemanticSearchService, Depends(get_semantic_service)]

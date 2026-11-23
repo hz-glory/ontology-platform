@@ -294,6 +294,25 @@ export type ActionContract = {
   } | null;
 };
 
+export type SearchHit = {
+  kind: "object" | "object_type" | "action_type" | "link_type" | string;
+  id: string;
+  title: string;
+  subtitle: string | null;
+  objectType: string | null;
+  primaryKey: string | null;
+  apiName: string | null;
+};
+
+export type SearchResult = {
+  query: string;
+  objects: SearchHit[];
+  objectTypes: SearchHit[];
+  actionTypes: SearchHit[];
+  linkTypes: SearchHit[];
+  total: number;
+};
+
 export type ActionImpact = {
   objects: Array<{
     ruleIndex: number;
@@ -1068,6 +1087,18 @@ export async function fetchObjectTypes(projectId: string): Promise<ObjectTypeLis
 export async function fetchLinkTypes(projectId: string): Promise<LinkTypeListResponse> {
   return requestJson<LinkTypeListResponse>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/link-types`,
+  );
+}
+
+export async function fetchGlobalSearch(
+  projectId: string,
+  query: string,
+  limit = 50,
+): Promise<SearchResult> {
+  return requestJson<SearchResult>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/search?q=${encodeURIComponent(
+      query,
+    )}&limit=${limit}`,
   );
 }
 

@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **跨类型全局搜索（2026-11-23，§9.83，P1-4a）**：
+  - **服务/API**：新增 `SearchService.search()`，一次查询返回对象实例（复用各类型 tsvector 搜索与角色可见性）+ 对象类型/动作类型/关系类型定义命中；`GET /api/v1/projects/{id}/search?q=&limit=`（OpenAPI 135 paths / 162 operations）。
+  - **Web**：Ontology 导航新增「搜索」页，250ms 防抖检索、四组结果卡片与直达链接，支持 `?q=` 深链。
+  - **验证**：新增 1 项 PG 端到端（类型命中 / 实例命中 / 空查询）；全量 **702 passed**；ruff/mypy/schema/web lint/tsc/next build/alembic check 全绿；live 在 acme/manufacturing-demo 用 `?q=BAT-00001` 验证结果，截图 **58 全局搜索**。无迁移/快照变更。
+
 - **同步失败统一视图（2026-11-23，§9.82，P1-3c）**：
   - **服务/API**：`IntegrationService.list_failures()` 租户级聚合失败 SyncRun，带映射名/对象类型/连接名/项目名/行级错误数，支持项目与映射过滤；`retry_failed_run()` 仅对 `failed` 运行以原模式发起新同步并写 `retryOf` 关联（builder+ 权限）。新增 `GET /api/v1/tenants/{id}/sync-failures`、`POST .../sync-failures/{runId}/retry`（OpenAPI 134 paths / 161 operations）。
   - **Web**：Settings 新增「同步健康」页，展示失败映射/连接/错误摘要/尝试次数，提供运行详情跳转与重试入口；设置导航同步新增。
@@ -2547,6 +2552,8 @@ npm run build
   - [x] P1-3b 全局 outbox/DLQ 页面（项目/主题/状态过滤 + 重放 + 审计）（§9.81，截图 56）
   - [x] P1-3c 同步失败统一视图（按映射/连接聚合、错误摘要、详情与重试入口）（§9.82，截图 57）
 - [ ] 搜索与类型页：跨类型全局搜索、对象/动作类型详情与引用页、schema 导出入口
+  - [x] P1-4a 跨类型全局搜索（对象实例 + 对象/动作/关系类型定义）（§9.83，截图 58）
+  - [ ] P1-4b 对象/动作类型详情与引用页、schema 导出入口
 - [ ] FDE 交付：草稿「提交待客户发布」提案 + 变更摘要 + 客户批准/驳回
 - [ ] AI 运营：模型配置页、token/成本用量、Agent 预算与自动降级、评测结果页
 - [ ] 企业身份：SSO/SAML、SCIM、字段级脱敏
@@ -2561,7 +2568,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-4 搜索与类型页（跨对象类型全局搜索、对象/动作类型详情与引用页、schema 导出入口），按 PRD §11.6.3 第 4 项推进。
+**下一轮建议**：P1-4b 对象/动作类型详情与引用页（属性、规则、被哪些动作/关系引用、schema 导出入口），随后进入 P1-5 FDE 待发布提案。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

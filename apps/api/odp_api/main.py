@@ -32,6 +32,7 @@ from odp_api.routers import (
     outbox,
     projects,
     queries,
+    search,
     semantic,
     tenants,
 )
@@ -81,6 +82,7 @@ OPENAPI_TAGS = [
     {"name": "integrations", "description": "Connections, datasets, field mappings, sync scheduling, runs, lineage, and writeback."},
     {"name": "outbox", "description": "Side-effect delivery: outbox events, delivery status, and dead-letter replay."},
     {"name": "queries", "description": "Published query types (inline SQL / aggregates) with guardrails."},
+    {"name": "search", "description": "Cross-type global search across published schema and object instances."},
     {"name": "semantic-search", "description": "Vector-powered semantic search over objects."},
     {"name": "mcp", "description": "Model Context Protocol tool registry for the agent runtime."},
     {"name": "agent", "description": "Copilot threads and streaming turns with tool traces, citations, and action proposals."},
@@ -136,6 +138,7 @@ def create_app() -> FastAPI:
     app.include_router(integrations.router)
     app.include_router(outbox.router)
     app.include_router(queries.router)
+    app.include_router(search.router)
     app.include_router(semantic.router)
     app.include_router(mcp.router)
     app.include_router(agent.router)

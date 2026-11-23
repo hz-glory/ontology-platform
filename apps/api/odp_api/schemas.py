@@ -222,6 +222,25 @@ class ActionTestRequest(ApiModel):
     parameters: dict[str, Any] = Field(default_factory=dict)
 
 
+class SearchHitResponse(ApiModel):
+    kind: str
+    id: str
+    title: str
+    subtitle: str | None = None
+    object_type: str | None = None
+    primary_key: str | None = None
+    api_name: str | None = None
+
+
+class SearchResultResponse(ApiModel):
+    query: str
+    objects: list[SearchHitResponse] = Field(default_factory=list)
+    object_types: list[SearchHitResponse] = Field(default_factory=list)
+    action_types: list[SearchHitResponse] = Field(default_factory=list)
+    link_types: list[SearchHitResponse] = Field(default_factory=list)
+    total: int = 0
+
+
 class ActionImpactResponse(ApiModel):
     objects: list[dict[str, Any]] = Field(default_factory=list)
     links: list[dict[str, Any]] = Field(default_factory=list)

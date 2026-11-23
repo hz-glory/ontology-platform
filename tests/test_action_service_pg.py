@@ -53,6 +53,7 @@ from odp_db.models import (
 from odp_db.notification_service import KIND_APPROVAL_ESCALATED, KIND_APPROVAL_REMINDER
 from odp_db.object_service import ObjectService
 from odp_db.ontology_service import OntologyService, ProjectNotFound
+from odp_db.search_service import SearchService
 
 DATABASE_URL = os.environ.get("ODP_TEST_DATABASE_URL")
 
@@ -3290,3 +3291,29 @@ def test_execution_view_exposes_compensation_eligibility(
     assert after.compensation is not None
     assert after.compensation["available"] is False
     assert "已经发起过补偿" in after.compensation["reason"]
+
+
+def test_global_search_finds_types_and_instances(
+    project_context: ProjectContext,
+) -> None:
+    with _session() as session:
+        type_result = SearchService(session).search(
+            project_context.project_id, project_context.principal, "Refund"
+        )
+    assert any(hit.api_name == "Refund" for hit in type_result.object_types)
+
+    with _session() as session:
+        instance_result = SearchService(session).search(
+            project_context.project_id, project_context.principal, "REF-1001"
+        )
+    assert any(
+        hit.object_type == "Refund" and hit.primary_key == "RF-1"
+        for hit in instance_result.objects
+    )
+
+    with _session() as session:
+        empty = SearchService(session).search(
+            project_context.project_id, project_context.principal, "   "
+        )
+    assert empty.query == ""
+    assert empty.total == 0
