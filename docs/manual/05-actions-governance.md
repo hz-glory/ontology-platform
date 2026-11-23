@@ -12,8 +12,12 @@
 
 在对象详情页（或动作目录）发起动作：
 
-1. **预览**：填参数 → 平台返回将执行的规则、命中的提交条件校验、副作用清单与警告，不落任何数据。
+1. **预览 / 校验**：填参数 → 平台校验参数与提交条件，并返回**影响预览**：将修改/新建/归档哪些对象（字段级 before → after、revision 变化）、关系变化、副作用 topic/投递方式/幂等键及风险提示。整个过程只读，不写对象、审计或 outbox。
 2. **提交**：带幂等键提交，进入状态机：`pending` → `running` → `succeeded/failed`，或高风险动作进入 `pending_approval`。
+
+![动作影响预览](./images/53-action-impact-preview.png)
+
+> 对需要审批的动作，影响预览展示的是**批准之后**会发生的写入；审批阶段本身不会修改业务对象。批量执行同样共享这套规则，但每个对象单独生成执行记录。
 
 ## 批量执行（对象批量动作）
 
@@ -129,6 +133,7 @@ flowchart TD
 | 治理项 | 配置位置 | 运行时行为 |
 | --- | --- | --- |
 | 谁能执行 | `permissions.execute.roles/groups` | 无权限 403 FORBIDDEN |
+| 执行前影响 | `POST .../actions/{type}/test` | 返回对象字段级 before/after、关系与副作用；只读不落库 |
 | 谁能审批 | `governance.autonomy.approval.roles/groups/users` 或各级 `stages[].roles/groups/users` | 不在角色/组/名单无法决策 |
 | 风险等级 | `governance.riskTier` | high/critical 强制审批 + 禁自批 |
 | 法定人数 | `approval.quorum` 或各级 `quorum` | 未达票数不进入下一级；每票记录投票人/级别/决定/意见，详情页可见 |

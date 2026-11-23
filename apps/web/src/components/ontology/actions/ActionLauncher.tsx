@@ -12,6 +12,7 @@ import {
 import { Badge, InlineCode, StatusBadge } from "@/components/ontology/ui";
 import type {
   ActionExecution,
+  ActionImpact,
   ActionPreview,
   ActionTarget,
   ActionTypeIndex,
@@ -283,6 +284,7 @@ export function ActionLauncher({
                   ) : null}
                 </div>
               </div>
+              {preview.impact ? <ImpactPreview impact={preview.impact} /> : null}
             </div>
           ) : null}
 
@@ -297,6 +299,108 @@ export function ActionLauncher({
       ) : null}
     </div>
   );
+}
+
+function ImpactPreview({ impact }: { impact: ActionImpact }) {
+  const writeCount = impact.objects.length + impact.links.length;
+  return (
+    <div className="mt-4 rounded-xl border border-ink/10 bg-white/70 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/45">
+          影响预览
+        </p>
+        <Badge>{writeCount} 处写入</Badge>
+        <Badge tone="accent">{impact.sideEffects.length} 条副作用</Badge>
+      </div>
+      {impact.warnings.length > 0 ? (
+        <ul className="mt-2 space-y-1 text-[11px] leading-5 text-amber-800">
+          {impact.warnings.map((warning) => (
+            <li key={warning}>· {warning}</li>
+          ))}
+        </ul>
+      ) : null}
+      {impact.objects.length > 0 ? (
+        <div className="mt-3 space-y-2">
+          {impact.objects.map((object, index) => (
+            <div
+              key={`${object.ruleIndex}-${object.objectType}-${object.primaryKey}-${index}`}
+              className="rounded-lg border border-ink/10 px-3 py-2"
+            >
+              <p className="text-xs font-semibold">
+                <span className="mr-2 rounded bg-ink/5 px-1.5 py-0.5 text-[10px]">
+                  {object.operation === "create"
+                    ? "新建"
+                    : object.operation === "delete"
+                      ? "归档"
+                      : "更新"}
+                </span>
+                <span className="font-mono">{object.objectType}</span> · {object.primaryKey}
+                <span className="ml-2 text-[10px] font-normal text-ink/40">
+                  rev {object.revisionBefore} → {object.revisionAfter}
+                </span>
+              </p>
+              {Object.entries(object.changes).length > 0 ? (
+                <ul className="mt-2 space-y-1 text-[11px]">
+                  {Object.entries(object.changes).map(([field, change]) => (
+                    <li key={field} className="flex flex-wrap gap-2">
+                      <span className="font-mono text-ink/55">{field}</span>
+                      <span className="text-ink/40">
+                        {formatImpactValue(change.before)} →{" "}
+                      </span>
+                      <span className="font-semibold text-emerald-700">
+                        {formatImpactValue(change.after)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {impact.links.length > 0 ? (
+        <div className="mt-3">
+          <p className="text-[11px] font-semibold text-ink/45">关系</p>
+          <ul className="mt-1 space-y-1 text-[11px]">
+            {impact.links.map((link, index) => (
+              <li key={`${link.ruleIndex}-${index}`}>
+                {link.operation === "create" ? "新建" : "删除"} {link.linkType}：
+                <span className="font-mono">
+                  {link.from.objectType}/{link.from.primaryKey}
+                </span>{" "}
+                →{" "}
+                <span className="font-mono">
+                  {link.to.objectType}/{link.to.primaryKey}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {impact.sideEffects.length > 0 ? (
+        <div className="mt-3">
+          <p className="text-[11px] font-semibold text-ink/45">副作用 / outbox</p>
+          <ul className="mt-1 space-y-1 text-[11px]">
+            {impact.sideEffects.map((effect) => (
+              <li key={effect.index} className="flex flex-wrap gap-2">
+                <span className="font-mono text-accent">{effect.topic}</span>
+                <span className="text-ink/45">{effect.delivery}</span>
+                <span className="font-mono text-[10px] text-ink/35">
+                  {effect.idempotencyKey}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function formatImpactValue(value: unknown): string {
+  if (value === undefined || value === null) return "—";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
 }
 
 function ActionFieldControl({

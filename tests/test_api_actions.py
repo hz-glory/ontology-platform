@@ -25,6 +25,7 @@ from odp_db.action_service import (
     ActionExecutionNotFound,
     ActionExecutionPage,
     ActionExecutionView,
+    ActionImpact,
     ActionParameterView,
     ActionPreview,
     ActionTargetView,
@@ -197,6 +198,56 @@ def test_test_endpoint_returns_target_and_normalized_input(client: TestClient) -
     }
     assert payload["input"]["reason"] == "approved"
     assert payload["requiresApproval"] is True
+    assert payload["impact"] is None
+
+
+def test_test_endpoint_returns_impact_preview(client: TestClient) -> None:
+    project_id = uuid.uuid4()
+    preview = ActionPreview(
+        contract=_contract(),
+        target=None,
+        parameters={"reason": "approved"},
+        impact=ActionImpact(
+            objects=(
+                {
+                    "ruleIndex": 0,
+                    "operation": "update",
+                    "objectType": "Refund",
+                    "primaryKey": "RF-1",
+                    "revisionBefore": 1,
+                    "revisionAfter": 2,
+                    "changes": {"status": {"before": "pending", "after": "approved"}},
+                },
+            ),
+            side_effects=(
+                {
+                    "index": 0,
+                    "type": "event",
+                    "delivery": "outbox",
+                    "topic": "refund.approved",
+                    "idempotencyKey": "RF-1:1",
+                    "payload": {"refundId": "RF-1"},
+                },
+            ),
+            warnings=("该动作需要人工审批；预览展示的是批准后的写入。",),
+        ),
+    )
+
+    class FakeService:
+        def test_action(self, *args: Any, **kwargs: Any) -> ActionPreview:
+            return preview
+
+    app.dependency_overrides[get_principal] = _principal
+    app.dependency_overrides[get_action_service] = lambda: FakeService()
+    response = client.post(
+        f"/api/v1/projects/{project_id}/actions/ApproveRefund/test",
+        json={"parameters": {"reason": "approved"}},
+    )
+    assert response.status_code == 200, response.text
+    impact = response.json()["impact"]
+    assert impact["objects"][0]["changes"]["status"]["after"] == "approved"
+    assert impact["sideEffects"][0]["topic"] == "refund.approved"
+    assert len(impact["warnings"]) == 1
 
 
 def test_test_endpoint_maps_validation_issues(client: TestClient) -> None:

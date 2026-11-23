@@ -677,10 +677,29 @@ _MAX_BATCH_SIZE = 50
 
 
 @dataclass(frozen=True, slots=True)
+class ActionImpact:
+    """Read-only simulation of the writes an action would perform."""
+
+    objects: tuple[dict[str, Any], ...] = ()
+    links: tuple[dict[str, Any], ...] = ()
+    side_effects: tuple[dict[str, Any], ...] = ()
+    warnings: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "objects": [copy.deepcopy(item) for item in self.objects],
+            "links": [copy.deepcopy(item) for item in self.links],
+            "sideEffects": [copy.deepcopy(item) for item in self.side_effects],
+            "warnings": list(self.warnings),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class ActionPreview:
     contract: ActionContract
     target: ActionTargetView | None
     parameters: dict[str, Any]
+    impact: ActionImpact | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload = self.contract.to_dict()
@@ -688,6 +707,7 @@ class ActionPreview:
             {
                 "target": self.target.to_dict() if self.target is not None else None,
                 "input": copy.deepcopy(self.parameters),
+                "impact": self.impact.to_dict() if self.impact is not None else None,
             }
         )
         return payload
@@ -954,7 +974,204 @@ class ActionService:
             action_id=None,
         )
         self._validate_parameter_rules(contract, validated, context)
-        return ActionPreview(contract=contract, target=target, parameters=validated)
+        impact = self._simulate_impact(
+            project, version, contract, validated, principal, target_record, context
+        )
+        return ActionPreview(
+            contract=contract, target=target, parameters=validated, impact=impact
+        )
+
+    def _simulate_impact(
+        self,
+        project: Project,
+        version: OntologyVersion,
+        contract: ActionContract,
+        parameters: Mapping[str, Any],
+        principal: Principal,
+        target_record: ObjectRecord | None,
+        context: Mapping[str, Any],
+    ) -> ActionImpact:
+        """Compute the object/link/side-effect writes without performing them."""
+
+        shared_types = shared_types_for(version)
+        object_types = self._object_type_map(version)
+        link_types = self._link_type_map(version)
+        created: dict[str, dict[str, Any]] = {}
+        objects: list[dict[str, Any]] = []
+        links: list[dict[str, Any]] = []
+        side_effects: list[dict[str, Any]] = []
+        warnings: list[str] = []
+        del target_record, principal, parameters
+
+        for index, rule in enumerate(contract.rules):
+            rule_type = str(rule.get("type") or "")
+            if rule_type == "modifyObject":
+                record = self._rule_object(
+                    rule.get("object"), context, created, project.id,
+                    object_types, index, rule_type,
+                )
+                type_index = object_types.get(record.object_type)
+                if type_index is None:
+                    raise ObjectTypeNotFound(record.object_type)
+                before = _json_copy(record.data)
+                assignments = self._resolve_assignments(
+                    rule.get("assignments"), context, created, index, rule_type
+                )
+                after_data, issues = build_object_data(
+                    type_index.config_json,
+                    dict(shared_types),
+                    assignments,
+                    existing=record.data,
+                    allow_form_hidden=True,
+                )
+                if issues:
+                    raise ObjectValidationFailed(issues)
+                after = _json_copy(after_data)
+                changes = {
+                    key: {"before": before.get(key), "after": value}
+                    for key, value in after.items()
+                    if before.get(key) != value
+                }
+                objects.append(
+                    {
+                        "ruleIndex": index,
+                        "operation": "update",
+                        "objectType": record.object_type,
+                        "primaryKey": record.primary_key,
+                        "revisionBefore": record.revision,
+                        "revisionAfter": record.revision + 1,
+                        "changes": changes,
+                    }
+                )
+            elif rule_type == "createObject":
+                object_type = rule.get("objectType")
+                if not isinstance(object_type, str):
+                    raise ActionRuleFailed(index, rule_type, "createObject requires objectType")
+                type_index = object_types.get(object_type)
+                if type_index is None:
+                    raise ObjectTypeNotFound(object_type)
+                assignments = self._resolve_assignments(
+                    rule.get("assignments"), context, created, index, rule_type
+                )
+                data, issues = build_object_data(
+                    type_index.config_json, dict(shared_types), assignments,
+                    allow_form_hidden=True,
+                )
+                if issues:
+                    raise ObjectValidationFailed(issues)
+                primary_key = str(data[type_index.primary_key])
+                self._check_unique(type_index, project.id, data, primary_key)
+                record = ObjectRecord(
+                    tenant_id=project.tenant_id,
+                    project_id=project.id,
+                    object_type=object_type,
+                    primary_key=primary_key,
+                    title=title_for(type_index.config_json, data, primary_key),
+                    data=data,
+                    revision=1,
+                )
+                created[object_type] = self._object_context(record, type_index, shared_types)
+                objects.append(
+                    {
+                        "ruleIndex": index,
+                        "operation": "create",
+                        "objectType": object_type,
+                        "primaryKey": primary_key,
+                        "revisionBefore": 0,
+                        "revisionAfter": 1,
+                        "changes": {
+                            key: {"before": None, "after": value}
+                            for key, value in _json_copy(data).items()
+                        },
+                    }
+                )
+            elif rule_type == "deleteObject":
+                record = self._rule_object(
+                    rule.get("object"), context, created, project.id,
+                    object_types, index, rule_type,
+                )
+                objects.append(
+                    {
+                        "ruleIndex": index,
+                        "operation": "delete",
+                        "objectType": record.object_type,
+                        "primaryKey": record.primary_key,
+                        "revisionBefore": record.revision,
+                        "revisionAfter": record.revision + 1,
+                        "changes": {},
+                    }
+                )
+            elif rule_type in {"createLink", "deleteLink"}:
+                link_type = rule.get("linkType")
+                if not isinstance(link_type, str):
+                    raise ActionRuleFailed(index, rule_type, "link rule requires linkType")
+                link_index = link_types.get(link_type)
+                if link_index is None:
+                    raise ActionRuleFailed(index, rule_type, f"link type not found: {link_type}")
+                from_record = self._rule_object(
+                    rule.get("from"), context, created, project.id, object_types,
+                    index, rule_type, expected_type=link_index.from_type,
+                )
+                to_record = self._rule_object(
+                    rule.get("to"), context, created, project.id, object_types,
+                    index, rule_type, expected_type=link_index.to_type,
+                )
+                links.append(
+                    {
+                        "ruleIndex": index,
+                        "operation": "create" if rule_type == "createLink" else "delete",
+                        "linkType": link_type,
+                        "from": {
+                            "objectType": from_record.object_type,
+                            "primaryKey": from_record.primary_key,
+                        },
+                        "to": {
+                            "objectType": to_record.object_type,
+                            "primaryKey": to_record.primary_key,
+                        },
+                    }
+                )
+            else:
+                raise ActionRuleNotSupported(index, str(rule_type))
+
+        for index, effect in enumerate(contract.side_effects):
+            if not isinstance(effect, Mapping):
+                continue
+            effect_type = str(effect.get("type") or "event")
+            delivery = str(effect.get("delivery") or "outbox")
+            topic = effect.get("topic")
+            if not isinstance(topic, str) or not topic:
+                topic = str(effect.get("url") or effect_type)
+            payload = self._resolve_side_effect_value(
+                effect.get("payload") or {}, context, created, index=index
+            )
+            raw_key = effect.get("idempotencyKey")
+            key = (
+                self._resolve_side_effect_template(raw_key, context, created, index=index)
+                if isinstance(raw_key, str) and raw_key
+                else f"{contract.action_type}:<executionId>:{index}"
+            )
+            side_effects.append(
+                {
+                    "index": index,
+                    "type": effect_type,
+                    "delivery": delivery,
+                    "topic": topic[:120],
+                    "idempotencyKey": key,
+                    "payload": _json_copy(payload),
+                }
+            )
+
+        if contract.requires_approval:
+            warnings.append("该动作需要人工审批；预览展示的是批准后的写入。")
+        if not objects and not links and not side_effects:
+            warnings.append("该动作没有声明规则或副作用，不会产生业务写入。")
+        return ActionImpact(
+            objects=tuple(objects),
+            links=tuple(links),
+            side_effects=tuple(side_effects),
+            warnings=tuple(warnings),
+        )
 
     # ------------------------------------------------------------------
     # Execution persistence skeleton
@@ -3750,6 +3967,12 @@ def _clean_comment(value: str | None) -> str | None:
         return None
     cleaned = value.strip()
     return cleaned or None
+
+
+def _json_copy(value: Any) -> Any:
+    """Return a JSON-safe deep copy for preview payloads."""
+
+    return json.loads(json.dumps(value, default=str, ensure_ascii=False))
 
 
 def _iso_timestamp(value: datetime) -> str:

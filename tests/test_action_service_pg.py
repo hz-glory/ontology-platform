@@ -3182,3 +3182,72 @@ def test_revoked_delegation_no_longer_grants_approval(
         ActionService(session).approve_execution(
             project_context.project_id, pending.id, delegate_principal
         )
+
+
+def test_preview_impact_simulates_writes_without_persisting(
+    project_context: ProjectContext,
+) -> None:
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        _custom_actions(),
+    )
+    with _session() as session:
+        executions_before = session.scalar(
+            select(func.count()).select_from(ActionExecution).where(
+                ActionExecution.project_id == project_context.project_id
+            )
+        )
+        outbox_before = session.scalar(
+            select(func.count()).select_from(OutboxEvent).where(
+                OutboxEvent.project_id == project_context.project_id
+            )
+        )
+
+    with _session() as session:
+        preview = ActionService(session).test_action(
+            project_context.project_id,
+            "ApproveRefundGated",
+            _parameters(),
+            project_context.principal,
+        )
+    assert preview.impact is not None
+    assert len(preview.impact.objects) == 1
+    changed = preview.impact.objects[0]
+    assert changed["operation"] == "update"
+    assert changed["objectType"] == "Refund"
+    assert changed["primaryKey"] == "RF-1"
+    assert changed["changes"]["status"]["before"] == "pending"
+    assert changed["changes"]["status"]["after"] == "approved"
+    assert any(
+        effect["topic"] == "retail.refund.approved.test"
+        for effect in preview.impact.side_effects
+    )
+    assert any("人工审批" in warning for warning in preview.impact.warnings)
+
+    with _session() as session:
+        refund = session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == project_context.project_id,
+                ObjectRecord.object_type == "Refund",
+                ObjectRecord.primary_key == "RF-1",
+            )
+        )
+        assert refund is not None
+        assert refund.data["status"] == "pending"
+        assert (
+            session.scalar(
+                select(func.count()).select_from(ActionExecution).where(
+                    ActionExecution.project_id == project_context.project_id
+                )
+            )
+            == executions_before
+        )
+        assert (
+            session.scalar(
+                select(func.count()).select_from(OutboxEvent).where(
+                    OutboxEvent.project_id == project_context.project_id
+                )
+            )
+            == outbox_before
+        )

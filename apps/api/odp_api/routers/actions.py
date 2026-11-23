@@ -19,6 +19,7 @@ from odp_api.schemas import (
     ActionContractResponse,
     ActionExecuteRequest,
     ActionExecutionResponse,
+    ActionImpactResponse,
     ActionPreviewResponse,
     ActionTargetResponse,
     ActionTestRequest,
@@ -63,6 +64,11 @@ def test_action_endpoint(
         valid=True,
         target=_target_response(preview.target),
         input=preview.parameters,
+        impact=(
+            ActionImpactResponse(**preview.impact.to_dict())
+            if preview.impact is not None
+            else None
+        ),
     )
 
 

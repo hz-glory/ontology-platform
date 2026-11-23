@@ -294,11 +294,40 @@ export type ActionContract = {
   } | null;
 };
 
+export type ActionImpact = {
+  objects: Array<{
+    ruleIndex: number;
+    operation: "create" | "update" | "delete" | string;
+    objectType: string;
+    primaryKey: string;
+    revisionBefore: number;
+    revisionAfter: number;
+    changes: Record<string, { before: unknown; after: unknown }>;
+  }>;
+  links: Array<{
+    ruleIndex: number;
+    operation: "create" | "delete" | string;
+    linkType: string;
+    from: { objectType: string; primaryKey: string };
+    to: { objectType: string; primaryKey: string };
+  }>;
+  sideEffects: Array<{
+    index: number;
+    type: string;
+    delivery: string;
+    topic: string;
+    idempotencyKey: string;
+    payload: Record<string, unknown>;
+  }>;
+  warnings: string[];
+};
+
 export type ActionPreview = ActionContract & {
   valid: true;
   target: ActionTarget | null;
   input: Record<string, unknown>;
   warnings?: unknown[];
+  impact: ActionImpact | null;
 };
 
 export type ActionApprovalVote = {

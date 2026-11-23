@@ -222,10 +222,18 @@ class ActionTestRequest(ApiModel):
     parameters: dict[str, Any] = Field(default_factory=dict)
 
 
+class ActionImpactResponse(ApiModel):
+    objects: list[dict[str, Any]] = Field(default_factory=list)
+    links: list[dict[str, Any]] = Field(default_factory=list)
+    side_effects: list[dict[str, Any]] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
 class ActionPreviewResponse(ActionContractResponse):
     valid: bool = True
     target: ActionTargetResponse | None = None
     input: dict[str, Any]
+    impact: ActionImpactResponse | None = None
 
 
 class ActionExecuteRequest(ApiModel):

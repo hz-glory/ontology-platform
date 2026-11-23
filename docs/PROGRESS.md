@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **执行前影响预览（2026-11-23，§9.78，P1-2a）**：
+  - **服务**：`ActionService.test_action()` 在参数/权限/提交条件校验通过后调用新的 `_simulate_impact()`，只读模拟规则写入（对象字段级 before → after、revision 变化、新建/归档、关系变化）与副作用（topic / delivery / 幂等键 / 解析后 payload），返回 `ActionImpact`；需要审批的动作附提示「预览展示的是批准后的写入」。模拟过程不写对象、审计、outbox 或执行记录。
+  - **API/Web**：`ActionPreviewResponse` 增加 `impact`；Web 动作启动器的预览区新增「影响预览」面板，按对象展示字段 diff、关系变化与副作用列表。
+  - **验证**：新增 1 项 PG 端到端（字段 diff + 副作用 topic + 审批提示 + 对象/执行/outbox 数量不变）+ 1 项 API 响应测试；全量 **695 passed**；ruff/mypy/schema/web lint/tsc/next build/alembic check 全绿；live 在 acme/manufacturing-demo 用 CDP 打开 QuarantineBatch 并点击预览，截图 **53 动作影响预览**。无迁移/快照变更。
+
 - **审批委托（2026-11-23，§9.77，P1-1c）**：
   - **模型/迁移**：新增 **0028_approval_delegations**（租户内 from/to 用户、生效/结束时间、原因、撤销时间；审批投票增加 `delegated_from_subject`）。`make demo-snapshot` 已刷新 meta 到 `0028_approval_delegations`。
   - **服务**：`ApprovalDelegationService` 提供自服务创建/列表/撤销，要求双方均为 active operator+ 成员、不可委托给自己、窗口必须有效且结束时间在未来；仅委托人本人或 owner/admin 可撤销。审批解析把当前审批人的有效代理人纳入审批箱与待办通知（`approval_recipient_user_ids` 一跳扩展），`_can_approve_with_delegation` 在提交决策时重新检查时间窗；代理投票与审计均记录被代理人邮箱。
@@ -2515,6 +2520,8 @@ npm run build
   - [x] P1-1b SLA 临期提醒 + 管理员升级 + 状态可见性（§9.76，截图 50/51）
   - [x] P1-1c 审批委托（代理人、时间窗、撤销、投票/审计留痕）（§9.77，截图 52）
 - [ ] 动作安全：dry-run 影响预览（规则 + 副作用 + 影响对象/关系）、补偿发起 UI
+  - [x] P1-2a 执行前影响预览（字段级 before/after + 关系 + 副作用，只读模拟）（§9.78，截图 53）
+  - [ ] P1-2b 补偿发起 UI（窗口校验 + 原因 + 补偿执行入口）
 - [ ] 集成可靠性：Webhook 投递日志/重试/死信页、全局 outbox/DLQ、同步失败通知
 - [ ] 搜索与类型页：跨类型全局搜索、对象/动作类型详情与引用页、schema 导出入口
 - [ ] FDE 交付：草稿「提交待客户发布」提案 + 变更摘要 + 客户批准/驳回
@@ -2531,7 +2538,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-2 动作安全：dry-run 影响预览（规则 + 副作用 + 影响对象/关系）与补偿发起 UI，按 PRD §11.6.3 第 2 项推进。
+**下一轮建议**：P1-2b 补偿发起 UI（在执行详情按 `governance.compensation.window` 判断可否补偿，填原因后调用既有 `POST .../compensate`，展示补偿执行链接与审计）；其后按 PRD §11.6.3 做集成可靠性。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 
