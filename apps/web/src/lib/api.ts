@@ -1221,6 +1221,29 @@ export async function fetchActionExecution(
   );
 }
 
+export async function fetchTenantOutboxEvents(
+  tenantId: string,
+  options: {
+    projectId?: string;
+    status?: string;
+    topic?: string;
+    dlq?: boolean;
+    limit?: number;
+    offset?: number;
+  } = {},
+): Promise<OutboxEventListResponse> {
+  const params = new URLSearchParams();
+  if (options.projectId) params.set("projectId", options.projectId);
+  if (options.status) params.set("status", options.status);
+  if (options.topic) params.set("topic", options.topic);
+  if (options.dlq) params.set("dlq", "true");
+  params.set("limit", String(options.limit ?? 50));
+  params.set("offset", String(options.offset ?? 0));
+  return requestJson<OutboxEventListResponse>(
+    `/api/v1/tenants/${encodeURIComponent(tenantId)}/outbox-events?${params.toString()}`,
+  );
+}
+
 export async function fetchExecutionOutboxEvents(
   projectId: string,
   executionId: string,

@@ -43,6 +43,14 @@ class OutboxServiceError(OntologyServiceError):
     status_code = 400
 
 
+class OutboxTenantNotFound(OutboxServiceError):
+    code = "TENANT_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, tenant_id: uuid.UUID) -> None:
+        super().__init__("tenant not found", details=[{"tenantId": str(tenant_id)}])
+
+
 class OutboxEventNotFound(OutboxServiceError):
     code = "OUTBOX_EVENT_NOT_FOUND"
     status_code = 404
@@ -605,6 +613,59 @@ class OutboxService:
                 select(OutboxEvent)
                 .where(*filters)
                 .order_by(OutboxEvent.created_at.desc(), OutboxEvent.id.desc())
+                .limit(limit)
+                .offset(offset)
+            )
+        )
+        return OutboxEventPage(
+            items=tuple(OutboxEventView.from_record(row) for row in rows),
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+    def list_tenant_events(
+        self,
+        tenant_id: uuid.UUID,
+        principal: Principal,
+        *,
+        project_id: uuid.UUID | None = None,
+        status: str | None = None,
+        topic: str | None = None,
+        dlq: bool = False,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> OutboxEventPage:
+        """Tenant-wide outbox view for the integration health page."""
+
+        require_role(principal, MEMBER_ROLES)
+        if principal.tenant_id is not None and principal.tenant_id != tenant_id:
+            raise OutboxTenantNotFound(tenant_id)
+        filters = [Project.tenant_id == tenant_id]
+        if project_id is not None:
+            filters.append(OutboxEvent.project_id == project_id)
+        if status is not None:
+            if status not in OUTBOX_STATUSES:
+                raise OutboxServiceError("unsupported outbox status", details=[{"status": status}])
+            filters.append(OutboxEvent.status == status)
+        if dlq:
+            filters.append(OutboxEvent.status.in_(("dead", "failed")))
+        if topic is not None:
+            filters.append(OutboxEvent.topic == topic)
+        statement = (
+            select(OutboxEvent)
+            .join(Project, OutboxEvent.project_id == Project.id)
+            .where(*filters)
+        )
+        total = int(
+            self.session.scalar(
+                select(func.count()).select_from(statement.subquery())
+            )
+            or 0
+        )
+        rows = list(
+            self.session.scalars(
+                statement.order_by(OutboxEvent.created_at.desc(), OutboxEvent.id.desc())
                 .limit(limit)
                 .offset(offset)
             )

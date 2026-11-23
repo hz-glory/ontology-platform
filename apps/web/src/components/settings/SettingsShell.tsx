@@ -17,6 +17,7 @@ type SettingsNavProps = {
     | "audit"
     | "support"
     | "webhooks"
+    | "outbox"
     | "account";
 };
 
@@ -29,6 +30,7 @@ const NAV_ITEMS: Array<{ key: SettingsNavProps["active"]; label: string; href: (
   { key: "audit", label: "审计", href: (slug) => `/w/${slug}/settings/audit` },
   { key: "support", label: "支持授权", href: (slug) => `/w/${slug}/settings/support` },
   { key: "webhooks", label: "Webhook", href: (slug) => `/w/${slug}/settings/webhooks` },
+  { key: "outbox", label: "集成健康", href: (slug) => `/w/${slug}/settings/outbox` },
   { key: "account", label: "我的账号", href: (slug) => `/w/${slug}/settings/account` },
 ];
 

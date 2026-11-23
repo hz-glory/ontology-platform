@@ -673,3 +673,37 @@ def test_list_events_includes_delivery_response(
     assert item["deliveryResponse"] == {"kind": "event"}
     assert isinstance(item["deliveryDurationMs"], int)
     assert item["deliveryDurationMs"] >= 0
+
+
+def test_tenant_outbox_listing_filters_dlq_and_project(
+    outbox_context: OutboxContext,
+) -> None:
+    dead_id = _add_event(
+        outbox_context,
+        topic="mes.retry.failed",
+        payload={"kind": "event", "payload": {"x": 1}},
+        status="dead",
+    )
+    with outbox_context.session_factory() as session:
+        event = session.get(OutboxEvent, dead_id)
+        assert event is not None
+        event.attempts = 5
+        event.last_error = "external system unavailable"
+        session.commit()
+
+    dlq = outbox_context.client.get(
+        f"/api/v1/tenants/{outbox_context.tenant_id}/outbox-events?dlq=true"
+    )
+    assert dlq.status_code == 200, dlq.text
+    payload = dlq.json()
+    assert payload["total"] == 1
+    assert payload["items"][0]["id"] == str(dead_id)
+    assert payload["items"][0]["status"] == "dead"
+    assert payload["items"][0]["lastError"] == "external system unavailable"
+
+    scoped = outbox_context.client.get(
+        f"/api/v1/tenants/{outbox_context.tenant_id}/outbox-events"
+        f"?projectId={outbox_context.project_id}&topic=mes.retry.failed"
+    )
+    assert scoped.status_code == 200, scoped.text
+    assert scoped.json()["total"] == 1

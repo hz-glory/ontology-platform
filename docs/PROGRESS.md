@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **全局 Outbox/DLQ 页面（2026-11-23，§9.81，P1-3b）**：
+  - **服务/API**：`OutboxService.list_tenant_events()` 提供租户级事件列表，支持项目/状态/主题/DLQ 过滤与分页；跨租户访问统一 404 `TENANT_NOT_FOUND`。新增 `GET /api/v1/tenants/{id}/outbox-events`，重放沿用项目级 `POST .../outbox-events/{eventId}/replay`（OpenAPI 132 paths / 159 operations）。
+  - **Web**：Settings 新增「集成健康」页，按项目/状态/主题筛选 outbox 事件；dead/failed 显示重放按钮，成功事件可展开载荷与外部确认；设置导航同步新增入口。
+  - **验证**：新增 1 项 PG 端到端（DLQ 过滤 + 项目/主题过滤 + 错误字段）+ 服务类型修复；全量 **700 passed**；ruff/mypy/schema/web lint/tsc/next build/alembic check 全绿；live 在 acme 制造一条 dead 事件并截图 **56 集成健康与死信事件**，随后 `make demo-reset` 还原。无迁移/快照变更。
+
 - **Webhook 投递日志与死信队列（2026-11-23，§9.80，P1-3a）**：
   - **服务/API**：`WebhookService.list_deliveries()` 按租户（owner/admin）列出投递记录，支持订阅/状态/DLQ 过滤与分页；`retry_delivery()` 仅对 `failed` 且订阅仍启用的投递重置为 pending、清空尝试与错误并写 `webhook.delivery_retried` 审计。新增 `GET /api/v1/tenants/{id}/webhook-deliveries`、`POST .../webhook-deliveries/{id}/retry`（OpenAPI 131 paths / 158 operations）。
   - **Web**：Settings → Webhook 页新增「投递日志与死信队列」面板，展示订阅/主题/状态/尝试次数/响应错误，支持状态与订阅筛选、DLQ 视图和一键重试。
@@ -2534,7 +2539,8 @@ npm run build
   - [x] P1-2b 补偿发起 UI（窗口校验 + 原因 + 补偿执行入口 + 资格快照）（§9.79，截图 54）
 - [ ] 集成可靠性：Webhook 投递日志/重试/死信页、全局 outbox/DLQ、同步失败通知
   - [x] P1-3a Webhook 投递日志 / DLQ / 重试（§9.80，截图 55）
-  - [ ] P1-3b 全局 outbox/DLQ 页面 + 同步失败统一视图
+  - [x] P1-3b 全局 outbox/DLQ 页面（项目/主题/状态过滤 + 重放 + 审计）（§9.81，截图 56）
+  - [ ] P1-3c 同步失败统一视图（按映射/连接聚合失败 run、错误与重试入口）
 - [ ] 搜索与类型页：跨类型全局搜索、对象/动作类型详情与引用页、schema 导出入口
 - [ ] FDE 交付：草稿「提交待客户发布」提案 + 变更摘要 + 客户批准/驳回
 - [ ] AI 运营：模型配置页、token/成本用量、Agent 预算与自动降级、评测结果页
@@ -2550,7 +2556,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-3b 全局 outbox/DLQ 页面（租户级死信事件列表、按项目/主题/状态过滤、批量重放与审计）与同步失败统一视图；其后按 PRD §11.6.3 做搜索与类型页。
+**下一轮建议**：P1-3c 同步失败统一视图（按映射/连接聚合失败 SyncRun、错误摘要、与通知中心联动、重试入口）；其后按 PRD §11.6.3 做搜索与类型页（P1-4）。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

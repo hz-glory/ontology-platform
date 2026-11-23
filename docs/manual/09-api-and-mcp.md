@@ -167,6 +167,19 @@ expected = "sha256=" + hmac.new(SECRET, raw_body, hashlib.sha256).hexdigest()
 assert hmac.compare_digest(expected, request.headers["X-ODP-Signature"])
 ```
 
+## 集成健康：全局 Outbox / DLQ（P1）
+
+**Settings → 集成健康** 汇总当前租户全部项目的外发事件，不再需要逐个执行详情翻找：
+
+| 端点 | 说明 |
+| --- | --- |
+| `GET /api/v1/tenants/{id}/outbox-events` | 按项目 / 状态 / 主题 / DLQ 过滤并分页 |
+| `POST /api/v1/projects/{id}/outbox-events/{eventId}/replay` | 重放单条死信事件（沿用项目级端点） |
+
+页面提供项目、状态、主题筛选；`dead` 与 `failed` 事件显示重放按钮，重放会把状态重置为 `pending`、清空尝试与错误，并写 `outbox.replayed` 审计。普通成功事件可展开查看载荷与是否有外部确认响应。
+
+![集成健康与死信事件](./images/56-integration-health-dlq.png)
+
 ## MCP 工具服务（端口 8001）
 
 [MCP（Model Context Protocol）](https://modelcontextprotocol.io) 让任何 LLM 客户端把 ODP 当作工具使用：
