@@ -48,6 +48,22 @@ export type ApprovalDelegation = {
   active: boolean;
 };
 
+export type SettingsWebhookDelivery = {
+  id: string;
+  subscriptionId: string;
+  subscriptionName: string;
+  outboxEventId: string;
+  topic: string;
+  status: string;
+  attempts: number;
+  responseStatus: number | null;
+  lastError: string | null;
+  availableAt: string;
+  createdAt: string;
+  updatedAt: string;
+  dlq: boolean;
+};
+
 export type SettingsGroup = {
   id: string;
   name: string;
@@ -266,6 +282,24 @@ export async function getApprovalDelegations(
   return settingsGet<ApprovalDelegation[]>(
     `/api/v1/tenants/${tenantId}/approval-delegations`,
   );
+}
+
+export async function getWebhookDeliveries(
+  tenantId: string,
+  options: { status?: string; dlq?: boolean; subscriptionId?: string; limit?: number; offset?: number } = {},
+): Promise<{ items: SettingsWebhookDelivery[]; total: number; limit: number; offset: number }> {
+  const params = new URLSearchParams();
+  if (options.status) params.set("status", options.status);
+  if (options.dlq) params.set("dlq", "true");
+  if (options.subscriptionId) params.set("subscriptionId", options.subscriptionId);
+  params.set("limit", String(options.limit ?? 50));
+  params.set("offset", String(options.offset ?? 0));
+  return settingsGet<{
+    items: SettingsWebhookDelivery[];
+    total: number;
+    limit: number;
+    offset: number;
+  }>(`/api/v1/tenants/${tenantId}/webhook-deliveries?${params.toString()}`);
 }
 
 export async function getGroups(tenantId: string): Promise<SettingsGroup[]> {

@@ -135,10 +135,16 @@ FDE 的操作以 `fde_support` 身份写审计并带 `grantId`；作用域之外
 | `POST /api/v1/tenants/{id}/webhooks` | 创建订阅（name/url/topics/projectId）；响应中的 `secret` **只显示一次** |
 | `GET /api/v1/tenants/{id}/webhooks` | 列出订阅（密钥已脱敏） |
 | `POST /api/v1/tenants/{id}/webhooks/{id}/revoke` | 停用订阅，后续事件不再投递 |
+| `GET /api/v1/tenants/{id}/webhook-deliveries` | 投递日志：按订阅/状态/DLQ 过滤，分页 |
+| `POST /api/v1/tenants/{id}/webhook-deliveries/{deliveryId}/retry` | 重试死信投递（要求订阅仍启用） |
 
 **Settings → Webhook** 提供同款管理界面：表单式创建（名称/接收端 URL/项目范围/主题卡片/自定义主题）+ 订阅列表（主题标签、脱敏密钥、失败次数、最近投递、一键停用）。创建成功后页面会把签名密钥显示一次，复制保存到接收端即可。
 
 ![Webhook 订阅管理](./images/31-webhooks.png)
+
+**投递日志与死信队列**：同一页面下方新增投递日志表，记录每次签名投递的订阅、主题、状态、尝试次数与响应/错误；可切换「全部 / 待投递 / 已成功 / 死信队列」并按订阅过滤。失败 5 次进入 `failed`（DLQ）后，订阅仍启用时点「重试」会把投递重置为 pending、清空尝试次数与错误，并写 `webhook.delivery_retried` 审计。只有 owner/admin 可查看与重试。
+
+![Webhook 投递日志与死信队列](./images/55-webhook-delivery-log.png)
 
 - **主题过滤**：`topics` 支持精确匹配（`object.created`）、命名空间通配（`action.*`）、全部（`*`）。
 - **安全**：仅允许 http(s) 公网地址（拒绝 localhost / 私网 / 链路本地，防 SSRF）；每笔投递使用订阅专属密钥做 **HMAC-SHA256 签名**，请求头 `X-ODP-Signature: sha256=<hex>`，并带 `X-ODP-Event-Id` / `X-ODP-Topic` / `X-ODP-Subscription-Id` / `Idempotency-Key`。客户接收端应按原始 body 验签后处理。

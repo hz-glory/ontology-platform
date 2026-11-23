@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Any, cast
 
-from fastapi import APIRouter, Path, Response
+from fastapi import APIRouter, Path, Query, Response
 
 from odp_api.dependencies import (
     PrincipalDep,
@@ -31,6 +31,8 @@ from odp_api.tenant_schemas import (
     TenantResponse,
     UpdateMemberRequest,
     UpdateTenantRequest,
+    WebhookDeliveryListResponse,
+    WebhookDeliveryResponse,
     WebhookResponse,
 )
 from odp_core.enums import Role
@@ -212,6 +214,53 @@ def list_webhooks(
     rows = service.list_subscriptions(tenant_id)
     service.session.rollback()
     return ListWebhooksResponse(webhooks=[_webhook_response(row) for row in rows])
+
+
+@router.get(
+    "/{tenant_id}/webhook-deliveries",
+    response_model=WebhookDeliveryListResponse,
+)
+def list_webhook_deliveries(
+    tenant_id: PathTenantId,
+    service: WebhookServiceDep,
+    principal: PrincipalDep,
+    subscription_id: Annotated[uuid.UUID | None, Query(alias="subscriptionId")] = None,
+    status: Annotated[str | None, Query(max_length=20)] = None,
+    dlq: Annotated[bool, Query()] = False,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> WebhookDeliveryListResponse:
+    items, total = service.list_deliveries(
+        tenant_id,
+        principal,
+        subscription_id=subscription_id,
+        status=status,
+        dlq=dlq,
+        limit=limit,
+        offset=offset,
+    )
+    service.session.rollback()
+    return WebhookDeliveryListResponse(
+        items=[WebhookDeliveryResponse(**item.to_dict()) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post(
+    "/{tenant_id}/webhook-deliveries/{delivery_id}/retry",
+    response_model=WebhookDeliveryResponse,
+)
+def retry_webhook_delivery(
+    tenant_id: PathTenantId,
+    delivery_id: uuid.UUID,
+    service: WebhookServiceDep,
+    principal: PrincipalDep,
+) -> WebhookDeliveryResponse:
+    view = service.retry_delivery(tenant_id, delivery_id, principal)
+    service.session.commit()
+    return WebhookDeliveryResponse(**view.to_dict())
 
 
 @router.post(

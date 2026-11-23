@@ -337,3 +337,69 @@ def test_permanent_failure_after_max_attempts(ctx: tuple[uuid.UUID, uuid.UUID, P
         assert delivery is not None
         assert delivery.status == "failed"
         assert session.get(WebhookSubscription, subscription.id).failure_count == 5
+
+
+def test_delivery_log_dlq_and_retry(ctx: tuple[uuid.UUID, uuid.UUID, Principal]) -> None:
+    tenant_id, project_id, principal = ctx
+    with _session() as session:
+        service = WebhookService(session)
+        subscription, _ = service.create_subscription(
+            tenant_id=tenant_id,
+            name="dlq-hook",
+            url="https://hooks.example.com/dlq",
+            topics=["*"],
+            principal=principal,
+        )
+        _event(session, tenant_id, project_id, topic="action.executed")
+        service.fan_out_events()
+        session.commit()
+
+    def always_fail(url: str, body: bytes, headers: dict[str, str], timeout: float):
+        return (503, b"unavailable")
+
+    for _ in range(5):
+        with _session() as session:
+            delivery = session.scalar(select(WebhookDelivery))
+            assert delivery is not None
+            delivery.available_at = datetime.now(UTC)
+            session.commit()
+            WebhookService(session).deliver_pending(post=always_fail)
+            session.commit()
+
+    with _session() as session:
+        service = WebhookService(session)
+        dead, total = service.list_deliveries(tenant_id, principal, dlq=True)
+        assert total == 1
+        assert len(dead) == 1
+        assert dead[0].dlq is True
+        assert dead[0].status == "failed"
+        assert dead[0].attempts == 5
+        assert dead[0].topic == "action.executed"
+        assert dead[0].subscription_name == "dlq-hook"
+        all_rows, all_total = service.list_deliveries(tenant_id, principal)
+        assert all_total == 1
+
+        retried = service.retry_delivery(tenant_id, dead[0].id, principal)
+        assert retried.status == "pending"
+        assert retried.attempts == 0
+        assert retried.last_error is None
+        session.commit()
+
+    with _session() as session:
+        service = WebhookService(session)
+        pending, total = service.list_deliveries(tenant_id, principal, status="pending")
+        assert total == 1
+        assert pending[0].status == "pending"
+        dead_again, dead_total = service.list_deliveries(tenant_id, principal, dlq=True)
+        assert (dead_total, dead_again) == (0, ())
+        audits = list(
+            session.scalars(
+                select(AuditEvent).where(
+                    AuditEvent.tenant_id == tenant_id,
+                    AuditEvent.event_type == "webhook.delivery_retried",
+                )
+            )
+        )
+        assert len(audits) == 1
+        with pytest.raises(WebhookInvalid):
+            service.retry_delivery(tenant_id, pending[0].id, principal)

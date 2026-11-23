@@ -1,3 +1,4 @@
+import { WebhookDeliveryLog } from "@/components/settings/WebhookDeliveryLog";
 import { SettingsShell } from "@/components/settings/SettingsShell";
 import { WebhooksManager } from "@/components/settings/WebhooksManager";
 import { getProjects, getSettingsTenant, getWebhooks } from "@/lib/settings";
@@ -27,6 +28,7 @@ export default async function WebhooksPage({ params }: PageProps) {
           签名、失败自动重试。签名密钥只在创建时显示一次，请立即保存到接收端。详见手册 09 章。
         </p>
         <WebhooksManager tenantId={tenant.id} projects={projects} webhooks={webhooks} />
+        <WebhookDeliveryLog tenantId={tenant.id} webhooks={webhooks} />
       </div>
     </SettingsShell>
   );

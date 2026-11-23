@@ -141,6 +141,29 @@ class ListWebhooksResponse(ApiModel):
     webhooks: list[WebhookResponse]
 
 
+class WebhookDeliveryResponse(ApiModel):
+    id: uuid.UUID
+    subscription_id: uuid.UUID
+    subscription_name: str
+    outbox_event_id: uuid.UUID
+    topic: str
+    status: str
+    attempts: int
+    response_status: int | None = None
+    last_error: str | None = None
+    available_at: datetime
+    created_at: datetime
+    updated_at: datetime
+    dlq: bool = False
+
+
+class WebhookDeliveryListResponse(ApiModel):
+    items: list[WebhookDeliveryResponse]
+    total: int
+    limit: int
+    offset: int
+
+
 class GroupResponse(ApiModel):
     id: uuid.UUID
     name: str

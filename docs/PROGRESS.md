@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **Webhook 投递日志与死信队列（2026-11-23，§9.80，P1-3a）**：
+  - **服务/API**：`WebhookService.list_deliveries()` 按租户（owner/admin）列出投递记录，支持订阅/状态/DLQ 过滤与分页；`retry_delivery()` 仅对 `failed` 且订阅仍启用的投递重置为 pending、清空尝试与错误并写 `webhook.delivery_retried` 审计。新增 `GET /api/v1/tenants/{id}/webhook-deliveries`、`POST .../webhook-deliveries/{id}/retry`（OpenAPI 131 paths / 158 operations）。
+  - **Web**：Settings → Webhook 页新增「投递日志与死信队列」面板，展示订阅/主题/状态/尝试次数/响应错误，支持状态与订阅筛选、DLQ 视图和一键重试。
+  - **验证**：新增 1 项 PG 端到端（5 次失败 → DLQ → 重试重置 + 审计 + 重复重试拒绝）+ 2 项 API 端点测试；全量 **699 passed**；ruff/mypy/schema/web lint/tsc/next build/alembic check 全绿；live 在 acme 创建模拟失败投递并截图 **55 Webhook 投递日志与死信队列**，随后 `make demo-reset` 还原。无迁移/快照变更。
+
 - **补偿发起 UI（2026-11-23，§9.79，P1-2b）**：
   - **服务/API**：`ActionExecutionView` 新增 `compensation` 资格快照（补偿动作、窗口、到期时间、模式、是否可发起、不可发起原因、是否必填原因），由执行状态、是否已有补偿、窗口和动作声明计算；服务端在真正提交时仍按既有规则二次校验。
   - **Web**：执行详情「补偿」面板新增「发起补偿」按钮与原因输入框（manual 模式必填），提交后跳转到新补偿执行详情并刷新原执行；不可补偿时显示明确原因而非按钮。新增 `POST .../compensate` 的 Web/BFF 调用链与幂等键。
@@ -2528,6 +2533,8 @@ npm run build
   - [x] P1-2a 执行前影响预览（字段级 before/after + 关系 + 副作用，只读模拟）（§9.78，截图 53）
   - [x] P1-2b 补偿发起 UI（窗口校验 + 原因 + 补偿执行入口 + 资格快照）（§9.79，截图 54）
 - [ ] 集成可靠性：Webhook 投递日志/重试/死信页、全局 outbox/DLQ、同步失败通知
+  - [x] P1-3a Webhook 投递日志 / DLQ / 重试（§9.80，截图 55）
+  - [ ] P1-3b 全局 outbox/DLQ 页面 + 同步失败统一视图
 - [ ] 搜索与类型页：跨类型全局搜索、对象/动作类型详情与引用页、schema 导出入口
 - [ ] FDE 交付：草稿「提交待客户发布」提案 + 变更摘要 + 客户批准/驳回
 - [ ] AI 运营：模型配置页、token/成本用量、Agent 预算与自动降级、评测结果页
@@ -2543,7 +2550,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-3 集成可靠性（Webhook 投递日志/重试/死信页、全局 outbox/DLQ 页面、同步失败统一视图），按 PRD §11.6.3 第 3 项推进。
+**下一轮建议**：P1-3b 全局 outbox/DLQ 页面（租户级死信事件列表、按项目/主题/状态过滤、批量重放与审计）与同步失败统一视图；其后按 PRD §11.6.3 做搜索与类型页。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

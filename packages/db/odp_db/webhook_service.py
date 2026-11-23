@@ -16,6 +16,7 @@ import logging
 import secrets
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib import error as urlerror
@@ -64,6 +65,57 @@ class WebhookNotFound(WebhookServiceError):
             "webhook subscription not found",
             details=[{"webhookSubscriptionId": str(subscription_id)}],
         )
+
+
+class WebhookDeliveryNotFound(WebhookServiceError):
+    status_code = 404
+
+    def __init__(self, delivery_id: uuid.UUID) -> None:
+        super().__init__(
+            "webhook delivery not found",
+            details=[{"webhookDeliveryId": str(delivery_id)}],
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class WebhookDeliveryView:
+    id: uuid.UUID
+    subscription_id: uuid.UUID
+    subscription_name: str
+    outbox_event_id: uuid.UUID
+    topic: str
+    status: str
+    attempts: int
+    response_status: int | None
+    last_error: str | None
+    available_at: datetime
+    created_at: datetime
+    updated_at: datetime
+
+    @property
+    def dlq(self) -> bool:
+        return self.status == "failed"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": str(self.id),
+            "subscriptionId": str(self.subscription_id),
+            "subscriptionName": self.subscription_name,
+            "outboxEventId": str(self.outbox_event_id),
+            "topic": self.topic,
+            "status": self.status,
+            "attempts": self.attempts,
+            "responseStatus": self.response_status,
+            "lastError": self.last_error,
+            "availableAt": _iso(self.available_at),
+            "createdAt": _iso(self.created_at),
+            "updatedAt": _iso(self.updated_at),
+            "dlq": self.dlq,
+        }
+
+
+def _iso(value: datetime) -> str:
+    return value.astimezone(UTC).isoformat() if value.tzinfo else value.replace(tzinfo=UTC).isoformat()
 
 
 def mask_secret(secret: str) -> str:
@@ -248,6 +300,112 @@ class WebhookService:
                 after={"name": subscription.name},
             )
         return subscription
+
+    # -- delivery log / DLQ -------------------------------------------------
+
+    def list_deliveries(
+        self,
+        tenant_id: uuid.UUID,
+        principal: Principal,
+        *,
+        subscription_id: uuid.UUID | None = None,
+        status: str | None = None,
+        dlq: bool = False,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[tuple[WebhookDeliveryView, ...], int]:
+        require_role(principal, MANAGER_ROLES)
+        statement = (
+            select(WebhookDelivery, WebhookSubscription, OutboxEvent)
+            .join(WebhookSubscription, WebhookDelivery.subscription_id == WebhookSubscription.id)
+            .join(OutboxEvent, WebhookDelivery.outbox_event_id == OutboxEvent.id)
+            .where(WebhookSubscription.tenant_id == tenant_id)
+        )
+        if subscription_id is not None:
+            statement = statement.where(WebhookDelivery.subscription_id == subscription_id)
+        if dlq:
+            statement = statement.where(WebhookDelivery.status == "failed")
+        elif status:
+            statement = statement.where(WebhookDelivery.status == status)
+        rows = self.session.execute(
+            statement.order_by(WebhookDelivery.created_at.desc(), WebhookDelivery.id.desc())
+        ).all()
+        views = tuple(
+            WebhookDeliveryView(
+                id=delivery.id,
+                subscription_id=subscription.id,
+                subscription_name=subscription.name,
+                outbox_event_id=event.id,
+                topic=event.topic,
+                status=delivery.status,
+                attempts=delivery.attempts,
+                response_status=delivery.response_status,
+                last_error=delivery.last_error,
+                available_at=delivery.available_at,
+                created_at=delivery.created_at,
+                updated_at=delivery.updated_at,
+            )
+            for delivery, subscription, event in rows
+        )
+        return views[offset : offset + limit], len(views)
+
+    def retry_delivery(
+        self,
+        tenant_id: uuid.UUID,
+        delivery_id: uuid.UUID,
+        principal: Principal,
+    ) -> WebhookDeliveryView:
+        require_role(principal, MANAGER_ROLES)
+        row = self.session.execute(
+            select(WebhookDelivery, WebhookSubscription, OutboxEvent)
+            .join(WebhookSubscription, WebhookDelivery.subscription_id == WebhookSubscription.id)
+            .join(OutboxEvent, WebhookDelivery.outbox_event_id == OutboxEvent.id)
+            .where(
+                WebhookDelivery.id == delivery_id,
+                WebhookSubscription.tenant_id == tenant_id,
+            )
+        ).one_or_none()
+        if row is None:
+            raise WebhookDeliveryNotFound(delivery_id)
+        delivery, subscription, event = row
+        if delivery.status != "failed":
+            raise WebhookInvalid("only failed webhook deliveries can be retried")
+        if subscription.status != "active":
+            raise WebhookInvalid("subscription must be active before retrying")
+        now = datetime.now(UTC)
+        delivery.status = "pending"
+        delivery.attempts = 0
+        delivery.last_error = None
+        delivery.response_status = None
+        delivery.available_at = now
+        delivery.updated_at = now
+        self._audit(
+            tenant_id,
+            subscription.project_id,
+            principal,
+            event_type="webhook.delivery_retried",
+            resource_id=delivery.id,
+            after={
+                "subscriptionId": str(subscription.id),
+                "outboxEventId": str(event.id),
+                "topic": event.topic,
+            },
+        )
+        self.session.flush()
+        return WebhookDeliveryView(
+            id=delivery.id,
+            subscription_id=subscription.id,
+            subscription_name=subscription.name,
+            outbox_event_id=event.id,
+            topic=event.topic,
+            status=delivery.status,
+            attempts=delivery.attempts,
+            response_status=delivery.response_status,
+            last_error=delivery.last_error,
+            available_at=delivery.available_at,
+            created_at=delivery.created_at,
+            updated_at=delivery.updated_at,
+        )
 
     # -- worker sweep -------------------------------------------------------
 
