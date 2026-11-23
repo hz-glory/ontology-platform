@@ -25,6 +25,8 @@ from odp_api.integration_schemas import (
     ObjectMappingResponse,
     SyncErrorListResponse,
     SyncErrorResponse,
+    SyncFailureListResponse,
+    SyncFailureResponse,
     SyncRunListResponse,
     SyncRunResponse,
 )
@@ -34,6 +36,49 @@ router = APIRouter(
     tags=["integrations"],
     responses=ERROR_RESPONSES,
 )
+
+
+@router.get(
+    "/tenants/{tenant_id}/sync-failures",
+    response_model=SyncFailureListResponse,
+)
+def list_sync_failures_endpoint(
+    tenant_id: UUID,
+    principal: PrincipalDep,
+    service: IntegrationServiceDep,
+    project_id: Annotated[UUID | None, Query(alias="projectId")] = None,
+    mapping_id: Annotated[UUID | None, Query(alias="mappingId")] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> SyncFailureListResponse:
+    items, total = service.list_failures(
+        tenant_id,
+        principal,
+        project_id=project_id,
+        mapping_id=mapping_id,
+        limit=limit,
+        offset=offset,
+    )
+    return SyncFailureListResponse(
+        items=[SyncFailureResponse(**item.to_dict()) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post(
+    "/tenants/{tenant_id}/sync-failures/{run_id}/retry",
+    response_model=SyncRunResponse,
+)
+def retry_sync_failure_endpoint(
+    tenant_id: UUID,
+    run_id: UUID,
+    principal: PrincipalDep,
+    service: IntegrationServiceDep,
+) -> SyncRunResponse:
+    del tenant_id  # run id is globally unique and the service scopes the project
+    return SyncRunResponse(**service.retry_failed_run(run_id, principal).to_dict())
 
 
 @router.get(

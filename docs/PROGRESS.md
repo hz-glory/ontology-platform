@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **同步失败统一视图（2026-11-23，§9.82，P1-3c）**：
+  - **服务/API**：`IntegrationService.list_failures()` 租户级聚合失败 SyncRun，带映射名/对象类型/连接名/项目名/行级错误数，支持项目与映射过滤；`retry_failed_run()` 仅对 `failed` 运行以原模式发起新同步并写 `retryOf` 关联（builder+ 权限）。新增 `GET /api/v1/tenants/{id}/sync-failures`、`POST .../sync-failures/{runId}/retry`（OpenAPI 134 paths / 161 operations）。
+  - **Web**：Settings 新增「同步健康」页，展示失败映射/连接/错误摘要/尝试次数，提供运行详情跳转与重试入口；设置导航同步新增。
+  - **验证**：新增 1 项 PG 端到端（失败运行聚合 + 项目/映射过滤）；全量 **701 passed**；ruff/mypy/schema/web lint/tsc/next build/alembic check 全绿；live 在 acme 造失败 run 并截图 **57 同步失败统一视图**，随后 `make demo-reset` 还原。无迁移/快照变更。
+
 - **全局 Outbox/DLQ 页面（2026-11-23，§9.81，P1-3b）**：
   - **服务/API**：`OutboxService.list_tenant_events()` 提供租户级事件列表，支持项目/状态/主题/DLQ 过滤与分页；跨租户访问统一 404 `TENANT_NOT_FOUND`。新增 `GET /api/v1/tenants/{id}/outbox-events`，重放沿用项目级 `POST .../outbox-events/{eventId}/replay`（OpenAPI 132 paths / 159 operations）。
   - **Web**：Settings 新增「集成健康」页，按项目/状态/主题筛选 outbox 事件；dead/failed 显示重放按钮，成功事件可展开载荷与外部确认；设置导航同步新增入口。
@@ -2537,10 +2542,10 @@ npm run build
 - [x] 动作安全：dry-run 影响预览（规则 + 副作用 + 影响对象/关系）、补偿发起 UI
   - [x] P1-2a 执行前影响预览（字段级 before/after + 关系 + 副作用，只读模拟）（§9.78，截图 53）
   - [x] P1-2b 补偿发起 UI（窗口校验 + 原因 + 补偿执行入口 + 资格快照）（§9.79，截图 54）
-- [ ] 集成可靠性：Webhook 投递日志/重试/死信页、全局 outbox/DLQ、同步失败通知
+- [x] 集成可靠性：Webhook 投递日志/重试/死信页、全局 outbox/DLQ、同步失败通知
   - [x] P1-3a Webhook 投递日志 / DLQ / 重试（§9.80，截图 55）
   - [x] P1-3b 全局 outbox/DLQ 页面（项目/主题/状态过滤 + 重放 + 审计）（§9.81，截图 56）
-  - [ ] P1-3c 同步失败统一视图（按映射/连接聚合失败 run、错误与重试入口）
+  - [x] P1-3c 同步失败统一视图（按映射/连接聚合、错误摘要、详情与重试入口）（§9.82，截图 57）
 - [ ] 搜索与类型页：跨类型全局搜索、对象/动作类型详情与引用页、schema 导出入口
 - [ ] FDE 交付：草稿「提交待客户发布」提案 + 变更摘要 + 客户批准/驳回
 - [ ] AI 运营：模型配置页、token/成本用量、Agent 预算与自动降级、评测结果页
@@ -2556,7 +2561,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-3c 同步失败统一视图（按映射/连接聚合失败 SyncRun、错误摘要、与通知中心联动、重试入口）；其后按 PRD §11.6.3 做搜索与类型页（P1-4）。
+**下一轮建议**：P1-4 搜索与类型页（跨对象类型全局搜索、对象/动作类型详情与引用页、schema 导出入口），按 PRD §11.6.3 第 4 项推进。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

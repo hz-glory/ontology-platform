@@ -204,6 +204,21 @@ class SyncRunListResponse(ApiModel):
     offset: int
 
 
+class SyncFailureResponse(SyncRunResponse):
+    project_name: str
+    mapping_name: str
+    object_type: str
+    connection_name: str
+    error_count: int
+
+
+class SyncFailureListResponse(ApiModel):
+    items: list[SyncFailureResponse]
+    total: int
+    limit: int
+    offset: int
+
+
 class SyncErrorResponse(ApiModel):
     id: uuid.UUID
     row_number: int

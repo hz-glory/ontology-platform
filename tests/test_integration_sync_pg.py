@@ -804,6 +804,51 @@ def test_scheduled_run_retries_after_source_failure(sync_context: SyncContext) -
     assert recovered["jobId"] == str(job_id)
 
 
+def test_tenant_sync_failure_view(sync_context: SyncContext) -> None:
+    with sync_context.session_factory() as session:
+        mapping = session.get(ObjectMapping, uuid.UUID(sync_context.mapping_id))
+        assert mapping is not None
+        session.add(
+            SyncRun(
+                tenant_id=mapping.tenant_id,
+                project_id=mapping.project_id,
+                mapping_id=mapping.id,
+                mode=mapping.mode,
+                status="failed",
+                stats_json={"created": 0, "updated": 0},
+                error="ERP endpoint returned HTTP 503",
+                trigger_type="manual",
+                attempt=2,
+                started_at=datetime.now(UTC),
+                finished_at=datetime.now(UTC),
+            )
+        )
+        session.commit()
+
+    response = sync_context.client.get(
+        f"/api/v1/tenants/{sync_context.tenant_id}/sync-failures"
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["total"] >= 1
+    item = next(
+        row for row in payload["items"] if row["error"] == "ERP endpoint returned HTTP 503"
+    )
+    assert item["mappingId"] == sync_context.mapping_id
+    assert item["projectId"] == str(sync_context.project_id)
+    assert item["mappingName"]
+    assert item["connectionName"]
+    assert item["objectType"]
+    assert item["attempt"] == 2
+
+    scoped = sync_context.client.get(
+        f"/api/v1/tenants/{sync_context.tenant_id}/sync-failures"
+        f"?projectId={sync_context.project_id}&mappingId={sync_context.mapping_id}"
+    )
+    assert scoped.status_code == 200, scoped.text
+    assert scoped.json()["total"] >= 1
+
+
 def test_manual_sync_is_rejected_while_a_run_is_active(
     sync_context: SyncContext,
 ) -> None:

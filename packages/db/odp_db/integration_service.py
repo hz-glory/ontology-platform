@@ -225,6 +225,14 @@ class MappingInvalid(IntegrationServiceError):
         self.issues = issues
 
 
+class SyncTenantNotFound(IntegrationServiceError):
+    code = "TENANT_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, tenant_id: uuid.UUID) -> None:
+        super().__init__("tenant not found", details=[{"tenantId": str(tenant_id)}])
+
+
 class SyncRunNotFound(IntegrationServiceError):
     code = "SYNC_RUN_NOT_FOUND"
     status_code = 404
@@ -651,6 +659,29 @@ class SyncRunView:
             "finishedAt": _isoformat(self.finished_at),
             "createdAt": _isoformat(self.created_at),
         }
+
+
+@dataclass(frozen=True, slots=True)
+class SyncFailureView:
+    run: SyncRunView
+    project_name: str
+    mapping_name: str
+    object_type: str
+    connection_name: str
+    error_count: int
+
+    def to_dict(self) -> dict[str, Any]:
+        payload = self.run.to_dict()
+        payload.update(
+            {
+                "projectName": self.project_name,
+                "mappingName": self.mapping_name,
+                "objectType": self.object_type,
+                "connectionName": self.connection_name,
+                "errorCount": self.error_count,
+            }
+        )
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -2555,6 +2586,87 @@ class IntegrationService:
             raise SyncRunNotFound(run_id)
         self._project(run.project_id, principal)
         return SyncRunView.from_record(run)
+
+    def list_failures(
+        self,
+        tenant_id: uuid.UUID,
+        principal: Principal,
+        *,
+        project_id: uuid.UUID | None = None,
+        mapping_id: uuid.UUID | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[tuple[SyncFailureView, ...], int]:
+        """Tenant-wide failed sync runs with mapping/connection context."""
+
+        require_role(principal, MEMBER_ROLES)
+        if principal.tenant_id is not None and principal.tenant_id != tenant_id:
+            raise SyncTenantNotFound(tenant_id)
+        filters = [SyncRun.status == "failed", ObjectMapping.tenant_id == tenant_id]
+        if project_id is not None:
+            filters.append(SyncRun.project_id == project_id)
+        if mapping_id is not None:
+            filters.append(SyncRun.mapping_id == mapping_id)
+        statement = (
+            select(SyncRun, ObjectMapping, Dataset, Connection, Project)
+            .join(ObjectMapping, SyncRun.mapping_id == ObjectMapping.id)
+            .join(Dataset, ObjectMapping.dataset_id == Dataset.id)
+            .join(Connection, Dataset.connection_id == Connection.id)
+            .join(Project, SyncRun.project_id == Project.id)
+            .where(*filters)
+            .order_by(SyncRun.started_at.desc(), SyncRun.id.desc())
+        )
+        rows = self.session.execute(statement.limit(limit).offset(offset)).all()
+        views = tuple(
+            SyncFailureView(
+                run=SyncRunView.from_record(run),
+                project_name=project.name,
+                mapping_name=mapping.name,
+                object_type=mapping.object_type,
+                connection_name=connection.name,
+                error_count=int(
+                    self.session.scalar(
+                        select(func.count()).select_from(SyncError).where(SyncError.run_id == run.id)
+                    )
+                    or 0
+                ),
+            )
+            for run, mapping, _dataset, connection, project in rows
+        )
+        total = int(
+            self.session.scalar(
+                select(func.count())
+                .select_from(SyncRun)
+                .join(ObjectMapping, SyncRun.mapping_id == ObjectMapping.id)
+                .where(*filters)
+            )
+            or 0
+        )
+        return views, total
+
+    def retry_failed_run(
+        self,
+        run_id: uuid.UUID,
+        principal: Principal,
+    ) -> SyncRunView:
+        require_role(principal, BUILDER_ROLES)
+        run = self.session.get(SyncRun, run_id)
+        if run is None:
+            raise SyncRunNotFound(run_id)
+        if run.status != "failed":
+            raise IntegrationServiceError(
+                "only failed sync runs can be retried",
+                details=[{"syncRunId": str(run_id), "status": run.status}],
+            )
+        self._project(run.project_id, principal)
+        return self.sync_mapping(
+            run.mapping_id,
+            principal,
+            mode=run.mode,
+            trigger="retry",
+            attempt=run.attempt + 1,
+            retry_of=run.id,
+        )
 
     def list_errors(
         self,

@@ -180,6 +180,19 @@ assert hmac.compare_digest(expected, request.headers["X-ODP-Signature"])
 
 ![集成健康与死信事件](./images/56-integration-health-dlq.png)
 
+## 同步健康：失败运行视图（P1）
+
+**Settings → 同步健康** 汇总全部项目的数据同步失败记录，把散落在各映射运行页里的失败集中展示：
+
+| 端点 | 说明 |
+| --- | --- |
+| `GET /api/v1/tenants/{id}/sync-failures` | 按项目/映射过滤失败运行，带映射名、对象类型、连接名与错误摘要 |
+| `POST /api/v1/tenants/{id}/sync-failures/{runId}/retry` | 以原映射/模式发起新同步，`retryOf` 指向原失败运行 |
+
+列表显示失败映射与对象类型、数据源连接、错误摘要与行级错误数、尝试次数；「详情」跳到项目内的运行详情（含逐行错误），「重试」新建一次关联到原运行的新同步（仅 builder+ 可操作）。失败通知仍会发到通知中心，与本页互为入口。
+
+![同步失败统一视图](./images/57-sync-failures.png)
+
 ## MCP 工具服务（端口 8001）
 
 [MCP（Model Context Protocol）](https://modelcontextprotocol.io) 让任何 LLM 客户端把 ODP 当作工具使用：

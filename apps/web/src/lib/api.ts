@@ -953,6 +953,21 @@ export type SyncRunListResponse = {
   offset: number;
 };
 
+export type SyncFailure = SyncRun & {
+  projectName: string;
+  mappingName: string;
+  objectType: string;
+  connectionName: string;
+  errorCount: number;
+};
+
+export type SyncFailureListResponse = {
+  items: SyncFailure[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type SyncError = {
   id: string;
   rowNumber: number;
@@ -1838,6 +1853,32 @@ export async function fetchSyncRun(
     `/api/v1/projects/${encodeURIComponent(projectId)}/sync-runs/${encodeURIComponent(
       runId,
     )}`,
+  );
+}
+
+export async function fetchSyncFailures(
+  tenantId: string,
+  options: { projectId?: string; mappingId?: string; limit?: number; offset?: number } = {},
+): Promise<SyncFailureListResponse> {
+  const params = new URLSearchParams();
+  if (options.projectId) params.set("projectId", options.projectId);
+  if (options.mappingId) params.set("mappingId", options.mappingId);
+  params.set("limit", String(options.limit ?? 50));
+  params.set("offset", String(options.offset ?? 0));
+  return requestJson<SyncFailureListResponse>(
+    `/api/v1/tenants/${encodeURIComponent(tenantId)}/sync-failures?${params.toString()}`,
+  );
+}
+
+export async function retrySyncFailure(
+  tenantId: string,
+  runId: string,
+): Promise<SyncRun> {
+  return requestJson<SyncRun>(
+    `/api/v1/tenants/${encodeURIComponent(tenantId)}/sync-failures/${encodeURIComponent(
+      runId,
+    )}/retry`,
+    { method: "POST" },
   );
 }
 
