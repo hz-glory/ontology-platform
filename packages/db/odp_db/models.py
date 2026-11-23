@@ -795,10 +795,55 @@ class ActionApprovalVote(Base):
     stage_index: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    delegated_from_subject: Mapped[str | None] = mapped_column(String(255), nullable=True)
     comment: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class ApprovalDelegation(TimestampMixin, Base):
+    """Bounded approval authority transfer between tenant members."""
+
+    __tablename__ = "approval_delegations"
+    __table_args__ = (
+        CheckConstraint(
+            "from_user_id <> to_user_id",
+            name="ck_approval_delegations_not_self",
+        ),
+        CheckConstraint("ends_at > starts_at", name="ck_approval_delegations_window"),
+        Index(
+            "ix_approval_delegations_tenant_from",
+            "tenant_id",
+            "from_user_id",
+        ),
+        Index(
+            "ix_approval_delegations_tenant_to",
+            "tenant_id",
+            "to_user_id",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    from_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    to_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class AuditEvent(Base):

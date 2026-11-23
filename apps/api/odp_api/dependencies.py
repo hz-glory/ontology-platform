@@ -18,6 +18,7 @@ from odp_core.settings import Settings, get_settings
 from odp_db.action_service import ActionService
 from odp_db.agent_service import AgentService
 from odp_db.api_key_service import ApiKeyService
+from odp_db.approval_delegation_service import ApprovalDelegationService
 from odp_db.audit_service import AuditService
 from odp_db.auth_service import AuthService
 from odp_db.embedding_service import SemanticSearchService
@@ -145,6 +146,12 @@ def get_notification_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> NotificationService:
     return NotificationService(session)
+
+
+def get_approval_delegation_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ApprovalDelegationService:
+    return ApprovalDelegationService(session)
 
 
 def get_oidc_service(
@@ -292,6 +299,9 @@ ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 ApiKeyServiceDep = Annotated[ApiKeyService, Depends(get_api_key_service)]
 AuditServiceDep = Annotated[AuditService, Depends(get_audit_service)]
 NotificationServiceDep = Annotated[NotificationService, Depends(get_notification_service)]
+ApprovalDelegationServiceDep = Annotated[
+    ApprovalDelegationService, Depends(get_approval_delegation_service)
+]
 RequiredRevision = Annotated[int, Depends(require_if_match)]
 OptionalRevision = Annotated[int | None, Depends(optional_if_match)]
 ZeroAllowedRevision = Annotated[int | None, Depends(optional_if_match_with_zero)]

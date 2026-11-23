@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **审批委托（2026-11-23，§9.77，P1-1c）**：
+  - **模型/迁移**：新增 **0028_approval_delegations**（租户内 from/to 用户、生效/结束时间、原因、撤销时间；审批投票增加 `delegated_from_subject`）。`make demo-snapshot` 已刷新 meta 到 `0028_approval_delegations`。
+  - **服务**：`ApprovalDelegationService` 提供自服务创建/列表/撤销，要求双方均为 active operator+ 成员、不可委托给自己、窗口必须有效且结束时间在未来；仅委托人本人或 owner/admin 可撤销。审批解析把当前审批人的有效代理人纳入审批箱与待办通知（`approval_recipient_user_ids` 一跳扩展），`_can_approve_with_delegation` 在提交决策时重新检查时间窗；代理投票与审计均记录被代理人邮箱。
+  - **API/Web**：新增 `GET/POST /api/v1/tenants/{tenant_id}/approval-delegations`、`DELETE .../{id}`（OpenAPI 129 paths / 156 operations）；账号页新增「审批委托」面板（选代理人/时间窗/原因、查看状态、撤销），投票明细显示「代理 …」标记。开发模式接口明确返回 `APPROVAL_DELEGATION_REAL_USER_REQUIRED`。
+  - **验证**：新增 2 项 PG 端到端（代理决策成功 + 投票/审计留痕、撤销后失权）+ 4 项 API 端点测试；全量 **693 passed**；ruff/mypy/schema/web lint/tsc/next build/alembic check 全绿；live 用 JWT 栈创建租户/委托并截图 **52 审批委托**，临时租户已删除、`make demo-reset` 还原。
+
 - **审批 SLA 提醒与升级（2026-11-22，§9.76，P1-1b）**：
   - **配置与迁移**：新增 `APPROVAL_REMINDER_RATIO`（默认 0.7）与 `APPROVAL_ESCALATION_RATIO`（默认 0.9）；迁移 **0027_approval_sla_notices** 为审批单增加当前级的提醒/升级时间戳。`make demo-snapshot` 已刷新 meta 到 `0027_approval_sla_notices`。
   - **服务/worker**：`ActionService.sweep_approval_sla()` 按当前级 `stage_started_at` 与 timeout 比例，分别写入 `approval.reminder`（提醒当前审批人）与 `approval.escalated`（升级给租户 owner/admin）站内通知，并写 `action.approval.reminded` / `action.approval.escalated` 审计；每级只发一次，阶段推进时重置标记。worker 在既有 30s tick 中先跑 SLA 扫描再跑超时取消，避免升级晚于取消。
@@ -2507,7 +2513,7 @@ npm run build
 - [ ] 审批 2.0：多级/串行审批、升级/委托、与通知联动
   - [x] P1-1a 多级串行审批 + 逐级通知 + 阶段审计（§9.75，截图 48/49）
   - [x] P1-1b SLA 临期提醒 + 管理员升级 + 状态可见性（§9.76，截图 50/51）
-  - [ ] P1-1c 审批委托（代理人、时间窗、审计）
+  - [x] P1-1c 审批委托（代理人、时间窗、撤销、投票/审计留痕）（§9.77，截图 52）
 - [ ] 动作安全：dry-run 影响预览（规则 + 副作用 + 影响对象/关系）、补偿发起 UI
 - [ ] 集成可靠性：Webhook 投递日志/重试/死信页、全局 outbox/DLQ、同步失败通知
 - [ ] 搜索与类型页：跨类型全局搜索、对象/动作类型详情与引用页、schema 导出入口
@@ -2525,7 +2531,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-1c 审批委托（按用户设置代理人与生效时间窗，审批人/通知收件人同时解析代理人，写审计）；其后进入 P1-2 动作安全（dry-run 影响预览 + 补偿发起 UI）。
+**下一轮建议**：P1-2 动作安全：dry-run 影响预览（规则 + 副作用 + 影响对象/关系）与补偿发起 UI，按 PRD §11.6.3 第 2 项推进。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

@@ -16,6 +16,7 @@ from odp_api.routers import (
     api_keys,
     audit,
     auth,
+    delegations,
     dev,
     executions,
     groups,
@@ -123,6 +124,7 @@ def create_app() -> FastAPI:
     app.include_router(api_keys.router)
     app.include_router(audit.router)
     app.include_router(notifications.router)
+    app.include_router(delegations.router)
     app.include_router(ontology.router)
     app.include_router(objects.router)
     app.include_router(object_sets.router)

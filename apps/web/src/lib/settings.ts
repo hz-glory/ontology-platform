@@ -31,6 +31,23 @@ export type SettingsMember = {
   lastSeenAt: string | null;
 };
 
+export type ApprovalDelegation = {
+  id: string;
+  tenantId: string;
+  fromUserId: string;
+  fromEmail: string;
+  fromDisplayName: string | null;
+  toUserId: string;
+  toEmail: string;
+  toDisplayName: string | null;
+  startsAt: string;
+  endsAt: string;
+  reason: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+  active: boolean;
+};
+
 export type SettingsGroup = {
   id: string;
   name: string;
@@ -241,6 +258,14 @@ export async function getSettingsTenant(tenantSlug: string): Promise<SettingsTen
 
 export async function getMembers(tenantId: string): Promise<SettingsMember[]> {
   return settingsGet<SettingsMember[]>(`/api/v1/tenants/${tenantId}/members`);
+}
+
+export async function getApprovalDelegations(
+  tenantId: string,
+): Promise<ApprovalDelegation[]> {
+  return settingsGet<ApprovalDelegation[]>(
+    `/api/v1/tenants/${tenantId}/approval-delegations`,
+  );
 }
 
 export async function getGroups(tenantId: string): Promise<SettingsGroup[]> {

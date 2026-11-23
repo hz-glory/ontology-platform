@@ -15,6 +15,7 @@ export type ApprovalVote = {
   createdAt: string;
   stageIndex?: number;
   stageName?: string | null;
+  delegatedFrom?: string | null;
 };
 
 export type ApprovalStage = {
@@ -171,6 +172,14 @@ export function VoteList({
             <span className="font-mono text-[11px] text-ink/70">
               {vote.voterSubject}
             </span>
+            {vote.delegatedFrom ? (
+              <span
+                title={`代表 ${vote.delegatedFrom} 决策`}
+                className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] text-violet-700"
+              >
+                代理 {vote.delegatedFrom}
+              </span>
+            ) : null}
             <span
               className={
                 vote.decision === "approve"

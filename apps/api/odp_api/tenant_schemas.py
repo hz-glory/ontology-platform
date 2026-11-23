@@ -26,6 +26,30 @@ class UpdateTenantRequest(ApiModel):
     locale: str | None = Field(default=None, min_length=2, max_length=16)
 
 
+class ApprovalDelegationResponse(ApiModel):
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    from_user_id: uuid.UUID
+    from_email: str
+    from_display_name: str | None = None
+    to_user_id: uuid.UUID
+    to_email: str
+    to_display_name: str | None = None
+    starts_at: datetime
+    ends_at: datetime
+    reason: str | None = None
+    revoked_at: datetime | None = None
+    created_at: datetime
+    active: bool = True
+
+
+class CreateApprovalDelegationRequest(ApiModel):
+    to_user_id: uuid.UUID
+    starts_at: datetime | None = None
+    ends_at: datetime
+    reason: str | None = Field(default=None, max_length=512)
+
+
 class MemberResponse(ApiModel):
     user_id: uuid.UUID
     email: str

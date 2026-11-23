@@ -308,6 +308,7 @@ export type ActionApprovalVote = {
   createdAt: string;
   stageIndex: number;
   stageName: string | null;
+  delegatedFrom?: string | null;
 };
 
 export type ActionApprovalStage = {

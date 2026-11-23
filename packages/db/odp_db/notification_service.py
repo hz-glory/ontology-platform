@@ -32,6 +32,7 @@ from odp_core.enums import (
     OPERATOR_ROLES,
     ActorType,
 )
+from odp_db.approval_delegation_service import active_delegations, delegate_user_ids
 from odp_db.models import (
     ActionApproval,
     ActionExecution,
@@ -217,7 +218,21 @@ def approval_recipient_user_ids(
             or email in required_users
         ):
             recipients.append(user_id)
-    return recipients
+
+    # Expand each eligible approver to their current delegates (one hop). A
+    # delegate only inherits decision authority, never tenant membership.
+    mapped = delegate_user_ids(session, approval.tenant_id, set(recipients))
+    requester_id = session.scalar(
+        select(User.id).where(User.email == approval.requested_by_subject)
+    )
+    expanded: list[uuid.UUID] = []
+    seen: set[uuid.UUID] = set()
+    for user_id in [*recipients, *(target for targets in mapped.values() for target in targets)]:
+        if user_id in seen or user_id == requester_id:
+            continue
+        seen.add(user_id)
+        expanded.append(user_id)
+    return expanded
 
 
 def approval_escalation_recipient_user_ids(
@@ -300,6 +315,10 @@ def notify_approval_pending(
         "stageIndex": stage_index,
         "stageName": stage_name,
         "stageCount": stage_count,
+        "delegatedApprovers": [
+            str(delegation.to_user_id)
+            for delegation in active_delegations(session, approval.tenant_id)
+        ],
     }
     targets: list[uuid.UUID | None] = list(recipients) if recipients else [None]
     for user_id in targets:

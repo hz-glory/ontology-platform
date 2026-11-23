@@ -136,6 +136,7 @@ flowchart TD
 | 超时 | `approval.timeout` 或各级 `timeout` | 显示当前级窗口与预计到期，超时项标「已超时」；**worker 每 30s 扫描自动取消**（system 审计事件） |
 | SLA 提醒/升级 | `APPROVAL_REMINDER_RATIO` / `APPROVAL_ESCALATION_RATIO` | 70% 提醒当前审批人，90% 升级给 owner/admin，100% 自动取消；每级一次，界面显示剩余时间与状态 badge |
 | 站内通知 | `approval.pending` / `.reminder` / `.escalated` / `.approved` / `.rejected` / `.cancelled` | 待办、临期、升级与结果都进通知中心，铃铛汇总未读 |
+| 审批委托 | Settings → 我的账号 → 审批委托 | 把审批决策权临时交给同租户 operator+ 成员；代理人出现在审批箱，投票与审计记录被代理人 |
 | 写回外部 | `effects[].delivery` | outbox 重试 + 死信重放 |
 | 补偿 | `governance.compensation` | 窗口期内可恢复 |
 

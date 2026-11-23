@@ -38,23 +38,33 @@ from odp_core.enums import (
     GrantScope,
     OntologyVersionStatus,
     ProjectStatus,
+    Role,
 )
 from odp_core.ids import uuid7
 from odp_core.settings import get_settings
+from odp_db.approval_delegation_service import (
+    active_delegations,
+    principal_user_id,
+)
 from odp_db.models import (
     ActionApproval,
     ActionApprovalVote,
     ActionExecution,
     ActionTypeIndex,
+    ApprovalDelegation,
     AuditEvent,
     Connection,
+    Group,
+    GroupMember,
     LinkTypeIndex,
+    Membership,
     ObjectLink,
     ObjectRecord,
     ObjectTypeIndex,
     OntologyVersion,
     OutboxEvent,
     Project,
+    User,
 )
 from odp_db.notification_service import (
     KIND_APPROVAL_APPROVED,
@@ -426,6 +436,7 @@ class ActionApprovalVoteView:
     created_at: datetime
     stage_index: int = 0
     stage_name: str | None = None
+    delegated_from_subject: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -435,6 +446,7 @@ class ActionApprovalVoteView:
             "createdAt": _utc(self.created_at).isoformat(),
             "stageIndex": self.stage_index,
             "stageName": self.stage_name,
+            "delegatedFrom": self.delegated_from_subject,
         }
 
 
@@ -1536,7 +1548,7 @@ class ActionService:
         visible = [
             (execution, approval)
             for execution, approval in rows
-            if self._can_approve(principal, approval)
+            if self._can_approve_with_delegation(principal, approval)
         ]
         page = visible[offset : offset + limit]
         return ActionExecutionPage(
@@ -1568,6 +1580,8 @@ class ActionService:
             if self._has_voted(approval, principal):
                 raise ApprovalNotPending(execution.id, "already_voted")
 
+            delegation = self._delegation_for_approval(principal, approval)
+            delegated_from = self._delegation_subject(delegation)
             now = datetime.now(UTC)
             before_count = approval.approval_count
             stage_index = approval.current_stage
@@ -1581,6 +1595,7 @@ class ActionService:
                     voter_subject=principal.subject,
                     decision="approve",
                     stage_index=stage_index,
+                    delegated_from_subject=delegated_from,
                     comment=_clean_comment(comment),
                 )
             )
@@ -1635,6 +1650,7 @@ class ActionService:
                 before_status=ActionExecutionStatus.PENDING_APPROVAL.value,
                 before_count=before_count,
                 stage_index=stage_index,
+                delegated_from=delegated_from,
             )
             self.session.flush()
             view = self._execution_view(execution, approval=approval)
@@ -1672,6 +1688,8 @@ class ActionService:
             if self._has_voted(approval, principal):
                 raise ApprovalNotPending(execution.id, "already_voted")
 
+            delegation = self._delegation_for_approval(principal, approval)
+            delegated_from = self._delegation_subject(delegation)
             now = datetime.now(UTC)
             self.session.add(
                 ActionApprovalVote(
@@ -1683,6 +1701,7 @@ class ActionService:
                     voter_subject=principal.subject,
                     decision="reject",
                     stage_index=approval.current_stage,
+                    delegated_from_subject=delegated_from,
                     comment=cleaned,
                 )
             )
@@ -1710,6 +1729,7 @@ class ActionService:
                 comment=cleaned,
                 before_status=ActionExecutionStatus.PENDING_APPROVAL.value,
                 before_count=approval.approval_count,
+                delegated_from=delegated_from,
             )
             self.session.flush()
             return self._execution_view(execution, approval=approval)
@@ -1962,8 +1982,68 @@ class ActionService:
         principal_groups = set(principal.groups)
         return bool(principal_roles & required_roles) or bool(principal_groups & required_groups)
 
+    def _delegator_principal(
+        self,
+        user_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+    ) -> Principal | None:
+        membership = self.session.scalar(
+            select(Membership).where(
+                Membership.tenant_id == tenant_id,
+                Membership.user_id == user_id,
+                Membership.status == "active",
+            )
+        )
+        user = self.session.get(User, user_id)
+        if membership is None or user is None:
+            return None
+        group_names = self.session.scalars(
+            select(Group.name)
+            .join(GroupMember, GroupMember.group_id == Group.id)
+            .where(Group.tenant_id == tenant_id, GroupMember.user_id == user_id)
+        ).all()
+        return Principal(
+            subject=user.email,
+            actor_type=ActorType.USER,
+            roles=frozenset({Role(membership.role)}),
+            tenant_id=tenant_id,
+            actor_id=user_id,
+            groups=frozenset(group_names),
+        )
+
+    def _delegation_for_approval(
+        self,
+        principal: Principal,
+        approval: ActionApproval,
+    ) -> ApprovalDelegation | None:
+        """Active delegation whose original approver is eligible for this stage."""
+
+        delegate_id = principal_user_id(self.session, principal)
+        if delegate_id is None:
+            return None
+        for record in active_delegations(self.session, approval.tenant_id):
+            if record.to_user_id != delegate_id:
+                continue
+            delegator = self._delegator_principal(record.from_user_id, approval.tenant_id)
+            if delegator is not None and self._can_approve(delegator, approval):
+                return record
+        return None
+
+    def _delegation_subject(self, delegation: ApprovalDelegation | None) -> str | None:
+        if delegation is None:
+            return None
+        user = self.session.get(User, delegation.from_user_id)
+        return user.email if user is not None else None
+
+    def _can_approve_with_delegation(
+        self, principal: Principal, approval: ActionApproval
+    ) -> bool:
+        return self._can_approve(principal, approval) or (
+            self._delegation_for_approval(principal, approval) is not None
+        )
+
     def _require_approver(self, principal: Principal, approval: ActionApproval) -> None:
-        if self._can_approve(principal, approval):
+        if self._can_approve_with_delegation(principal, approval):
             return
         raise ActionApprovalPermissionDenied(
             approval.required_roles,
@@ -2008,6 +2088,7 @@ class ActionService:
         before_count: int,
         auto: bool = False,
         stage_index: int | None = None,
+        delegated_from: str | None = None,
     ) -> None:
         stages = approval.stages or []
         stage_count = len(stages) or 1
@@ -2039,6 +2120,7 @@ class ActionService:
                 "stageIndex": position,
                 "stageName": stage_name,
                 "stageCount": stage_count,
+                "delegatedFrom": delegated_from,
             },
             after={
                 "status": execution.status,
@@ -2049,6 +2131,7 @@ class ActionService:
                 "stageIndex": after_position,
                 "stageName": after_stage_name,
                 "stageCount": stage_count,
+                "delegatedFrom": delegated_from,
             },
             event_metadata={
                 "actionType": execution.action_type,
@@ -2057,6 +2140,7 @@ class ActionService:
                 "stageIndex": position,
                 "stageName": stage_name,
                 "stageCount": stage_count,
+                "delegatedFrom": delegated_from,
                 **({"auto": True} if auto else {}),
             },
         )
@@ -3502,6 +3586,7 @@ class ActionService:
                         created_at=vote.created_at,
                         stage_index=vote.stage_index,
                         stage_name=_stage_name(approval, vote.stage_index),
+                        delegated_from_subject=vote.delegated_from_subject,
                     )
                     for vote in vote_rows
                 )

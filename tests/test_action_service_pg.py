@@ -34,18 +34,21 @@ from odp_db.action_service import (
     ApprovalNotPending,
     SelfApprovalForbidden,
 )
+from odp_db.approval_delegation_service import ApprovalDelegationService
 from odp_db.models import (
     ActionApproval,
     ActionApprovalVote,
     ActionExecution,
     AuditEvent,
     Connection,
+    Membership,
     Notification,
     ObjectLink,
     ObjectRecord,
     OutboxEvent,
     Project,
     Tenant,
+    User,
 )
 from odp_db.notification_service import KIND_APPROVAL_ESCALATED, KIND_APPROVAL_REMINDER
 from odp_db.object_service import ObjectService
@@ -3026,3 +3029,156 @@ def test_approval_sla_reminder_then_escalation_are_emitted_once(
         }
         assert "action.approval.reminded" in events
         assert "action.approval.escalated" in events
+
+
+def _delegation_user(
+    project_context: ProjectContext,
+    label: str,
+    role: Role,
+) -> tuple[User, Principal]:
+    with _session() as session:
+        user = User(
+            email=f"delegate-{label}-{uuid.uuid4().hex[:8]}@example.com",
+            display_name=label,
+            status="active",
+            email_verified_at=datetime.now(UTC),
+        )
+        session.add(user)
+        session.flush()
+        session.add(
+            Membership(
+                tenant_id=project_context.tenant_id,
+                user_id=user.id,
+                role=role.value,
+                status="active",
+            )
+        )
+        session.commit()
+        principal = Principal(
+            subject=user.email,
+            actor_type=ActorType.USER,
+            roles=frozenset({role}),
+            tenant_id=project_context.tenant_id,
+            actor_id=user.id,
+        )
+        return user, principal
+
+
+def test_approval_delegation_allows_and_audits_proxy_decision(
+    project_context: ProjectContext,
+) -> None:
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        _custom_actions(),
+    )
+    delegator, delegator_principal = _delegation_user(
+        project_context, "delegator", Role.OWNER
+    )
+    delegate, delegate_principal = _delegation_user(
+        project_context, "delegate", Role.OPERATOR
+    )
+    _create_refund(project_context, "RF-DLG")
+    with _session() as session:
+        service = ApprovalDelegationService(session)
+        view = service.create_delegation(
+            delegator_principal,
+            project_context.tenant_id,
+            to_user_id=delegate.id,
+            starts_at=datetime.now(UTC) - timedelta(hours=1),
+            ends_at=datetime.now(UTC) + timedelta(hours=2),
+            reason="on leave",
+        )
+        assert view.from_user_id == delegator.id
+        session.commit()
+
+    with _session() as session:
+        pending = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveRefundGated",
+            _parameters(primary_key="RF-DLG"),
+            project_context.principal,
+            idempotency_key="delegation-1",
+        )
+    assert pending.status == "pending_approval"
+
+    _, stranger_principal = _delegation_user(
+        project_context, "stranger", Role.OPERATOR
+    )
+    with pytest.raises(ActionApprovalPermissionDenied), _session() as session:
+        ActionService(session).approve_execution(
+            project_context.project_id, pending.id, stranger_principal
+        )
+
+    with _session() as session:
+        inbox = ActionService(session).list_approval_inbox(
+            project_context.project_id, delegate_principal
+        )
+    assert inbox.total == 1
+    assert inbox.items[0].id == pending.id
+
+    with _session() as session:
+        done = ActionService(session).approve_execution(
+            project_context.project_id, pending.id, delegate_principal, comment="proxy ok"
+        )
+    assert done.status in {"approved", "succeeded"}
+    assert done.approval is not None
+    assert len(done.approval.votes) == 1
+    assert done.approval.votes[0].voter_subject == delegate.email
+    assert done.approval.votes[0].delegated_from_subject == delegator.email
+
+    with _session() as session:
+        audit = session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.resource_id == str(pending.id),
+                AuditEvent.event_type == "action.approved",
+            )
+        )
+        assert audit is not None
+        assert audit.event_metadata["delegatedFrom"] == delegator.email
+
+
+def test_revoked_delegation_no_longer_grants_approval(
+    project_context: ProjectContext,
+) -> None:
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        _custom_actions(),
+    )
+    _, delegator_principal = _delegation_user(project_context, "revoker", Role.OWNER)
+    delegate, delegate_principal = _delegation_user(
+        project_context, "revoked-delegate", Role.OPERATOR
+    )
+    _create_refund(project_context, "RF-REV")
+    with _session() as session:
+        service = ApprovalDelegationService(session)
+        view = service.create_delegation(
+            delegator_principal,
+            project_context.tenant_id,
+            to_user_id=delegate.id,
+            starts_at=datetime.now(UTC) - timedelta(hours=1),
+            ends_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+        session.commit()
+        delegation_id = view.id
+
+    with _session() as session:
+        pending = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveRefundGated",
+            _parameters(primary_key="RF-REV"),
+            project_context.principal,
+            idempotency_key="delegation-revoke-1",
+        )
+
+    with _session() as session:
+        ApprovalDelegationService(session).revoke_delegation(
+            delegator_principal, project_context.tenant_id, delegation_id
+        )
+        session.commit()
+
+    with pytest.raises(ActionApprovalPermissionDenied), _session() as session:
+        ActionService(session).approve_execution(
+            project_context.project_id, pending.id, delegate_principal
+        )

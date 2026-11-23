@@ -251,6 +251,7 @@ class ActionApprovalVoteResponse(ApiModel):
     created_at: datetime
     stage_index: int = 0
     stage_name: str | None = None
+    delegated_from: str | None = None
 
 
 class ActionApprovalStageResponse(ApiModel):

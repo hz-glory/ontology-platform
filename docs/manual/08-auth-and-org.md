@@ -122,6 +122,18 @@ curl -X POST "http://localhost:8000/api/v1/tenants/{tenant_id}/support-grants/{g
 
 **API**：`POST /api/v1/auth/change-password`、`GET/POST /api/v1/auth/mfa/{status,setup,enable,disable,recovery-codes}`、`POST /api/v1/auth/mfa/verify`（与 `/login` 的 `MfaRequiredResponse` 配套）、`GET /api/v1/auth/oidc/identities`。所有身份变更写租户级审计（`user.password_changed`、`user.mfa_enabled/disabled`、`user.oidc_bound`）。
 
+## 审批委托
+
+**Settings → 我的账号 → 审批委托** 允许 operator+ 成员把审批决策权临时交给同租户的另一位 operator+ 成员（例如休假期间）。创建时选择代理人、生效/结束时间与原因；委托到期或主动撤销后立即失效。
+
+- 只转移**审批决策权**：代理人不会获得执行权限、租户角色或数据访问权，也不会出现在成员列表。
+- 审批箱与通知会同时把待办送给原审批人及其当前代理人；任一人投票后，该级其他人不能再重复投。
+- 代理人的投票与审计事件都会记录 `delegatedFrom`（被代理人邮箱），执行详情的投票明细里显示「代理 …」标记，方便事后区分。
+
+![审批委托](./images/52-approval-delegation.png)
+
+**API**：`GET/POST /api/v1/tenants/{tenant_id}/approval-delegations`、`DELETE /api/v1/tenants/{tenant_id}/approval-delegations/{id}`。开发模式没有真实用户，接口返回 `APPROVAL_DELEGATION_REAL_USER_REQUIRED`。
+
 ## 环境与版本
 
 工作台顶栏右侧的环境徽标展示**真实状态**，不再固定显示开发文案：
