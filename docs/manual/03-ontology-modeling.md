@@ -12,6 +12,18 @@
 
 ![空状态一键装模板](./images/22-empty-state-bootstrap.png)
 
+## 类型详情与引用
+
+**Ontology · 对象类型** 与 **Ontology · 动作** 列表中的类型名称可点击进入只读详情页：
+
+- 对象类型详情展示主键/标题键、全部属性与约束、引用它的动作类型、连接它的关系类型，以及「浏览对象」入口。
+- 动作类型详情展示目标对象、参数、提交条件（CEL）、治理/审批/补偿配置、规则与副作用原文，以及对象引用链接。
+- 两个详情页都提供 **Schema 导出**（YAML / JSON），等价于 `GET /api/v1/projects/{id}/ontology/export?format=yaml|json`，便于把当前已发布本体迁移到另一个项目或纳入代码评审。
+
+![对象类型详情](./images/59-object-type-detail.png)
+
+![动作类型详情](./images/60-action-type-detail.png)
+
 ## 两种建模方式
 
 ### 方式一：YAML 编辑器（推荐给建模者）

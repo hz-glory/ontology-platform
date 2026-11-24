@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import type { ActionTypeIndex } from "@/lib/api";
 import { formatDataType } from "@/lib/format";
 
@@ -17,7 +19,13 @@ function riskTone(riskTier?: string): Tone {
   return "neutral";
 }
 
-export function ActionTypeCard({ actionType }: { actionType: ActionTypeIndex }) {
+export function ActionTypeCard({
+  actionType,
+  detailHref,
+}: {
+  actionType: ActionTypeIndex;
+  detailHref?: string;
+}) {
   const config = actionType.config;
   const parameters = config.parameters ?? [];
   const criteria = config.submissionCriteria ?? [];
@@ -36,7 +44,17 @@ export function ActionTypeCard({ actionType }: { actionType: ActionTypeIndex }) 
           <span className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
             <span className="min-w-0">
               <span className="flex flex-wrap items-center gap-2">
-                <span className="text-lg font-semibold">{title}</span>
+                {detailHref ? (
+                  <Link
+                    href={detailHref}
+                    onClick={(event) => event.stopPropagation()}
+                    className="text-lg font-semibold hover:text-accent"
+                  >
+                    {title}
+                  </Link>
+                ) : (
+                  <span className="text-lg font-semibold">{title}</span>
+                )}
                 <InlineCode>{actionType.apiName}</InlineCode>
                 <StatusBadge status={config.status} />
               </span>

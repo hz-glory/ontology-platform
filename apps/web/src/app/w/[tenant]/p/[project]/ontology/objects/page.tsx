@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ObjectTypeCard } from "@/components/ontology/ObjectTypeCard";
 import { Badge, EmptyState, PageHeader } from "@/components/ontology/ui";
 import { TemplateBootstrap } from "@/components/ontology/TemplateBootstrap";
-import { getDevContext, loadPublishedObjectTypes } from "@/lib/ontology";
+import { getDevContext, loadPublishedObjectTypes, ontologyBasePath } from "@/lib/ontology";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +15,7 @@ export default async function ObjectsPage({ params }: ObjectsPageProps) {
   const { tenant, project } = await params;
   const context = await getDevContext(tenant, project);
   const objectTypes = await loadPublishedObjectTypes(context.project.id);
+  const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
 
   return (
     <div className="space-y-6">
@@ -41,7 +42,11 @@ export default async function ObjectsPage({ params }: ObjectsPageProps) {
       ) : (
         <div className="space-y-3">
           {objectTypes.map((objectType) => (
-            <ObjectTypeCard key={objectType.apiName} objectType={objectType} />
+            <ObjectTypeCard
+              key={objectType.apiName}
+              objectType={objectType}
+              detailHref={`${basePath}/objects/${encodeURIComponent(objectType.apiName)}`}
+            />
           ))}
         </div>
       )}

@@ -237,6 +237,12 @@ export type ActionPermissions = {
 export type ActionGovernance = {
   riskTier?: string;
   reversible?: boolean;
+  dryRun?: boolean;
+  compensation?: {
+    action: string;
+    window?: string;
+    mode?: "automatic" | "manual";
+  };
   autonomy?: {
     maxLevel?: string;
     requiresHumanApproval?: boolean;

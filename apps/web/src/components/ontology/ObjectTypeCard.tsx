@@ -1,9 +1,17 @@
+import Link from "next/link";
+
 import type { ObjectTypeIndex } from "@/lib/api";
 import { formatDataType } from "@/lib/format";
 
 import { Badge, InlineCode, StatusBadge } from "@/components/ontology/ui";
 
-export function ObjectTypeCard({ objectType }: { objectType: ObjectTypeIndex }) {
+export function ObjectTypeCard({
+  objectType,
+  detailHref,
+}: {
+  objectType: ObjectTypeIndex;
+  detailHref?: string;
+}) {
   const config = objectType.config;
   const properties = config.properties ?? [];
   const title = config.displayName ?? objectType.apiName;
@@ -15,7 +23,17 @@ export function ObjectTypeCard({ objectType }: { objectType: ObjectTypeIndex }) 
           <span className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
             <span className="min-w-0">
               <span className="flex flex-wrap items-center gap-2">
-                <span className="text-lg font-semibold">{title}</span>
+                {detailHref ? (
+                  <Link
+                    href={detailHref}
+                    onClick={(event) => event.stopPropagation()}
+                    className="text-lg font-semibold hover:text-accent"
+                  >
+                    {title}
+                  </Link>
+                ) : (
+                  <span className="text-lg font-semibold">{title}</span>
+                )}
                 <InlineCode>{objectType.apiName}</InlineCode>
                 <StatusBadge status={config.status} />
               </span>

@@ -120,6 +120,7 @@ export default async function ActionsPage({ params }: ActionsPageProps) {
                     <ActionTypeCard
                       key={actionType.apiName}
                       actionType={actionType}
+                      detailHref={`${basePath}/actions/${encodeURIComponent(actionType.apiName)}`}
                     />
                   ))}
                 </div>
