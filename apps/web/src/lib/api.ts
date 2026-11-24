@@ -994,6 +994,27 @@ export type SyncRunListResponse = {
   offset: number;
 };
 
+export type AgentEvalReport = {
+  suite: string;
+  ok: boolean;
+  total: number;
+  passed: number;
+  failed: number;
+  results: Array<{
+    id: string;
+    passed: boolean;
+    failures: string[];
+    runId: string | null;
+    status: string | null;
+    errorCode: string | null;
+    toolNames: string[];
+    citationKeys: string[];
+    proposalCount: number;
+    content: string;
+    durationMs: number;
+  }>;
+};
+
 export type ProjectModelConfig = {
   id: string | null;
   projectId: string;
@@ -1177,6 +1198,13 @@ export async function updateProjectModelConfig(
       headers: { "Content-Type": "application/json", "If-Match": `"${revision}"` },
       body: JSON.stringify(body),
     },
+  );
+}
+
+export async function runAgentEval(projectId: string): Promise<AgentEvalReport> {
+  return requestJson<AgentEvalReport>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/agent/eval/run`,
+    { method: "POST" },
   );
 }
 

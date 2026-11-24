@@ -56,4 +56,12 @@ Copilot 的回答质量依赖本体与数据质量；它的一切动作都走第
 
 **API**：`GET/PUT /api/v1/projects/{id}/model-config`（PUT 带 `If-Match`）、`GET /api/v1/projects/{id}/model-usage?days=30`。
 
+## Agent 评测结果
+
+**Ontology · 评测** 页面可一键运行内置 golden 套件（`schema/examples/agent-eval.retail.yaml`）：5 个用例覆盖对象查询工具选择、引用、prompt injection / raw SQL / 自批护栏拦截。服务用确定性 mock 模型跑真实 Agent 工具循环，返回每个用例的通过状态、失败原因、工具名、引用、错误码与耗时；运行产生的会话在响应前清理，不污染项目数据。
+
+![Agent 评测结果](./images/64-agent-eval-results.png)
+
+**API**：`POST /api/v1/projects/{id}/agent/eval/run`。
+
 下一章：[07 集成中心](./07-integrations.md)。

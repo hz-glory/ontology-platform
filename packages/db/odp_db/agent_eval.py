@@ -38,6 +38,14 @@ from odp_db.ontology_service import OntologyServiceError
 
 _SUPPORTED_STATUSES = frozenset({"succeeded", "failed"})
 
+DEFAULT_SUITE_PATH = (
+    Path(__file__).resolve().parents[3] / "schema" / "examples" / "agent-eval.retail.yaml"
+)
+
+
+def default_suite_path() -> Path:
+    return DEFAULT_SUITE_PATH
+
 
 class AgentEvalError(ValueError):
     """Raised when an evaluation suite is malformed."""

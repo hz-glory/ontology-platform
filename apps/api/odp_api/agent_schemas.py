@@ -66,6 +66,29 @@ class ModelUsageResponse(ApiModel):
     models: list[ModelUsageItemResponse] = Field(default_factory=list)
 
 
+class AgentEvalResultResponse(ApiModel):
+    id: str
+    passed: bool
+    failures: list[str] = Field(default_factory=list)
+    run_id: str | None = None
+    status: str | None = None
+    error_code: str | None = None
+    tool_names: list[str] = Field(default_factory=list)
+    citation_keys: list[str] = Field(default_factory=list)
+    proposal_count: int = 0
+    content: str = ""
+    duration_ms: int = 0
+
+
+class AgentEvalReportResponse(ApiModel):
+    suite: str
+    ok: bool
+    total: int
+    passed: int
+    failed: int
+    results: list[AgentEvalResultResponse] = Field(default_factory=list)
+
+
 class AgentThreadCreateRequest(ApiModel):
     title: str | None = Field(default=None, max_length=255)
 

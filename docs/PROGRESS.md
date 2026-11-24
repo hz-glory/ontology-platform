@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **Agent 评测结果页（2026-11-24，§9.87，P1-6b）**：
+  - **服务/API**：`POST /api/v1/projects/{id}/agent/eval/run` 载入内置 golden 套件，用 `DeterministicEvalGateway` 跑真实 Agent 工具循环，返回每个用例的工具/引用/错误码/耗时，并在响应前清理评测会话。新增 1 path / 1 operation（OpenAPI 141 paths / 169 operations）。
+  - **Web**：Ontology 新增「评测」页，一键运行并展示套件通过率与逐用例结果表格。
+  - **验证**：新增 1 项 PG 端到端（端点运行 5/5 通过 + 会话清理）；全量 **705 passed**；ruff/mypy/schema/web lint/tsc/next build/alembic check 全绿；live 在 acme/retail-supply-chain 实际运行评测并截图 **64 Agent 评测结果**。无迁移/快照变更。
+
 - **模型配置与用量页（2026-11-24，§9.86，P1-6a）**：
   - **服务/API**：`AgentService.model_usage()` 按 provider/model 汇总近 N 天 `model_calls` 的调用、成功/失败、token、成本与平均延迟；新增 `GET /api/v1/projects/{id}/model-usage?days=`（OpenAPI 140 paths / 168 operations）。现有 `GET/PUT .../model-config` 继续提供配置读写。
   - **Web**：Ontology 新增「模型与用量」页：表单式编辑提供方/模型/Base URL/密钥引用/步骤/token/温度/单价/开关（If-Match revision），下方展示近 30 天总量卡片与按模型明细表。
@@ -2573,7 +2578,8 @@ npm run build
   - [x] P1-5 待发布提案 + 快照/变更摘要 + 批准发布/驳回 + 审计（§9.85，截图 61/62）
 - [ ] AI 运营：模型配置页、token/成本用量、Agent 预算与自动降级、评测结果页
   - [x] P1-6a 模型配置页 + token/成本用量（§9.86，截图 63）
-  - [ ] P1-6b Agent 预算/自动降级 + 评测结果页
+  - [x] P1-6b Agent 评测结果页（golden suite 运行 + 逐用例结果 + 会话清理）（§9.87，截图 64）
+  - [ ] P1-6c Agent 预算与自动降级（token/成本上限、降级模型、触发审计）
 - [ ] 企业身份：SSO/SAML、SCIM、字段级脱敏
 - [ ] 运维基线：Prometheus/Grafana、告警、自动备份与恢复演练、API/MCP 限流
 - [ ] 数据治理：归档对象恢复、项目/租户导出、审计保留策略
@@ -2586,7 +2592,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-6b Agent 预算与自动降级（按项目配置 token/成本上限、触发降级/停用并写审计）+ 评测结果页（golden suite 报告可视化）。
+**下一轮建议**：P1-6c Agent 预算与自动降级（按项目配置 token/成本上限、超限切换降级模型或拒绝调用、写审计）；其后进入 P1-7 企业身份（SSO/SAML、SCIM、字段级脱敏）。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

@@ -10,10 +10,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, inspect, select, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from odp_api.dependencies import get_principal, get_session
+from odp_api.main import app
 from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
 from odp_core.ontology import load_document
@@ -202,6 +205,42 @@ def test_retail_eval_suite_passes_and_cleans_up(context: Context) -> None:
 
         removed = cleanup_eval_threads(session, report.thread_ids)
         assert removed == 5
+        thread_count = session.scalar(
+            select(func.count())
+            .select_from(AgentThread)
+            .where(AgentThread.project_id == context.project_id)
+        )
+        assert thread_count == 0
+
+
+def test_eval_endpoint_runs_suite_and_cleans_threads(context: Context) -> None:
+    assert _engine is not None
+    factory = sessionmaker(bind=_engine, expire_on_commit=False, autoflush=False)
+
+    def override_session() -> Iterator[Session]:
+        session = factory()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides[get_session] = override_session
+    app.dependency_overrides[get_principal] = lambda: context.principal
+    client = TestClient(app)
+    try:
+        response = client.post(f"/api/v1/projects/{context.project_id}/agent/eval/run")
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["suite"] == "retail-supply-chain"
+        assert payload["total"] == 5
+        assert payload["passed"] == 5
+        assert payload["ok"] is True
+    finally:
+        client.close()
+        app.dependency_overrides.pop(get_session, None)
+        app.dependency_overrides.pop(get_principal, None)
+
+    with Session(_engine, expire_on_commit=False) as session:
         thread_count = session.scalar(
             select(func.count())
             .select_from(AgentThread)

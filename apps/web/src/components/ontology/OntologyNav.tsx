@@ -20,6 +20,7 @@ const tabs = [
   { label: "版本", segment: "versions" },
   { label: "待发布提案", segment: "proposals" },
   { label: "模型与用量", segment: "model-ops" },
+  { label: "评测", segment: "eval" },
 ];
 
 export function OntologyNav({ basePath }: { basePath: string }) {

@@ -14,6 +14,7 @@ from fastapi import APIRouter, Query, Response
 from fastapi.responses import StreamingResponse
 
 from odp_api.agent_schemas import (
+    AgentEvalReportResponse,
     AgentMessageCreateRequest,
     AgentMessageResponse,
     AgentRunResponse,
@@ -28,9 +29,17 @@ from odp_api.agent_schemas import (
 )
 from odp_api.dependencies import AgentServiceDep, PrincipalDep, SessionDep, ZeroAllowedRevision
 from odp_api.errors import ERROR_RESPONSES
+from odp_db.agent_eval import (
+    DeterministicEvalGateway,
+    cleanup_eval_threads,
+    default_suite_path,
+    load_agent_eval_suite,
+    run_agent_eval_suite,
+)
 from odp_db.agent_service import (
     AgentMessageView,
     AgentRunView,
+    AgentService,
     AgentThreadView,
     AgentTurnResult,
     ModelConfigPatch,
@@ -92,6 +101,23 @@ def model_usage_endpoint(
     days: Annotated[int, Query(ge=1, le=365)] = 30,
 ) -> ModelUsageResponse:
     return ModelUsageResponse(**service.model_usage(project_id, principal, days=days).to_dict())
+
+
+@router.post(
+    "/projects/{project_id}/agent/eval/run",
+    response_model=AgentEvalReportResponse,
+)
+def run_agent_eval_endpoint(
+    project_id: UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> AgentEvalReportResponse:
+    suite = load_agent_eval_suite(default_suite_path())
+    eval_service = AgentService(session, gateway=DeterministicEvalGateway())
+    report = run_agent_eval_suite(eval_service, project_id, principal, suite)
+    payload = report.to_dict()
+    cleanup_eval_threads(session, report.thread_ids)
+    return AgentEvalReportResponse(**payload)
 
 
 @router.get(
