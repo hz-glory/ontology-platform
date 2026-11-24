@@ -103,6 +103,17 @@ class ObjectAlreadyExists(ObjectServiceError):
         )
 
 
+class ObjectRestoreConflict(ObjectServiceError):
+    code = "OBJECT_RESTORE_CONFLICT"
+    status_code = 409
+
+    def __init__(self, object_type: str, primary_key: str) -> None:
+        super().__init__(
+            "cannot restore while an active object with this primary key exists",
+            details=[{"objectType": object_type, "primaryKey": primary_key}],
+        )
+
+
 class ObjectRevisionConflict(ObjectServiceError):
     code = "VERSION_CONFLICT"
     status_code = 409
@@ -872,12 +883,14 @@ def _object_query_filters(
     filters: Sequence[ObjectFilter],
     *,
     query: str | None = None,
+    include_archived: bool = False,
 ) -> list[Any]:
     query_filters: list[Any] = [
         ObjectRecord.project_id == project_id,
         ObjectRecord.object_type == object_type,
-        ObjectRecord.deleted_at.is_(None),
     ]
+    if not include_archived:
+        query_filters.append(ObjectRecord.deleted_at.is_(None))
     if query and query.strip():
         term = query.strip()
         tsquery = _search_tsquery(term)
@@ -1672,6 +1685,7 @@ class ObjectService:
         query: str | None = None,
         filters: Sequence[ObjectFilter] = (),
         sorts: Sequence[ObjectSort] = (),
+        include_archived: bool = False,
     ) -> ObjectPage:
         self._validate_page(limit, offset)
         type_index, _, _, query_filters, order_by = self._prepare_list_query(
@@ -1681,6 +1695,7 @@ class ObjectService:
             query=query,
             filters=filters,
             sorts=sorts,
+            include_archived=include_archived,
         )
 
         total = self.session.scalar(
@@ -1798,6 +1813,7 @@ class ObjectService:
         query: str | None,
         filters: Sequence[ObjectFilter],
         sorts: Sequence[ObjectSort],
+        include_archived: bool = False,
     ) -> tuple[ObjectTypeIndex, dict[str, Any], dict[str, Any], list[Any], list[Any]]:
         require_role(principal, MEMBER_ROLES)
         project = self._project(project_id, principal)
@@ -1824,6 +1840,7 @@ class ObjectService:
             shared_types,
             filters,
             query=query,
+            include_archived=include_archived,
         )
 
         order_by: list[Any] = []
@@ -2520,6 +2537,86 @@ class ObjectService:
                 idempotency_key=idempotency_key,
             )
             self._outbox(project, "object.archived", view, action_type, idempotency_key)
+            self._remember(project, action_type, idempotency_key, request_hash, view)
+            return view
+
+    def restore_object(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        primary_key: str,
+        expected_revision: int,
+        principal: Principal,
+        *,
+        idempotency_key: str,
+    ) -> ObjectView:
+        """Undo a soft archive, restoring the most recently archived record.
+
+        The archived record keeps its id and data; only ``deleted_at`` is cleared
+        and the revision bumped. A live object with the same primary key blocks
+        the restore because the active-primary-key unique index would conflict.
+        """
+        action_type = f"system:restore:{object_type}"
+        request_hash = _request_hash("POST", object_type, primary_key, None)
+
+        self._require_human(principal)
+        require_role(principal, MANAGER_ROLES)
+        require_api_key_scope(principal, OBJECT_WRITE_KEY_SCOPES)
+        project = self._project(project_id, principal)
+        self._require_published(project)
+
+        cached = self._idempotent_result(project, action_type, idempotency_key, request_hash)
+        if cached is not None:
+            return cached
+
+        with self._write():
+            project = self._active_project(project_id, principal, lock=True)
+            cached = self._idempotent_result(project, action_type, idempotency_key, request_hash)
+            if cached is not None:
+                return cached
+
+            record = self.session.scalar(
+                select(ObjectRecord)
+                .where(
+                    ObjectRecord.project_id == project.id,
+                    ObjectRecord.object_type == object_type,
+                    ObjectRecord.primary_key == primary_key,
+                    ObjectRecord.deleted_at.is_not(None),
+                )
+                .order_by(ObjectRecord.deleted_at.desc(), ObjectRecord.id.desc())
+            )
+            if record is None:
+                raise ObjectNotFound(object_type, primary_key)
+            if expected_revision != record.revision:
+                raise ObjectRevisionConflict(expected_revision, record.revision)
+            active = self.session.scalar(
+                select(ObjectRecord).where(
+                    ObjectRecord.project_id == project.id,
+                    ObjectRecord.object_type == object_type,
+                    ObjectRecord.primary_key == primary_key,
+                    ObjectRecord.deleted_at.is_(None),
+                )
+            )
+            if active is not None:
+                raise ObjectRestoreConflict(object_type, primary_key)
+
+            before = ObjectView.from_record(record)
+            now = datetime.now(UTC)
+            record.deleted_at = None
+            record.revision += 1
+            record.updated_at = now
+            self.session.flush()
+
+            view = ObjectView.from_record(record)
+            self._audit(
+                project,
+                principal,
+                event_type="object.restored",
+                view=view,
+                before=before,
+                idempotency_key=idempotency_key,
+            )
+            self._outbox(project, "object.restored", view, action_type, idempotency_key)
             self._remember(project, action_type, idempotency_key, request_hash, view)
             return view
 

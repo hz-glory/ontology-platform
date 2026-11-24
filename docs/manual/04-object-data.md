@@ -146,4 +146,12 @@ properties:
 - 数值/区间筛选算子：eq / neq / in / gt / gte（≥）/ lt / lte（≤）；数组属性支持 eq / neq / in（按元素匹配）。
 - 中文分词是应用层 bigram（无需 zhparser 扩展）；跨词转述召回请用语义检索（见 06 章）。
 
+## 归档对象的恢复（P1）
+
+归档是软删除，记录并未物理消失。对象列表右上角提供「显示已归档 / 隐藏已归档」开关：打开后列表同时展示当前与已归档对象，已归档行带「已归档」标记与「恢复」按钮，且不会被批量动作选中。
+
+恢复由 `POST /api/v1/projects/{projectId}/objects/{objectType}/{primaryKey}/restore` 完成，仍需 `If-Match`（归档记录的 revision）与 `Idempotency-Key`、owner/admin 角色；恢复会保留原记录 id 与数据，仅清除 `deletedAt` 并递增 revision，同时追加 `object.restored` 审计与 outbox 事件。若已有同主键的活动对象存在，恢复返回 409 `OBJECT_RESTORE_CONFLICT`，需先归档或改名现有对象。
+
+![归档对象恢复](./images/70-archived-object-restore.png)
+
 下一章：[05 动作与治理](./05-actions-governance.md)。

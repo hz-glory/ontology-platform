@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **归档对象恢复（2026-11-24，§9.94，P1-9a）**：
+  - **服务**：新增 `ObjectService.restore_object()`——owner/admin + 人类会话 + 已发布本体，按主键取最近归档记录（同主键可能有多条历史归档），校验 revision，清除 `deleted_at` 并递增版本，追加 `object.restored` 审计与 outbox；若已存在同主键活动对象则 409 `OBJECT_RESTORE_CONFLICT`（避免违反活动主键 partial unique index）。`list_objects(include_archived=True)` 可同时列出当前与已归档对象。
+  - **API**：新增 `POST .../objects/{objectType}/{primaryKey}/restore`（`If-Match` + `Idempotency-Key`），列表新增 `includeArchived` 查询参数。
+  - **Web**：对象数据页右上角「显示已归档 / 隐藏已归档」开关；已归档行带标记与「恢复」按钮、禁止批量选中，恢复后自动刷新。
+  - **验证**：新增 2 项 PG 服务测试（恢复幂等/审计/outbox/列表、同主键冲突与 revision 冲突）+ 2 项 API 测试（转发、includeArchived），OpenAPI 关键路径补 restore；全量 **718 passed**；ruff/mypy/web typecheck/build/alembic check 全绿；live 完成归档 → includeArchived 列表 → UI 截图 → 恢复 → 默认列表回归的闭环，截图 **70 归档对象恢复**。无迁移/快照变更（OpenAPI 150 paths / 184 operations）。
+
 - **备份恢复演练与告警规则（2026-11-24，§9.93，P1-8b）**：
   - **工具**：`packages/ops/backup.py` 提供 `pg_dump -Fc` + JSON manifest（含对象/租户/已发布版本计数，库连接串脱敏）、`list_backups`、`restore_backup`（`pg_restore --clean --if-exists` 后跑 smoke 校验）；`make backup` / `make restore FILE=...` / `make restore-drill` 三个入口，`ODP_PG_BIN` 可指定本地 PG 工具目录。
   - **演练**：真实 `make backup` 产出 41MB 自定义格式 dump（210,486 对象 / 2 租户 / 5 已发布版本），恢复到临时库 `odp_restore_drill` 后 smoke 校验统计一致，随后删除临时库；manifest 与 dump 同名成对保存，便于定期策略抓取。
@@ -2621,6 +2627,9 @@ npm run build
   - [x] P1-8a API/MCP 限流 + Prometheus 指标端点（§9.92，截图 69）
   - [x] P1-8b 备份恢复演练 + 告警规则（§9.93，`make backup`/`restore`/`restore-drill`，`deploy/alerts.yml`）
 - [ ] 数据治理：归档对象恢复、项目/租户导出、审计保留策略
+  - [x] P1-9a 归档对象恢复（§9.94，截图 70）
+  - [ ] P1-9b 项目/租户导出
+  - [ ] P1-9c 审计保留策略
 
 **P2 — 规模化/商业化**
 
@@ -2630,7 +2639,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：进入 P1-9 数据治理（归档恢复、项目/租户导出、审计保留策略），按 PRD §11.6.3 第 9 项推进。
+**下一轮建议**：P1-9b 项目/租户导出（复用本体 pack、对象 JSONL、审计 CSV 三个服务，补导出任务与下载入口）；之后 P1-9c 审计保留策略（需放开 append-only 触发器、加保留配置与定期清理任务）。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

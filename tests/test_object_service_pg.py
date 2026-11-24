@@ -33,6 +33,7 @@ from odp_db.object_service import (
     ObjectAlreadyExists,
     ObjectFilter,
     ObjectNotFound,
+    ObjectRestoreConflict,
     ObjectRevisionConflict,
     ObjectService,
     ObjectSort,
@@ -305,6 +306,167 @@ def test_create_update_archive_and_audit(project_context: ProjectContext) -> Non
         assert updated_event.before["data"]["status"] == "draft"
         assert updated_event.after is not None
         assert updated_event.after["data"]["status"] == "submitted"
+
+
+def test_restore_archived_object_audits_and_is_idempotent(
+    project_context: ProjectContext,
+) -> None:
+    with _session() as session:
+        service = ObjectService(session)
+        created = service.create_object(
+            project_context.project_id,
+            "Order",
+            _order_data(),
+            project_context.principal,
+            idempotency_key="restore-create",
+        )
+        archived = service.archive_object(
+            project_context.project_id,
+            "Order",
+            "O-1",
+            created.revision,
+            project_context.principal,
+            idempotency_key="restore-archive",
+        )
+
+    with _session() as session:
+        service = ObjectService(session)
+        assert service.list_objects(
+            project_context.project_id, "Order", project_context.principal
+        ).total == 0
+        archived_page = service.list_objects(
+            project_context.project_id,
+            "Order",
+            project_context.principal,
+            include_archived=True,
+        )
+        assert archived_page.total == 1
+        assert archived_page.items[0].deleted_at is not None
+
+        restored = service.restore_object(
+            project_context.project_id,
+            "Order",
+            "O-1",
+            archived.revision,
+            project_context.principal,
+            idempotency_key="restore-1",
+        )
+        assert restored.id == created.id
+        assert restored.deleted_at is None
+        assert restored.revision == created.revision + 2
+        assert restored.data["status"] == "draft"
+
+        replay = service.restore_object(
+            project_context.project_id,
+            "Order",
+            "O-1",
+            archived.revision,
+            project_context.principal,
+            idempotency_key="restore-1",
+        )
+        assert replay == restored
+
+        assert (
+            service.get_object(
+                project_context.project_id, "Order", "O-1", project_context.principal
+            ).revision
+            == restored.revision
+        )
+        assert (
+            service.list_objects(
+                project_context.project_id, "Order", project_context.principal
+            ).total
+            == 1
+        )
+
+    with _session() as session:
+        events = session.scalars(
+            select(AuditEvent)
+            .where(
+                AuditEvent.project_id == project_context.project_id,
+                AuditEvent.event_type.in_(["object.archived", "object.restored"]),
+            )
+            .order_by(AuditEvent.created_at)
+        ).all()
+        assert [event.event_type for event in events] == [
+            "object.archived",
+            "object.restored",
+        ]
+        assert events[0].after is not None
+        assert events[0].after["deletedAt"] is not None
+        assert events[1].before is not None
+        assert events[1].before["deletedAt"] is not None
+        assert events[1].after is not None
+        assert events[1].after["deletedAt"] is None
+
+        outbox = session.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.project_id == project_context.project_id,
+                OutboxEvent.topic == "object.restored",
+            )
+        )
+        assert outbox is not None
+        assert outbox.payload["action"] == "system:restore:Order"
+
+
+def test_restore_rejects_conflict_and_stale_revision(project_context: ProjectContext) -> None:
+    with _session() as session:
+        service = ObjectService(session)
+        first = service.create_object(
+            project_context.project_id,
+            "Order",
+            _order_data(),
+            project_context.principal,
+            idempotency_key="conflict-create",
+        )
+        service.archive_object(
+            project_context.project_id,
+            "Order",
+            "O-1",
+            first.revision,
+            project_context.principal,
+            idempotency_key="conflict-archive",
+        )
+        recreated = service.create_object(
+            project_context.project_id,
+            "Order",
+            _order_data(number="ORD-2002"),
+            project_context.principal,
+            idempotency_key="conflict-recreate",
+        )
+        assert recreated.id != first.id
+
+    with _session() as session:
+        service = ObjectService(session)
+        with pytest.raises(ObjectRestoreConflict) as conflict:
+            service.restore_object(
+                project_context.project_id,
+                "Order",
+                "O-1",
+                first.revision + 1,
+                project_context.principal,
+                idempotency_key="conflict-restore",
+            )
+        assert conflict.value.code == "OBJECT_RESTORE_CONFLICT"
+
+        archived = service.list_objects(
+            project_context.project_id,
+            "Order",
+            project_context.principal,
+            include_archived=True,
+        )
+        archived_view = next(
+            item for item in archived.items if item.id == first.id
+        )
+        with pytest.raises(ObjectRevisionConflict):
+            service.restore_object(
+                project_context.project_id,
+                "Order",
+                "O-1",
+                archived_view.revision - 1,
+                project_context.principal,
+                idempotency_key="conflict-stale",
+            )
 
 
 def test_validation_duplicate_and_unique_properties(project_context: ProjectContext) -> None:

@@ -200,7 +200,55 @@ def test_list_objects_forwards_pagination_search_filters_and_sort(client: TestCl
         "query": "ORD",
         "filters": (ObjectFilter("status", "eq", "draft"),),
         "sorts": (ObjectSort("orderNumber", "asc"),),
+        "include_archived": False,
     }
+
+
+def test_restore_endpoint_forwards_revision_and_idempotency(client: TestClient) -> None:
+    captured: dict[str, Any] = {}
+    view = _view(revision=4)
+
+    class FakeService:
+        def restore_object(self, *args: Any, **kwargs: Any) -> ObjectView:
+            captured["args"] = args
+            captured["kwargs"] = kwargs
+            return view
+
+    app.dependency_overrides[get_principal] = lambda: _principal(Role.OWNER)
+    app.dependency_overrides[get_object_service] = lambda: FakeService()
+
+    response = client.post(
+        f"/api/v1/projects/{uuid.uuid4()}/objects/Order/O-1/restore",
+        headers={"If-Match": '"3"', "Idempotency-Key": "restore-key"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["revision"] == 4
+    assert response.headers["etag"] == '"4"'
+    assert captured["args"][3] == 3
+    assert captured["kwargs"]["idempotency_key"] == "restore-key"
+
+
+def test_list_objects_can_include_archived(client: TestClient) -> None:
+    captured: dict[str, Any] = {}
+
+    class FakeService:
+        def list_objects(self, *args: Any, **kwargs: Any) -> ObjectPage:
+            captured.update(kwargs)
+            item = _view(deleted_at=datetime(2026, 11, 24, tzinfo=UTC))
+            return ObjectPage(items=(item,), total=1, limit=50, offset=0)
+
+    app.dependency_overrides[get_principal] = lambda: _principal(Role.VIEWER)
+    app.dependency_overrides[get_object_service] = lambda: FakeService()
+
+    response = client.get(
+        f"/api/v1/projects/{uuid.uuid4()}/objects/Order",
+        params={"includeArchived": "true"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["items"][0]["deletedAt"] is not None
+    assert captured["include_archived"] is True
 
 
 def test_list_objects_rejects_malformed_filter(client: TestClient) -> None:

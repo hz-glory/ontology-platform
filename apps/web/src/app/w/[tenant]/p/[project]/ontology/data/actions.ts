@@ -6,6 +6,7 @@ import {
   archiveObjectEntry,
   createObjectEntry,
   isApiError,
+  restoreObjectEntry,
   updateObjectEntry,
 } from "@/lib/api";
 import type { ObjectEntry } from "@/lib/api";
@@ -97,6 +98,27 @@ export async function archiveObjectEntryAction(
     );
     revalidatePath(`${basePath}/data/${encodeURIComponent(input.objectType)}`, "page");
     revalidateObjectPath(basePath, input.objectType, input.primaryKey);
+    return object;
+  });
+}
+
+export async function restoreObjectEntryAction(
+  input: ActionContext & {
+    primaryKey: string;
+    revision: number;
+    idempotencyKey: string;
+  },
+): Promise<ObjectMutationResult> {
+  return mutate(input, async (projectId, basePath) => {
+    const object = await restoreObjectEntry(
+      projectId,
+      input.objectType,
+      input.primaryKey,
+      input.revision,
+      input.idempotencyKey,
+    );
+    revalidatePath(`${basePath}/data/${encodeURIComponent(input.objectType)}`, "page");
+    revalidateObjectPath(basePath, input.objectType, object.primaryKey);
     return object;
   });
 }

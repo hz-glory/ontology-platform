@@ -629,6 +629,7 @@ export type ObjectListOptions = {
   sorts?: string[];
   limit?: number;
   offset?: number;
+  includeArchived?: boolean;
 };
 
 export type ObjectSetFilter = {
@@ -1552,6 +1553,9 @@ export async function fetchObjectEntries(
   }
   params.set("limit", String(options.limit ?? 50));
   params.set("offset", String(options.offset ?? 0));
+  if (options.includeArchived) {
+    params.set("includeArchived", "true");
+  }
 
   return requestJson<ObjectListResponse>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/objects/${encodeURIComponent(
@@ -1801,6 +1805,27 @@ export async function archiveObjectEntry(
     )}/${encodeURIComponent(primaryKey)}`,
     {
       method: "DELETE",
+      headers: {
+        "If-Match": `"${revision}"`,
+        "Idempotency-Key": idempotencyKey,
+      },
+    },
+  );
+}
+
+export async function restoreObjectEntry(
+  projectId: string,
+  objectType: string,
+  primaryKey: string,
+  revision: number,
+  idempotencyKey: string,
+): Promise<ObjectEntry> {
+  return requestJson<ObjectEntry>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/objects/${encodeURIComponent(
+      objectType,
+    )}/${encodeURIComponent(primaryKey)}/restore`,
+    {
+      method: "POST",
       headers: {
         "If-Match": `"${revision}"`,
         "Idempotency-Key": idempotencyKey,

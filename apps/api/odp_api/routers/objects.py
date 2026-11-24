@@ -61,6 +61,7 @@ def list_objects_endpoint(
     query: Annotated[str | None, Query(alias="q", max_length=200)] = None,
     filter_params: Annotated[list[str] | None, Query(alias="filter")] = None,
     sort_params: Annotated[list[str] | None, Query(alias="sort")] = None,
+    include_archived: Annotated[bool, Query(alias="includeArchived")] = False,
 ) -> ObjectListResponse:
     filters = tuple(ObjectFilter.parse(item) for item in filter_params or [])
     sorts = tuple(ObjectSort.parse(item) for item in sort_params or [])
@@ -73,6 +74,7 @@ def list_objects_endpoint(
         query=query,
         filters=filters,
         sorts=sorts,
+        include_archived=include_archived,
     )
     return ObjectListResponse(
         items=[_object_response(item) for item in page.items],
@@ -258,6 +260,32 @@ def archive_object_endpoint(
     response: Response,
 ) -> ObjectResponse:
     view = service.archive_object(
+        project_id,
+        object_type,
+        primary_key,
+        revision,
+        principal,
+        idempotency_key=idempotency_key,
+    )
+    _set_revision_etag(response, view.revision)
+    return _object_response(view)
+
+
+@router.post(
+    "/projects/{project_id}/objects/{object_type}/{primary_key}/restore",
+    response_model=ObjectResponse,
+)
+def restore_object_endpoint(
+    project_id: UUID,
+    object_type: str,
+    primary_key: str,
+    revision: RequiredRevision,
+    idempotency_key: IdempotencyKeyDep,
+    principal: PrincipalDep,
+    service: ObjectServiceDep,
+    response: Response,
+) -> ObjectResponse:
+    view = service.restore_object(
         project_id,
         object_type,
         primary_key,

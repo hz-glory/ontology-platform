@@ -7,6 +7,8 @@ import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
 import { executeBatchActionEntryAction } from "@/app/w/[tenant]/p/[project]/ontology/actions/actions";
+import { restoreObjectEntryAction } from "@/app/w/[tenant]/p/[project]/ontology/data/actions";
+import { RestoreObjectButton } from "@/components/ontology/data/RestoreObjectButton";
 import { Badge } from "@/components/ontology/ui";
 import type { ActionBatchResult, ActionTypeIndex, ObjectEntry } from "@/lib/api";
 import {
@@ -33,6 +35,7 @@ type BatchObjectTableProps = {
   columns: { apiName: string; label: string }[];
   actions: ActionTypeIndex[];
   sharedTypes: SharedPropertyType[];
+  showArchived?: boolean;
 };
 
 export function BatchObjectTable({
@@ -46,10 +49,12 @@ export function BatchObjectTable({
   columns,
   actions,
   sharedTypes,
+  showArchived = false,
 }: BatchObjectTableProps) {
   const timezone = useTimezone();
   const router = useRouter();
-  const selectable = actions.length > 0 && items.length > 0;
+  const activeItems = showArchived ? items.filter((item) => item.deletedAt === null) : items;
+  const selectable = actions.length > 0 && activeItems.length > 0;
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [actionName, setActionName] = useState(() => actions[0]?.apiName ?? "");
   const action = actions.find((candidate) => candidate.apiName === actionName) ?? null;
@@ -74,7 +79,7 @@ export function BatchObjectTable({
   const [pending, setPending] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
 
-  const pageKeys = items.map((item) => item.primaryKey);
+  const pageKeys = activeItems.map((item) => item.primaryKey);
   const allSelected = pageKeys.length > 0 && pageKeys.every((key) => selected.has(key));
   const selection = pageKeys.filter((key) => selected.has(key));
   const overLimit = selection.length > MAX_BATCH;
@@ -292,6 +297,7 @@ export function BatchObjectTable({
                 </th>
               ))}
               <th className="px-5 py-4 font-medium">更新时间</th>
+              {showArchived ? <th className="px-5 py-4 font-medium">归档</th> : null}
             </tr>
           </thead>
           <tbody className="divide-y divide-ink/5">
@@ -314,7 +320,8 @@ export function BatchObjectTable({
                         checked={isSelected}
                         onChange={() => toggle(item.primaryKey)}
                         aria-label={`选择 ${item.title}`}
-                        className="h-4 w-4 rounded border-ink/20"
+                        disabled={item.deletedAt !== null}
+                        className="h-4 w-4 rounded border-ink/20 disabled:opacity-30"
                       />
                     </td>
                   ) : null}
@@ -322,6 +329,9 @@ export function BatchObjectTable({
                     <Link href={detailHref} className="font-medium hover:text-accent">
                       {item.title}
                     </Link>
+                    {item.deletedAt !== null ? (
+                      <Badge tone="warning">已归档</Badge>
+                    ) : null}
                     {titleKey !== primaryKeyName ? (
                       <p className="mt-1 font-mono text-[11px] text-ink/40">
                         {item.primaryKey}
@@ -338,6 +348,22 @@ export function BatchObjectTable({
                   <td className="px-5 py-4 text-xs text-ink/45">
                     {formatDateTime(item.updatedAt, timezone)}
                   </td>
+                  {showArchived ? (
+                    <td className="px-5 py-4">
+                      {item.deletedAt !== null ? (
+                        <RestoreObjectButton
+                          tenant={tenant}
+                          project={project}
+                          objectType={objectType}
+                          primaryKey={item.primaryKey}
+                          objectLabel={item.title}
+                          revision={item.revision}
+                        />
+                      ) : (
+                        <span className="text-xs text-ink/30">—</span>
+                      )}
+                    </td>
+                  ) : null}
                 </tr>
               );
             })}

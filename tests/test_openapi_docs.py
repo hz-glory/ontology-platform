@@ -52,6 +52,7 @@ def test_schema_exposes_key_product_paths(client: TestClient) -> None:
         "/api/v1/projects/{project_id}/action-executions/{execution_id}/approve",
         "/api/v1/projects/{project_id}/action-executions/{execution_id}/reject",
         "/api/v1/projects/{project_id}/objects/{object_type}",
+        "/api/v1/projects/{project_id}/objects/{object_type}/{primary_key}/restore",
         "/api/v1/projects/{project_id}/imports/preview",
         "/api/v1/tenants/{tenant_id}/audit-events",
         "/api/v1/tenants/{tenant_id}/audit-events/export.csv",
