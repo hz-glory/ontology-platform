@@ -7,7 +7,7 @@
  * perform the writes through the ``/api/backend`` BFF proxy.
  */
 
-import { apiBaseUrl, ApiRequestError } from "@/lib/api";
+import { apiBaseUrl, ApiRequestError, requestJson } from "@/lib/api";
 import { ACCESS_COOKIE, authEnforced } from "@/lib/session";
 import { cookies } from "next/headers";
 
@@ -49,7 +49,7 @@ export type ApprovalDelegation = {
 };
 
 export async function getScimTokens(tenantId: string): Promise<ScimToken[]> {
-  const payload = await settingsGet<{ items: ScimToken[] }>(
+  const payload = await requestJson<{ items: ScimToken[] }>(
     `/api/v1/tenants/${tenantId}/scim-tokens`,
   );
   return payload.items;

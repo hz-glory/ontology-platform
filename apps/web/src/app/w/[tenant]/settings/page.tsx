@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { Panel } from "@/components/ontology/ui";
 import { SettingsShell } from "@/components/settings/SettingsShell";
 import { TenantForm } from "@/components/settings/TenantForm";
@@ -88,6 +90,14 @@ export default async function TenantSettingsPage({ params }: PageProps) {
               <dt className="text-ink/45">认证状态</dt>
               <dd className="mt-1 font-semibold text-ink">
                 {runtime.authEnforced ? "会话登录已启用" : "开发上下文（仅本地）"}
+              </dd>
+            </div>
+            <div className="rounded-xl border border-ink/10 px-3 py-2.5">
+              <dt className="text-ink/45">Prometheus 指标</dt>
+              <dd className="mt-1 font-semibold text-ink">
+                <Link href="/api/backend/v1/metrics" target="_blank" className="text-accent hover:underline">
+                  /metrics
+                </Link>
               </dd>
             </div>
             <div className="rounded-xl border border-ink/10 px-3 py-2.5">

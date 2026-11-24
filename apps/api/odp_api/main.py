@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from odp_api.errors import register_exception_handlers
+from odp_api.middleware.rate_limit import Metrics, RateLimitMiddleware, RateLimits
 from odp_api.middleware.request_id import RequestIdMiddleware
 from odp_api.routers import (
     actions,
@@ -117,7 +118,17 @@ def create_app() -> FastAPI:
     )
 
     register_exception_handlers(app)
+    limits = RateLimits(
+        api_per_minute=settings.api_rate_limit_per_minute,
+        mcp_per_minute=settings.mcp_rate_limit_per_minute,
+        action_per_minute=settings.action_rate_limit_per_minute,
+        import_per_hour=settings.import_rate_limit_per_hour,
+        enabled=settings.auth_mode != "dev",
+    )
+    metrics = Metrics()
+    app.state.metrics = metrics
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(RateLimitMiddleware, limits=limits, metrics=metrics)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

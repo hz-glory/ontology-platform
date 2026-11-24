@@ -206,4 +206,12 @@ assert hmac.compare_digest(expected, request.headers["X-ODP-Signature"])
 
 MCP 是平台接入企业 AI 栈的桥梁：Claude、Cursor 或自建 Agent 都能通过它读写本体数据、发起受治理的动作。
 
+## 限流与指标（P1）
+
+生产模式（`AUTH_MODE=jwt`）下 API 启用滑动窗口限流，按凭证哈希/IP 与路由类别分别计数：普通 API 600/min、MCP 60/min、动作执行 10/min、导入 5/hour（可用环境变量覆盖）。超限返回 429 `RATE_LIMITED`、带 `Retry-After` 与 `X-RateLimit-*` 响应头；本地 dev 模式不启用，方便演示与测试。
+
+`GET /metrics`（或 BFF 路径 `/api/backend/v1/metrics`）以 Prometheus 文本格式输出 `odp_http_requests_total`、`odp_http_rate_limited_total` 与按状态码分组的 `odp_http_responses_total`，可直接接入 Prometheus/Grafana 告警规则。Settings · 租户信息的「环境与版本」面板也提供入口。
+
+![运行时与健康指标](./images/69-runtime-metrics.png)
+
 回到[手册目录](./README.md)。

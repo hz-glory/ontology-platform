@@ -104,6 +104,12 @@ class Settings(BaseSettings):
     approval_reminder_ratio: float = Field(default=0.7, ge=0.1, le=1.0)
     approval_escalation_ratio: float = Field(default=0.9, ge=0.1, le=1.0)
 
+    # Rate limiting and lightweight process metrics (P1-8)
+    api_rate_limit_per_minute: int = Field(default=600, gt=0)
+    mcp_rate_limit_per_minute: int = Field(default=60, gt=0)
+    action_rate_limit_per_minute: int = Field(default=10, gt=0)
+    import_rate_limit_per_hour: int = Field(default=5, gt=0)
+
     # Outbox delivery. Each event may override maxAttempts/backoff through its
     # side-effect contract; these values are the fallback used by the worker.
     outbox_max_attempts: int = Field(default=8, ge=1, le=100)

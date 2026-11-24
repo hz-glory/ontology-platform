@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **API/MCP 限流与 Prometheus 指标（2026-11-24，§9.92，P1-8a）**：
+  - **配置**：新增 API 600/min、MCP 60/min、动作执行 10/min、导入 5/hour 限流设置；本地 dev 模式自动跳过，避免演示/测试误伤。
+  - **服务**：`RateLimitMiddleware` 按凭证哈希或 IP + 路由类别做滑动窗口计数，超限返回 429 `RATE_LIMITED` + `Retry-After`，正常响应带 `X-RateLimit-Limit/Remaining`；共享 `Metrics` 计数器通过 `GET /metrics`（及 BFF `/api/backend/v1/metrics`）以 Prometheus 文本暴露请求总数、限流数与状态码分组。
+  - **Web**：Settings · 租户信息「环境与版本」面板增加 `/metrics` 入口。
+  - **验证**：新增 1 项中间件测试（分类 + 滑动窗口 + Prometheus 计数）+ 全量回归；全量 **711 passed**；ruff/mypy/schema/web lint/tsc/next build/alembic check 全绿；live curl 验证 `/metrics` 输出并在 acme 设置页截图 **69 运行时与健康指标**。无迁移/快照变更（OpenAPI 149 paths / 183 operations）。
+
 - **SAML 2.0 SSO（2026-11-24，§9.91，P1-7c）**：
   - **依赖/迁移**：引入 `signxml`（与 `cryptography<46` 兼容组合）；新增 **0032_saml_configs**（租户 IdP 实体/SSO URL/证书/属性映射/默认角色/开关），刷新快照到 `0032`。
   - **服务/API**：`SamlService` 配置管理、AuthnRequest 构造（DEFLATE + base64）、ACS 用 IdP 证书验证 XML 签名并校验 issuer/audience/时间窗，按属性 JIT 创建或更新成员与角色，签发标准会话并写 `saml.user_provisioned` 审计。新增 `GET/PUT/DELETE .../saml-config`、`GET .../auth/saml/authorize`、`POST .../auth/saml/acs`（OpenAPI 149 paths / 183 operations）。
@@ -2606,6 +2612,8 @@ npm run build
   - [x] P1-7b SCIM 2.0 用户供给 + 租户令牌管理（§9.90，截图 67）
   - [x] P1-7c SAML SSO（签名断言校验 + JIT 成员供给 + 角色映射）（§9.91，截图 68）
 - [ ] 运维基线：Prometheus/Grafana、告警、自动备份与恢复演练、API/MCP 限流
+  - [x] P1-8a API/MCP 限流 + Prometheus 指标端点（§9.92，截图 69）
+  - [ ] P1-8b 自动备份与恢复演练 + 告警规则
 - [ ] 数据治理：归档对象恢复、项目/租户导出、审计保留策略
 
 **P2 — 规模化/商业化**
@@ -2616,7 +2624,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-8 运维基线（API/MCP 限流、Prometheus 指标/告警规则、自动备份与恢复演练），按 PRD §11.6.3 第 8 项推进。
+**下一轮建议**：P1-8b 自动备份与恢复演练（`make backup` / `make restore` + 定期策略 + smoke 校验）与告警规则（基于 Prometheus 指标）；之后进入 P1-9 数据治理（归档恢复、项目/租户导出、审计保留策略）。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

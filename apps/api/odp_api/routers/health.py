@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Request, Response, status
+from fastapi.responses import PlainTextResponse
 
 from odp_core.settings import get_settings
 from odp_db.session import check_database
@@ -42,6 +43,18 @@ def readyz(response: Response) -> dict[str, object]:
         "service": get_settings().service_name,
         "checks": {"database": "ok"},
     }
+
+
+@router.get("/metrics", include_in_schema=False)
+def metrics(request: Request) -> PlainTextResponse:
+    metrics = getattr(request.app.state, "metrics", None)
+    body = metrics.prometheus() if metrics is not None else "# ODP Core metrics unavailable\n"
+    return PlainTextResponse(body, media_type="text/plain; version=0.0.4")
+
+
+@router.get("/api/v1/metrics", include_in_schema=False)
+def metrics_v1(request: Request) -> PlainTextResponse:
+    return metrics(request)
 
 
 @router.get("/version")
