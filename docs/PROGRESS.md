@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **SAML 2.0 SSO（2026-11-24，§9.91，P1-7c）**：
+  - **依赖/迁移**：引入 `signxml`（与 `cryptography<46` 兼容组合）；新增 **0032_saml_configs**（租户 IdP 实体/SSO URL/证书/属性映射/默认角色/开关），刷新快照到 `0032`。
+  - **服务/API**：`SamlService` 配置管理、AuthnRequest 构造（DEFLATE + base64）、ACS 用 IdP 证书验证 XML 签名并校验 issuer/audience/时间窗，按属性 JIT 创建或更新成员与角色，签发标准会话并写 `saml.user_provisioned` 审计。新增 `GET/PUT/DELETE .../saml-config`、`GET .../auth/saml/authorize`、`POST .../auth/saml/acs`（OpenAPI 149 paths / 183 operations）。
+  - **Web**：Settings「企业身份」增加 SAML 配置表单；登录页增加按租户标识发起 SSO 的入口；BFF 将 ACS 返回的会话写入 httpOnly Cookie 并跳转首页。
+  - **验证**：新增 1 项 PG 端到端（生成自签证书 + 签名断言 → 配置/授权 URL/JIT 供给/审计）；全量 **709 passed**；ruff/mypy/schema/web lint/tsc/next build/alembic check 全绿；live 在 acme 配置 SAML 并截图 **68 SAML SSO 配置**，随后 `make demo-reset` 还原。
+
 - **SCIM 2.0 用户供给（2026-11-24，§9.90，P1-7b）**：
   - **模型/迁移**：新增 **0031_scim_tokens**（租户级 Bearer 令牌，仅存 SHA-256 摘要、前缀、最近使用/撤销时间），刷新快照到 `0031`。
   - **服务/API**：`ScimService` 管理令牌（创建/列表/撤销/解析）与用户（列表/创建或 upsert/读取/PATCH/停用），`userType` 映射租户角色，停用即时禁用成员与用户并写审计；新增 `GET/POST/DELETE /api/v1/tenants/{id}/scim-tokens` 与 SCIM 2.0 端点（OpenAPI 146 paths / 178 operations）。
@@ -2598,7 +2604,7 @@ npm run build
 - [x] 企业身份：SSO/SAML、SCIM、字段级脱敏
   - [x] P1-7a 字段级脱敏（敏感字段按角色掩码，覆盖列表/详情/导出）（§9.89）
   - [x] P1-7b SCIM 2.0 用户供给 + 租户令牌管理（§9.90，截图 67）
-  - [ ] P1-7c SAML SSO（外部 IdP 登录与 JIT 成员供给）
+  - [x] P1-7c SAML SSO（签名断言校验 + JIT 成员供给 + 角色映射）（§9.91，截图 68）
 - [ ] 运维基线：Prometheus/Grafana、告警、自动备份与恢复演练、API/MCP 限流
 - [ ] 数据治理：归档对象恢复、项目/租户导出、审计保留策略
 
@@ -2610,7 +2616,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-7c SAML SSO（SP-initiated 登录、IdP 元数据/证书配置、JIT 成员供给与角色映射），随后进入 P1-8 运维基线（API/MCP 限流、监控/告警、备份与恢复演练）。
+**下一轮建议**：P1-8 运维基线（API/MCP 限流、Prometheus 指标/告警规则、自动备份与恢复演练），按 PRD §11.6.3 第 8 项推进。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

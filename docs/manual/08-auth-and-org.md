@@ -146,6 +146,14 @@ curl -X POST "http://localhost:8000/api/v1/tenants/{tenant_id}/support-grants/{g
 
 ![SCIM 供给令牌](./images/67-scim-tokens.png)
 
+## SAML 2.0 SSO（P1）
+
+**Settings → 企业身份** 还可为每个租户配置一个 SAML IdP：SP 实体 ID、IdP SSO URL、IdP 实体 ID、签名证书 PEM、`email/role/displayName` 属性映射与默认角色。登录页提供「企业 SSO」入口，输入租户标识后由平台生成 AuthnRequest 并重定向到 IdP；IdP 的 SAMLResponse 回到 ACS 后，平台用配置证书验证 XML 数字签名、校验 issuer/audience/时间窗，并按断言属性 JIT 创建或更新租户成员与角色，最后签发标准 ODP 会话（Web BFF 将 token 写入 httpOnly Cookie）。
+
+![SAML SSO 配置](./images/68-saml-config.png)
+
+**API**：`GET/PUT/DELETE /api/v1/tenants/{id}/saml-config`、`GET /api/v1/auth/saml/authorize?tenant=<slug>`、`POST /api/v1/auth/saml/acs`（表单 `SAMLResponse` + `RelayState`）。
+
 ## 环境与版本
 
 工作台顶栏右侧的环境徽标展示**真实状态**，不再固定显示开发文案：

@@ -850,6 +850,33 @@ class ActionApprovalVote(Base):
     )
 
 
+class SamlConfig(TimestampMixin, Base):
+    """Tenant SAML IdP configuration for SP-initiated SSO."""
+
+    __tablename__ = "saml_configs"
+    __table_args__ = (UniqueConstraint("tenant_id", name="uq_saml_configs_tenant"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    entity_id: Mapped[str] = mapped_column(String(500), nullable=False)
+    sso_url: Mapped[str] = mapped_column(String(1000), nullable=False)
+    idp_entity_id: Mapped[str] = mapped_column(String(500), nullable=False)
+    certificate_pem: Mapped[str] = mapped_column(Text, nullable=False)
+    attribute_map: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
+    default_role: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="viewer", server_default="viewer"
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+
+
 class ScimToken(TimestampMixin, Base):
     """Tenant-scoped bearer credential for SCIM provisioning."""
 

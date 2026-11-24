@@ -33,6 +33,7 @@ from odp_api.routers import (
     projects,
     publish_proposals,
     queries,
+    saml,
     scim,
     search,
     semantic,
@@ -91,6 +92,7 @@ OPENAPI_TAGS = [
     {"name": "auth", "description": "Registration, email verification, login, session refresh/revocation, invitations, and OIDC."},
     {"name": "tenants", "description": "Tenant lifecycle, members, roles, cross-tenant isolation, and SCIM token management."},
     {"name": "scim", "description": "SCIM 2.0 user provisioning endpoints scoped by tenant bearer token."},
+    {"name": "saml", "description": "SAML 2.0 SP configuration and SP-initiated SSO."},
     {"name": "audit", "description": "Tenant-wide audit trail: filtered listing, facets, before/after, and CSV export."},
     {"name": "notifications", "description": "In-app notifications: approval to-dos/results, action and sync failures, unread badge, and mark-read."},
     {"name": "projects", "description": "Projects inside a tenant, including archival and limits."},
@@ -149,6 +151,8 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(scim.manage_router)
     app.include_router(scim.scim_router)
+    app.include_router(saml.manage_router)
+    app.include_router(saml.auth_router)
     app.include_router(tenants.router)
     app.include_router(projects.router)
     app.include_router(dev.router)

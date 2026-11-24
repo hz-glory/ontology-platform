@@ -1,3 +1,4 @@
+import { SamlConfigManager } from "@/components/settings/SamlConfigManager";
 import { ScimTokenManager } from "@/components/settings/ScimTokenManager";
 import { SettingsShell } from "@/components/settings/SettingsShell";
 import { getScimTokens, getSettingsTenant } from "@/lib/settings";
@@ -24,6 +25,7 @@ export default async function ScimPage({ params }: PageProps) {
           ；用户的角色映射为 tenant role（viewer / operator / builder / admin / owner），停用用户会即时撤销成员资格。
         </p>
         <ScimTokenManager tenantId={tenant.id} tokens={tokens} />
+        <SamlConfigManager tenantId={tenant.id} />
       </div>
     </SettingsShell>
   );

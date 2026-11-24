@@ -34,6 +34,7 @@ const SESSION_ISSUING = new Set([
   "refresh",
   "oidc/complete",
   "mfa/verify",
+  "saml/acs",
 ]);
 
 /** ``accept-invite`` wraps the token pair in ``session``; the others are flat.
@@ -83,13 +84,33 @@ function withSessionCookies(
   return response;
 }
 
+function withSessionRedirect(
+  request: NextRequest,
+  backend: Response,
+  payload: unknown,
+): NextResponse {
+  const tokens = extractTokens(payload);
+  const response = NextResponse.redirect(new URL("/", request.url), { status: 303 });
+  if (tokens) {
+    response.headers.append(
+      "Set-Cookie",
+      accessCookie(tokens.access_token, tokens.access_expires_in),
+    );
+    response.headers.append("Set-Cookie", refreshCookie(tokens.refresh_token));
+  }
+  return response;
+}
+
 async function forward(
   request: NextRequest,
   action: string,
   options: { method: "GET" | "POST"; bearerFrom?: string },
 ): Promise<Response> {
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
+    "Content-Type":
+      action === "saml/acs"
+        ? "application/x-www-form-urlencoded"
+        : "application/json",
   };
   const bearerSource =
     options.bearerFrom === "cookie" ? readCookie(request, ACCESS_COOKIE) : null;
@@ -121,6 +142,7 @@ const FORWARDED_POST_ACTIONS = new Set([
   "mfa/recovery-codes",
   "change-password",
   "oidc/bind",
+  "saml/acs",
 ]);
 
 /** Identity actions that need the user's bearer, not the MFA challenge token. */
@@ -172,6 +194,9 @@ async function handlePost(
     });
   }
   const payload = await backend.json();
+  if (action === "saml/acs") {
+    return withSessionRedirect(request, backend, payload);
+  }
   return withSessionCookies(backend, payload);
 }
 

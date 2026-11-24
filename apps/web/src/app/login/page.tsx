@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { SamlLoginButton } from "@/components/auth/SamlLoginButton";
 import { AuthCard } from "@/components/auth/AuthCard";
 import { LoginForm } from "@/components/auth/AuthForms";
 import { apiBaseUrl, apiPublicBaseUrl } from "@/lib/api";
@@ -67,6 +68,12 @@ export default async function LoginPage({ searchParams }: PageProps) {
             </a>
           </>
         ) : null}
+        <div className="flex items-center gap-3 text-xs text-ink/40">
+          <span className="h-px flex-1 bg-ink/10" />
+          或
+          <span className="h-px flex-1 bg-ink/10" />
+        </div>
+        <SamlLoginButton />
       </div>
     </AuthCard>
   );

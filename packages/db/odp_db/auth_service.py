@@ -39,6 +39,7 @@ from odp_core.enums import (
     SessionStatus,
     UserStatus,
 )
+from odp_core.ids import uuid7
 from odp_core.settings import Settings, get_settings
 from odp_db.email_service import EmailSender
 from odp_db.models import (
@@ -502,6 +503,37 @@ class AuthService:
         if grant is None:
             return None
         return grant.id, frozenset(grant.scopes or []), grant.expires_at
+
+    # -- SSO session issuance ----------------------------------------------
+
+    def issue_sso_session(
+        self,
+        user: User,
+        tenant_id: uuid.UUID,
+        *,
+        ip: str | None = None,
+    ) -> SessionIssued:
+        """Issue a normal session pair after an external IdP assertion."""
+
+        refresh_token = secrets.token_urlsafe(32)
+        session = AuthSession(
+            id=uuid7(),
+            user_id=user.id,
+            tenant_id=tenant_id,
+            refresh_token_hash=_sha256_hex(refresh_token),
+            expires_at=datetime.now(UTC) + timedelta(seconds=self.settings.jwt_refresh_ttl),
+            last_ip=ip,
+        )
+        self.session.add(session)
+        self.session.flush()
+        return self._issue_tokens(
+            session,
+            user,
+            tenant_id,
+            refresh_token=refresh_token,
+            audit=True,
+            ip=ip,
+        )
 
     def refresh(self, refresh_token: str) -> SessionIssued:
         digest = _sha256_hex(refresh_token)

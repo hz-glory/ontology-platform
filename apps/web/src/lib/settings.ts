@@ -71,6 +71,16 @@ export type SettingsWebhookDelivery = {
   dlq: boolean;
 };
 
+export type SamlConfig = {
+  entityId: string;
+  ssoUrl: string;
+  idpEntityId: string;
+  certificateFingerprint: string;
+  attributeMap: Record<string, string>;
+  defaultRole: string;
+  enabled: boolean;
+};
+
 export type ScimToken = {
   id: string;
   name: string;
