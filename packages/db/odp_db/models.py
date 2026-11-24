@@ -850,6 +850,33 @@ class ActionApprovalVote(Base):
     )
 
 
+class ScimToken(TimestampMixin, Base):
+    """Tenant-scoped bearer credential for SCIM provisioning."""
+
+    __tablename__ = "scim_tokens"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_scim_tokens_token_hash"),
+        Index("ix_scim_tokens_tenant", "tenant_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class ApprovalDelegation(TimestampMixin, Base):
     """Bounded approval authority transfer between tenant members."""
 

@@ -140,6 +140,12 @@ curl -X POST "http://localhost:8000/api/v1/tenants/{tenant_id}/support-grants/{g
 
 **验证**：PG 端到端用同一 Order 对象分别以 operator 与 owner 身份读取，确认前者得到掩码、后者得到原值。
 
+## SCIM 2.0 用户供给（P1）
+
+**Settings → 企业身份** 由 owner/admin 创建租户级 SCIM Bearer 令牌（只存 SHA-256 摘要，明文仅显示一次），在 IdP 配置基础 URL `https://<host>/scim/v2`。服务端提供 `GET /scim/v2/ServiceProviderConfig`、`GET/POST /scim/v2/Users`、`GET/PATCH/DELETE /scim/v2/Users/{id}`；`userName` 作为登录邮箱，`userType` 映射租户角色，`active:false` / DELETE 会即时停用成员资格并撤销会话。所有供给操作写租户审计。
+
+![SCIM 供给令牌](./images/67-scim-tokens.png)
+
 ## 环境与版本
 
 工作台顶栏右侧的环境徽标展示**真实状态**，不再固定显示开发文案：

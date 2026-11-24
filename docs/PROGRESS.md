@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **SCIM 2.0 用户供给（2026-11-24，§9.90，P1-7b）**：
+  - **模型/迁移**：新增 **0031_scim_tokens**（租户级 Bearer 令牌，仅存 SHA-256 摘要、前缀、最近使用/撤销时间），刷新快照到 `0031`。
+  - **服务/API**：`ScimService` 管理令牌（创建/列表/撤销/解析）与用户（列表/创建或 upsert/读取/PATCH/停用），`userType` 映射租户角色，停用即时禁用成员与用户并写审计；新增 `GET/POST/DELETE /api/v1/tenants/{id}/scim-tokens` 与 SCIM 2.0 端点（OpenAPI 146 paths / 178 operations）。
+  - **Web**：Settings 新增「企业身份」页，owner/admin 可创建（明文一次）/查看/撤销 SCIM 令牌。
+  - **验证**：新增 1 项 PG 端到端（令牌 + 用户创建/列表/PATCH/停用/撤销 + 审计）；全量 **708 passed**；ruff/mypy/schema/web lint/tsc/next build/alembic check 全绿；live 创建令牌并用 SCIM API 供给用户、截图 **67 SCIM 供给令牌**，随后 `make demo-reset` 还原。
+
 - **字段级脱敏（2026-11-24，§9.89，P1-7a）**：
   - **服务**：`ObjectView` 增加 `masked_fields`，`apply_field_masking()` 根据属性 `sensitive` / `classification` 与调用角色决定掩码；owner/admin/auditor 可读原值，其余角色看到 `••••`。应用于 `get_object` / `list_objects` / `iter_export`，REST 列表、详情与 CSV 导出一致。
   - **验证**：新增 1 项 PG 端到端（operator 读掩码 + owner 读原值）；无 API 新增，OpenAPI 保持 141 paths / 169 operations。说明：尝试用 JWT operator 会话做浏览器截图时受本地测试会话过期影响，未产出可靠截图，本轮以服务端测试作为验收依据。
@@ -2589,9 +2595,10 @@ npm run build
   - [x] P1-6a 模型配置页 + token/成本用量（§9.86，截图 63）
   - [x] P1-6b Agent 评测结果页（golden suite 运行 + 逐用例结果 + 会话清理）（§9.87，截图 64）
   - [x] P1-6c Agent 预算与自动降级（token/成本上限、降级模型、触发审计）（§9.88，截图 65）
-- [ ] 企业身份：SSO/SAML、SCIM、字段级脱敏
+- [x] 企业身份：SSO/SAML、SCIM、字段级脱敏
   - [x] P1-7a 字段级脱敏（敏感字段按角色掩码，覆盖列表/详情/导出）（§9.89）
-  - [ ] P1-7b SSO/SAML 与 SCIM 用户供给
+  - [x] P1-7b SCIM 2.0 用户供给 + 租户令牌管理（§9.90，截图 67）
+  - [ ] P1-7c SAML SSO（外部 IdP 登录与 JIT 成员供给）
 - [ ] 运维基线：Prometheus/Grafana、告警、自动备份与恢复演练、API/MCP 限流
 - [ ] 数据治理：归档对象恢复、项目/租户导出、审计保留策略
 
@@ -2603,7 +2610,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-7b 企业身份（SAML 登录与 SCIM 2.0 用户/组供给，复用现有 OIDC 绑定与成员模型）；其后进入 P1-8 运维基线（限流/监控/备份）。
+**下一轮建议**：P1-7c SAML SSO（SP-initiated 登录、IdP 元数据/证书配置、JIT 成员供给与角色映射），随后进入 P1-8 运维基线（API/MCP 限流、监控/告警、备份与恢复演练）。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

@@ -48,6 +48,13 @@ export type ApprovalDelegation = {
   active: boolean;
 };
 
+export async function getScimTokens(tenantId: string): Promise<ScimToken[]> {
+  const payload = await settingsGet<{ items: ScimToken[] }>(
+    `/api/v1/tenants/${tenantId}/scim-tokens`,
+  );
+  return payload.items;
+}
+
 export type SettingsWebhookDelivery = {
   id: string;
   subscriptionId: string;
@@ -62,6 +69,15 @@ export type SettingsWebhookDelivery = {
   createdAt: string;
   updatedAt: string;
   dlq: boolean;
+};
+
+export type ScimToken = {
+  id: string;
+  name: string;
+  prefix: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
 };
 
 export type SettingsGroup = {

@@ -18,6 +18,7 @@ from odp_db.api_key_service import ApiKeyServiceError
 from odp_db.auth_service import AuthServiceError
 from odp_db.notification_service import NotificationServiceError
 from odp_db.ontology_service import OntologyServiceError
+from odp_db.scim_service import ScimError
 from odp_db.support_grant_service import SupportGrantError
 from odp_db.webhook_service import WebhookServiceError
 
@@ -77,6 +78,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(NotificationServiceError, notification_error_handler)
     app.add_exception_handler(SupportGrantError, support_grant_error_handler)
     app.add_exception_handler(WebhookServiceError, webhook_error_handler)
+    app.add_exception_handler(ScimError, scim_error_handler)
     app.add_exception_handler(RequestValidationError, request_validation_error_handler)
     app.add_exception_handler(StarletteHTTPException, http_error_handler)
     app.add_exception_handler(Exception, unhandled_error_handler)
@@ -172,6 +174,19 @@ async def webhook_error_handler(request: Request, exc: Exception) -> JSONRespons
         code=exc.code,
         message=exc.message,
         details=exc.details,
+    )
+
+
+async def scim_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, ScimError)
+    return JSONResponse(
+        status_code=exc.status,
+        content={
+            "schemas": ["urn:ietf:params:scim:api:messages:2.0:Error"],
+            "detail": exc.detail,
+            "scimType": exc.scim_type,
+            "status": str(exc.status),
+        },
     )
 
 

@@ -19,6 +19,7 @@ type SettingsNavProps = {
     | "webhooks"
     | "outbox"
     | "sync"
+    | "scim"
     | "account";
 };
 
@@ -33,6 +34,7 @@ const NAV_ITEMS: Array<{ key: SettingsNavProps["active"]; label: string; href: (
   { key: "webhooks", label: "Webhook", href: (slug) => `/w/${slug}/settings/webhooks` },
   { key: "outbox", label: "集成健康", href: (slug) => `/w/${slug}/settings/outbox` },
   { key: "sync", label: "同步健康", href: (slug) => `/w/${slug}/settings/sync` },
+  { key: "scim", label: "企业身份", href: (slug) => `/w/${slug}/settings/scim` },
   { key: "account", label: "我的账号", href: (slug) => `/w/${slug}/settings/account` },
 ];
 

@@ -33,6 +33,7 @@ from odp_api.routers import (
     projects,
     publish_proposals,
     queries,
+    scim,
     search,
     semantic,
     tenants,
@@ -88,7 +89,8 @@ OPENAPI_TAGS = [
     {"name": "mcp", "description": "Model Context Protocol tool registry for the agent runtime."},
     {"name": "agent", "description": "Copilot threads and streaming turns with tool traces, citations, and action proposals."},
     {"name": "auth", "description": "Registration, email verification, login, session refresh/revocation, invitations, and OIDC."},
-    {"name": "tenants", "description": "Tenant lifecycle, members, roles, and cross-tenant isolation."},
+    {"name": "tenants", "description": "Tenant lifecycle, members, roles, cross-tenant isolation, and SCIM token management."},
+    {"name": "scim", "description": "SCIM 2.0 user provisioning endpoints scoped by tenant bearer token."},
     {"name": "audit", "description": "Tenant-wide audit trail: filtered listing, facets, before/after, and CSV export."},
     {"name": "notifications", "description": "In-app notifications: approval to-dos/results, action and sync failures, unread badge, and mark-read."},
     {"name": "projects", "description": "Projects inside a tenant, including archival and limits."},
@@ -145,6 +147,8 @@ def create_app() -> FastAPI:
     app.include_router(mcp.router)
     app.include_router(agent.router)
     app.include_router(auth.router)
+    app.include_router(scim.manage_router)
+    app.include_router(scim.scim_router)
     app.include_router(tenants.router)
     app.include_router(projects.router)
     app.include_router(dev.router)
