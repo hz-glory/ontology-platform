@@ -50,6 +50,7 @@ from odp_core.enums import (
     ActorType,
     OntologyVersionStatus,
     ProjectStatus,
+    Role,
 )
 from odp_db.models import (
     AuditEvent,
@@ -356,6 +357,7 @@ class ObjectView:
     deleted_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    masked_fields: tuple[str, ...] = ()
 
     @classmethod
     def from_record(cls, record: ObjectRecord) -> ObjectView:
@@ -372,12 +374,16 @@ class ObjectView:
         )
 
     def to_dict(self) -> dict[str, Any]:
+        data = copy.deepcopy(self.data)
+        for key in self.masked_fields:
+            if key in data:
+                data[key] = "••••"
         return {
             "id": str(self.id),
             "objectType": self.object_type,
             "primaryKey": self.primary_key,
             "title": self.title,
-            "data": copy.deepcopy(self.data),
+            "data": data,
             "revision": self.revision,
             "deletedAt": _isoformat(self.deleted_at),
             "createdAt": _isoformat(self.created_at),
@@ -1217,6 +1223,42 @@ def apply_derived_properties(
     return resolved
 
 
+def _sensitive_fields(config: dict[str, Any]) -> tuple[str, ...]:
+    properties = _property_map(config)
+    fields: list[str] = []
+    for name, property_config in properties.items():
+        if not isinstance(property_config, dict):
+            continue
+        classification = property_config.get("classification")
+        if property_config.get("sensitive") is True or classification in {
+            "confidential",
+            "restricted",
+        }:
+            fields.append(str(name))
+    return tuple(fields)
+
+
+def _can_read_sensitive(principal: Principal) -> bool:
+    return bool(
+        principal.roles.intersection(MANAGER_ROLES) or Role.AUDITOR in principal.roles
+    )
+
+
+def apply_field_masking(
+    view: ObjectView,
+    config: dict[str, Any],
+    principal: Principal,
+) -> ObjectView:
+    """Mask sensitive property values for principals without a privileged role."""
+
+    if _can_read_sensitive(principal):
+        return view
+    masked = _sensitive_fields(config)
+    if not masked:
+        return view
+    return replace(view, masked_fields=masked)
+
+
 def apply_view_derived(view: ObjectView, config: dict[str, Any]) -> ObjectView:
     """Return a view with read-time derived properties merged into its data."""
 
@@ -1653,7 +1695,11 @@ class ObjectService:
         )
         return ObjectPage(
             items=tuple(
-                apply_view_derived(ObjectView.from_record(row), type_index.config_json)
+                apply_field_masking(
+                    apply_view_derived(ObjectView.from_record(row), type_index.config_json),
+                    type_index.config_json,
+                    principal,
+                )
                 for row in rows
             ),
             total=int(total or 0),
@@ -1695,13 +1741,14 @@ class ObjectService:
             .order_by(*order_by)
             .execution_options(yield_per=_EXPORT_BATCH)
         )
-        return self._export_rows(statement, type_index.config_json, selected)
+        return self._export_rows(statement, type_index.config_json, selected, principal)
 
     def _export_rows(
         self,
         statement: Select[Any],
         type_config: dict[str, Any],
         columns: Sequence[str],
+        principal: Principal,
     ) -> Iterator[str]:
         primary_key = str(type_config.get("primaryKey") or "")
         title_key = str(type_config.get("titleKey") or primary_key)
@@ -1721,7 +1768,11 @@ class ObjectService:
 
         record: ObjectRecord
         for record in self.session.execute(statement).scalars():
-            view = apply_view_derived(ObjectView.from_record(record), type_config)
+            view = apply_field_masking(
+                apply_view_derived(ObjectView.from_record(record), type_config),
+                type_config,
+                principal,
+            )
             row: list[Any] = [view.primary_key]
             if include_title:
                 row.append(view.title)
@@ -2138,9 +2189,13 @@ class ObjectService:
         version = self._require_published(project)
         type_index = self._object_type_index(version, object_type)
         record = self._active_record(project.id, object_type, primary_key)
-        return apply_view_derived(
-            ObjectView.from_record(record),
+        return apply_field_masking(
+            apply_view_derived(
+                ObjectView.from_record(record),
+                type_index.config_json,
+            ),
             type_index.config_json,
+            principal,
         )
 
     def list_links(

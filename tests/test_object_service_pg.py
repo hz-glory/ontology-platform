@@ -1045,3 +1045,36 @@ def test_publish_guard_blocks_link_type_removal_until_links_are_deleted(
             project_context.principal,
         )
         assert published.published.version == 2
+
+
+def test_sensitive_properties_are_masked_for_non_privileged_roles(
+    project_context,
+) -> None:
+    with _session() as session:
+        ObjectService(session).create_object(
+            project_context.project_id,
+            "Order",
+            _order_data("O-MASK", "ORD-MASK"),
+            project_context.principal,
+            idempotency_key="mask-demo-1",
+        )
+
+    operator = Principal(
+        subject="object-operator",
+        actor_type=ActorType.DEVELOPMENT,
+        roles=frozenset({Role.OPERATOR}),
+        tenant_id=project_context.tenant_id,
+        is_development=True,
+    )
+    with _session() as session:
+        masked = ObjectService(session).get_object(
+            project_context.project_id, "Order", "O-MASK", operator
+        )
+    assert masked.to_dict()["data"]["totalAmount"] == "••••"
+    assert masked.to_dict()["data"]["orderNumber"] == "ORD-MASK"
+
+    with _session() as session:
+        raw = ObjectService(session).get_object(
+            project_context.project_id, "Order", "O-MASK", project_context.principal
+        )
+    assert raw.data["totalAmount"] == {"amount": "120.00", "currency": "CNY"}

@@ -134,6 +134,12 @@ curl -X POST "http://localhost:8000/api/v1/tenants/{tenant_id}/support-grants/{g
 
 **API**：`GET/POST /api/v1/tenants/{tenant_id}/approval-delegations`、`DELETE /api/v1/tenants/{tenant_id}/approval-delegations/{id}`。开发模式没有真实用户，接口返回 `APPROVAL_DELEGATION_REAL_USER_REQUIRED`。
 
+## 字段级脱敏
+
+本体属性可声明 `sensitive: true` 或 `classification: confidential|restricted`。对象列表、详情与 CSV 导出在返回给非特权角色（operator/builder/viewer）时会把这些字段替换为 `••••`；owner/admin 与 auditor 仍可读原值。搜索与分面早已排除敏感属性，因此脱敏后不会被绕过。脱敏在 service 层完成，REST、导出与调用同一 service 的入口行为一致。
+
+**验证**：PG 端到端用同一 Order 对象分别以 operator 与 owner 身份读取，确认前者得到掩码、后者得到原值。
+
 ## 环境与版本
 
 工作台顶栏右侧的环境徽标展示**真实状态**，不再固定显示开发文案：
