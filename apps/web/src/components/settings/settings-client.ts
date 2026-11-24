@@ -47,8 +47,8 @@ export function apiPatch(path: string, body: unknown) {
   return request(path, { method: "PATCH", body });
 }
 
-export function apiPut(path: string, body: unknown) {
-  return request(path, { method: "PUT", body });
+export function apiPut(path: string, body: unknown, ifMatch?: string) {
+  return request(path, { method: "PUT", body, ifMatch });
 }
 
 export function apiDelete(path: string) {

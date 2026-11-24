@@ -23,6 +23,8 @@ from odp_db.agent_service import (
     AgentTurnResult,
     ModelConfigPatch,
     ModelConfigView,
+    ModelUsageItemView,
+    ModelUsageView,
 )
 
 
@@ -150,6 +152,41 @@ class FakeAgentService:
             configured=True,
         )
 
+    def model_usage(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        days: int = 30,
+    ) -> ModelUsageView:
+        self.calls["model_usage"] = (project_id, principal, days)
+        return ModelUsageView(
+            days=days,
+            totals={
+                "calls": 1,
+                "succeeded": 1,
+                "failed": 0,
+                "promptTokens": 100,
+                "completionTokens": 50,
+                "totalTokens": 150,
+                "costUsd": 0.0015,
+            },
+            models=(
+                ModelUsageItemView(
+                    provider="mock",
+                    model="mock-model",
+                    calls=1,
+                    succeeded=1,
+                    failed=0,
+                    prompt_tokens=100,
+                    completion_tokens=50,
+                    total_tokens=150,
+                    cost_usd=0.0015,
+                    avg_latency_ms=120,
+                ),
+            ),
+        )
+
     def list_threads(
         self, project_id: uuid.UUID, principal: Principal
     ) -> tuple[AgentThreadView, ...]:
@@ -225,6 +262,20 @@ def test_model_config_get_and_update(client: TestClient) -> None:
     assert patch.provider == "openai"
     assert patch.max_steps == 4
     assert revision == 0
+
+
+def test_model_usage_endpoint(client: TestClient) -> None:
+    project_id = uuid.uuid4()
+    service = FakeAgentService(project_id)
+    _override(client, service)
+
+    response = client.get(f"/api/v1/projects/{project_id}/model-usage?days=7")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["days"] == 7
+    assert payload["totals"]["totalTokens"] == 150
+    assert payload["models"][0]["provider"] == "mock"
+    assert service.calls["model_usage"][2] == 7
 
 
 def test_agent_thread_lifecycle(client: TestClient) -> None:

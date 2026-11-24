@@ -9,15 +9,16 @@ agent cannot approve it.
 
 from __future__ import annotations
 
+import copy
 import json
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from odp_core.auth import Principal, require_role
@@ -180,6 +181,48 @@ class ModelConfigView:
             "updatedBy": self.updated_by,
             "createdAt": self.created_at.isoformat() if self.created_at else None,
             "updatedAt": self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ModelUsageItemView:
+    provider: str
+    model: str
+    calls: int
+    succeeded: int
+    failed: int
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    cost_usd: float
+    avg_latency_ms: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "provider": self.provider,
+            "model": self.model,
+            "calls": self.calls,
+            "succeeded": self.succeeded,
+            "failed": self.failed,
+            "promptTokens": self.prompt_tokens,
+            "completionTokens": self.completion_tokens,
+            "totalTokens": self.total_tokens,
+            "costUsd": round(self.cost_usd, 6),
+            "avgLatencyMs": self.avg_latency_ms,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ModelUsageView:
+    days: int
+    totals: dict[str, Any]
+    models: tuple[ModelUsageItemView, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "days": self.days,
+            "totals": copy.deepcopy(self.totals),
+            "models": [item.to_dict() for item in self.models],
         }
 
 
@@ -352,6 +395,60 @@ class AgentService:
         project = self._project(project_id, principal)
         record = self._config_record(project.id)
         return _config_view(project, record)
+
+    def model_usage(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        days: int = 30,
+    ) -> ModelUsageView:
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+        window_days = max(1, min(days, 365))
+        since = datetime.now(UTC) - timedelta(days=window_days)
+        rows = self.session.execute(
+            select(
+                ModelCall.provider,
+                ModelCall.model,
+                func.count(ModelCall.id).label("calls"),
+                func.count(ModelCall.id).filter(ModelCall.status == "succeeded").label("succeeded"),
+                func.count(ModelCall.id).filter(ModelCall.status == "failed").label("failed"),
+                func.coalesce(func.sum(ModelCall.prompt_tokens), 0).label("prompt_tokens"),
+                func.coalesce(func.sum(ModelCall.completion_tokens), 0).label("completion_tokens"),
+                func.coalesce(func.sum(ModelCall.total_tokens), 0).label("total_tokens"),
+                func.coalesce(func.sum(ModelCall.cost_usd), 0.0).label("cost_usd"),
+                func.coalesce(func.avg(ModelCall.latency_ms), 0.0).label("avg_latency_ms"),
+            )
+            .where(ModelCall.project_id == project.id, ModelCall.created_at >= since)
+            .group_by(ModelCall.provider, ModelCall.model)
+            .order_by(func.sum(ModelCall.cost_usd).desc())
+        ).all()
+        items = tuple(
+            ModelUsageItemView(
+                provider=row.provider,
+                model=row.model,
+                calls=int(row.calls or 0),
+                succeeded=int(row.succeeded or 0),
+                failed=int(row.failed or 0),
+                prompt_tokens=int(row.prompt_tokens or 0),
+                completion_tokens=int(row.completion_tokens or 0),
+                total_tokens=int(row.total_tokens or 0),
+                cost_usd=float(row.cost_usd or 0.0),
+                avg_latency_ms=int(row.avg_latency_ms or 0),
+            )
+            for row in rows
+        )
+        totals = {
+            "calls": sum(item.calls for item in items),
+            "succeeded": sum(item.succeeded for item in items),
+            "failed": sum(item.failed for item in items),
+            "promptTokens": sum(item.prompt_tokens for item in items),
+            "completionTokens": sum(item.completion_tokens for item in items),
+            "totalTokens": sum(item.total_tokens for item in items),
+            "costUsd": round(sum(item.cost_usd for item in items), 6),
+        }
+        return ModelUsageView(days=window_days, totals=totals, models=items)
 
     def update_model_config(
         self,

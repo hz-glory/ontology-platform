@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **模型配置与用量页（2026-11-24，§9.86，P1-6a）**：
+  - **服务/API**：`AgentService.model_usage()` 按 provider/model 汇总近 N 天 `model_calls` 的调用、成功/失败、token、成本与平均延迟；新增 `GET /api/v1/projects/{id}/model-usage?days=`（OpenAPI 140 paths / 168 operations）。现有 `GET/PUT .../model-config` 继续提供配置读写。
+  - **Web**：Ontology 新增「模型与用量」页：表单式编辑提供方/模型/Base URL/密钥引用/步骤/token/温度/单价/开关（If-Match revision），下方展示近 30 天总量卡片与按模型明细表。
+  - **验证**：新增 1 项 API 端点测试；全量 **704 passed**；ruff/mypy/schema/web lint/tsc/next build/alembic check 全绿；live 在 acme/manufacturing-demo 验证页面并截图 **63 模型配置与 token/成本用量**。无迁移/快照变更。
+
 - **FDE 待客户发布提案（2026-11-24，§9.85，P1-5）**：
   - **模型/迁移**：新增 **0029_ontology_publish_proposals**（不可变草稿快照、变更摘要、状态、提交人/授权标记、决策人与发布时间）；`make demo-snapshot` 刷新 meta 到 `0029`。
   - **服务/API**：`OntologyService.submit_publish_proposal()`（builder 或 `ontology:write_draft` 支持授权，提交时校验 pack 与发布兼容性并计算 diff）；`list/get/decide_publish_proposal()`（仅 owner/admin 决策，批准时发布提案快照并写 `publishedVersion`，驳回不修改草稿；草稿 revision 漂移返回 409 `PUBLISH_PROPOSAL_DRAFT_CHANGED`）。提交/批准/驳回均写审计。新增 4 paths / 5 operations（OpenAPI 139 paths / 167 operations）。
@@ -2567,6 +2572,8 @@ npm run build
 - [x] FDE 交付：草稿「提交待客户发布」提案 + 变更摘要 + 客户批准/驳回
   - [x] P1-5 待发布提案 + 快照/变更摘要 + 批准发布/驳回 + 审计（§9.85，截图 61/62）
 - [ ] AI 运营：模型配置页、token/成本用量、Agent 预算与自动降级、评测结果页
+  - [x] P1-6a 模型配置页 + token/成本用量（§9.86，截图 63）
+  - [ ] P1-6b Agent 预算/自动降级 + 评测结果页
 - [ ] 企业身份：SSO/SAML、SCIM、字段级脱敏
 - [ ] 运维基线：Prometheus/Grafana、告警、自动备份与恢复演练、API/MCP 限流
 - [ ] 数据治理：归档对象恢复、项目/租户导出、审计保留策略
@@ -2579,7 +2586,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-6 AI 运营（模型配置页、token/成本用量、Agent 预算与自动降级、评测结果页），按 PRD §11.6.3 第 6 项推进。
+**下一轮建议**：P1-6b Agent 预算与自动降级（按项目配置 token/成本上限、触发降级/停用并写审计）+ 评测结果页（golden suite 报告可视化）。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

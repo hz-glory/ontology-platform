@@ -7,10 +7,10 @@ import queue
 import threading
 from collections.abc import Generator
 from queue import SimpleQueue
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from fastapi.responses import StreamingResponse
 
 from odp_api.agent_schemas import (
@@ -24,6 +24,7 @@ from odp_api.agent_schemas import (
     AgentTurnResponse,
     ModelConfigResponse,
     ModelConfigUpdateRequest,
+    ModelUsageResponse,
 )
 from odp_api.dependencies import AgentServiceDep, PrincipalDep, SessionDep, ZeroAllowedRevision
 from odp_api.errors import ERROR_RESPONSES
@@ -78,6 +79,19 @@ def update_model_config_endpoint(
     )
     _set_revision_etag(response, view.revision)
     return ModelConfigResponse(**view.to_dict())
+
+
+@router.get(
+    "/projects/{project_id}/model-usage",
+    response_model=ModelUsageResponse,
+)
+def model_usage_endpoint(
+    project_id: UUID,
+    principal: PrincipalDep,
+    service: AgentServiceDep,
+    days: Annotated[int, Query(ge=1, le=365)] = 30,
+) -> ModelUsageResponse:
+    return ModelUsageResponse(**service.model_usage(project_id, principal, days=days).to_dict())
 
 
 @router.get(

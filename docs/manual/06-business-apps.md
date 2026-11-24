@@ -46,4 +46,14 @@
 
 Copilot 的回答质量依赖本体与数据质量；它的一切动作都走第 05 章的治理路径。
 
+## 模型与用量（AI 运营）
+
+每个项目在 **Ontology · 模型与用量** 自助查看和调整 Copilot / Agent 的模型：提供方（mock / OpenAI 兼容）、模型名、Base URL、密钥引用名、超时、最大步骤、最大输出 token、温度、输入/输出单价与启用开关；保存带 If-Match revision，密钥只保存引用名不显示明文。
+
+同页汇总近 30 天的 `model_calls`：调用次数、成功/失败、输入/输出 token、成本 USD、平均延迟，并按 provider/model 分组。这些数据来自每次Agent调用的遥测记录，可与对象审计交叉核对。
+
+![模型配置与 token/成本用量](./images/63-model-operations.png)
+
+**API**：`GET/PUT /api/v1/projects/{id}/model-config`（PUT 带 `If-Match`）、`GET /api/v1/projects/{id}/model-usage?days=30`。
+
 下一章：[07 集成中心](./07-integrations.md)。

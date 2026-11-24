@@ -994,6 +994,53 @@ export type SyncRunListResponse = {
   offset: number;
 };
 
+export type ProjectModelConfig = {
+  id: string | null;
+  projectId: string;
+  provider: string;
+  model: string;
+  baseUrl: string | null;
+  secretRef: string | null;
+  timeoutSeconds: number;
+  maxSteps: number;
+  maxOutputTokens: number;
+  temperature: number;
+  inputCostPerMillion: number;
+  outputCostPerMillion: number;
+  enabled: boolean;
+  revision: number;
+  configured: boolean;
+  secretConfigured: boolean;
+  updatedBy: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+export type ModelUsage = {
+  days: number;
+  totals: {
+    calls: number;
+    succeeded: number;
+    failed: number;
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    costUsd: number;
+  };
+  models: Array<{
+    provider: string;
+    model: string;
+    calls: number;
+    succeeded: number;
+    failed: number;
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    costUsd: number;
+    avgLatencyMs: number;
+  }>;
+};
+
 export type SyncFailure = SyncRun & {
   projectName: string;
   mappingName: string;
@@ -1109,6 +1156,33 @@ export async function fetchObjectTypes(projectId: string): Promise<ObjectTypeLis
 export async function fetchLinkTypes(projectId: string): Promise<LinkTypeListResponse> {
   return requestJson<LinkTypeListResponse>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/link-types`,
+  );
+}
+
+export async function fetchProjectModelConfig(projectId: string): Promise<ProjectModelConfig> {
+  return requestJson<ProjectModelConfig>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/model-config`,
+  );
+}
+
+export async function updateProjectModelConfig(
+  projectId: string,
+  revision: number,
+  body: Partial<ProjectModelConfig>,
+): Promise<ProjectModelConfig> {
+  return requestJson<ProjectModelConfig>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/model-config`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "If-Match": `"${revision}"` },
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+export async function fetchModelUsage(projectId: string, days = 30): Promise<ModelUsage> {
+  return requestJson<ModelUsage>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/model-usage?days=${days}`,
   );
 }
 

@@ -47,6 +47,25 @@ class ModelConfigResponse(ApiModel):
     updated_at: datetime | None = None
 
 
+class ModelUsageItemResponse(ApiModel):
+    provider: str
+    model: str
+    calls: int
+    succeeded: int
+    failed: int
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    cost_usd: float
+    avg_latency_ms: int
+
+
+class ModelUsageResponse(ApiModel):
+    days: int
+    totals: dict[str, Any]
+    models: list[ModelUsageItemResponse] = Field(default_factory=list)
+
+
 class AgentThreadCreateRequest(ApiModel):
     title: str | None = Field(default=None, max_length=255)
 
