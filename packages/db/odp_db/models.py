@@ -165,6 +165,54 @@ class OntologyVersion(TimestampMixin, Base):
     )
 
 
+class OntologyPublishProposal(TimestampMixin, Base):
+    """Immutable FDE draft snapshot awaiting customer publish decision."""
+
+    __tablename__ = "ontology_publish_proposals"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected')",
+            name="ck_ontology_publish_proposals_status",
+        ),
+        Index(
+            "ix_ontology_publish_proposals_project_status",
+            "project_id",
+            "status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    draft_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    change_summary: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending", server_default="pending"
+    )
+    submitted_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    submitted_by_actor_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    grant_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("support_grants.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    published_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
 class ObjectTypeIndex(Base):
     """Query index derived from a published ontology version."""
 

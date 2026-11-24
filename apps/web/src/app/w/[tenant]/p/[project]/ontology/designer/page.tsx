@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { SubmitPublishProposalButton } from "@/components/ontology/SubmitPublishProposalButton";
 import { OntologyDesigner } from "@/components/ontology/designer/OntologyDesigner";
 import { Badge, EmptyState, PageHeader } from "@/components/ontology/ui";
 import { fetchDraft, isApiError } from "@/lib/api";
@@ -76,6 +77,11 @@ export default async function OntologyDesignerPage({ params }: DesignerPageProps
               <Badge tone="warning">开发模式</Badge>
             )}
             <Badge tone="accent">If-Match revision</Badge>
+            <SubmitPublishProposalButton
+              tenant={context.tenant.slug}
+              project={context.project.slug}
+              projectId={context.project.id}
+            />
             <Link
               href={`${basePath}/editor`}
               className="rounded-lg border border-ink/10 bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-ink/5"

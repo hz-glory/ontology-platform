@@ -31,6 +31,7 @@ from odp_api.routers import (
     ontology,
     outbox,
     projects,
+    publish_proposals,
     queries,
     search,
     semantic,
@@ -128,6 +129,7 @@ def create_app() -> FastAPI:
     app.include_router(notifications.router)
     app.include_router(delegations.router)
     app.include_router(ontology.router)
+    app.include_router(publish_proposals.router)
     app.include_router(objects.router)
     app.include_router(object_sets.router)
     app.include_router(kpis.router)

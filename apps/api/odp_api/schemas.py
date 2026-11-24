@@ -314,6 +314,34 @@ class ActionApprovalResponse(ApiModel):
     votes: list[ActionApprovalVoteResponse] = Field(default_factory=list)
 
 
+class PublishProposalResponse(ApiModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    draft_revision: int
+    status: str
+    submitted_by: str
+    submitted_by_actor_type: str
+    note: str | None = None
+    decision_note: str | None = None
+    decided_at: datetime | None = None
+    published_version: int | None = None
+    change_summary: dict[str, Any]
+    created_at: datetime
+    grant_id: uuid.UUID | None = None
+
+
+class PublishProposalListResponse(ApiModel):
+    items: list[PublishProposalResponse]
+
+
+class SubmitPublishProposalRequest(ApiModel):
+    note: str | None = Field(default=None, max_length=2048)
+
+
+class DecidePublishProposalRequest(ApiModel):
+    note: str | None = Field(default=None, max_length=2048)
+
+
 class ActionCompensationEligibilityResponse(ApiModel):
     action: str | None = None
     window: str | None = None

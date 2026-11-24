@@ -75,14 +75,14 @@
 1. **收到邀请**：客户管理员在 Settings → 支持授权里为你创建授权；你还没有账号时，管理员会拿到一条邀请令牌发给你。
 2. **接受邀请**：打开注册链接（或 `/invite` 页）→ 设置密码 → 自动进入客户租户（viewer 角色）并绑定授权。已有账号时，管理员直接创建授权，你登录即生效。
 3. **登录后**：工作台与设置页顶部有一条持续显示的**支持授权模式**横幅——你的身份（fde_support）、授权范围、到期时间一目了然。
-4. **你能做的**（取决于授权作用域）：`project:read` 浏览项目数据与对象审计时间线；`ontology:write_draft` 改本体**草稿**；`data:import` 跑 CSV 导入（当前走 REST）；`actions:execute` 执行/补偿动作。
-5. **你不能做的**（无论授权怎么开）：发布本体、创建/修改对象数据、邀请成员、创建 API Key、管理组——这些永远需要正式角色。
+4. **你能做的**（取决于授权作用域）：`project:read` 浏览项目数据与对象审计时间线；`ontology:write_draft` 改本体**草稿**，并在设计器/YAML 编辑器点「提交待客户发布」把草稿快照与变更摘要送审；`data:import` 跑 CSV 导入（当前走 REST）；`actions:execute` 执行/补偿动作。
+5. **你不能做的**（无论授权怎么开）：发布本体、创建/修改对象数据、邀请成员、创建 API Key、管理组——这些永远需要正式角色。提交提案后由客户 owner/admin 在「待发布提案」页批准并发布或驳回。
 6. **你的留痕**：每一步操作在审计里以 `fde_support` 身份 + `grantId` 记录，客户随时可查。
 7. **到期或撤销**：授权到期由后台任务自动过期（惰性校验保证即时拒绝）；客户点撤销时你的会话**当场失效**（下一个请求 401 `SESSION_REVOKED`），成员资格停用。需要继续支持就请管理员再开一张。
 
 ## API 与集成开发者
 
-- **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——127 个端点全部可在线调试（[09](./09-api-and-mcp.md)）。
+- **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——139 个端点全部可在线调试（[09](./09-api-and-mcp.md)）。
 - **开发者控制台**：Settings · 开发者（`/w/{tenant}/settings/developer`）——创建/撤销 API Key、复制 MCP 配置、导出 OpenAPI/本体 schema，并在线调用 `query_objects` 等工具验证权限（[09](./09-api-and-mcp.md)）。
 - **认证**：用户走 Bearer JWT；机器对机器走 `X-API-Key`（owner/admin 在开发者控制台签发，scope 限权）。**两种凭证不可混用**（同请求都带会 401）。三种 scope：`read`（只读）、`write`（写 + 动作）、`data:write`（Agent 数据录入：只写对象、不能执行动作）。scope 不足返回 403 `SCOPE_REQUIRED`。
 - **MCP**：Agent / LLM 客户端通过 MCP 工具服务（端口 8001）调用平台能力，走同一套动作契约与权限门（[09](./09-api-and-mcp.md)）。`create_object` / `update_object` 两个写工具带幂等键和乐观锁，适合 Agent 把数据录进本体。

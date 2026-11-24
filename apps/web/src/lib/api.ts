@@ -300,6 +300,22 @@ export type ActionContract = {
   } | null;
 };
 
+export type PublishProposal = {
+  id: string;
+  projectId: string;
+  draftRevision: number;
+  status: string;
+  submittedBy: string;
+  submittedByActorType: string;
+  note: string | null;
+  decisionNote: string | null;
+  decidedAt: string | null;
+  publishedVersion: number | null;
+  changeSummary: { summary: Record<string, number>; changes: Array<{ kind?: string; apiName?: string; changeType?: string }> };
+  createdAt: string;
+  grantId: string | null;
+};
+
 export type SearchHit = {
   kind: "object" | "object_type" | "action_type" | "link_type" | string;
   id: string;
@@ -1093,6 +1109,49 @@ export async function fetchObjectTypes(projectId: string): Promise<ObjectTypeLis
 export async function fetchLinkTypes(projectId: string): Promise<LinkTypeListResponse> {
   return requestJson<LinkTypeListResponse>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/link-types`,
+  );
+}
+
+export async function fetchPublishProposals(projectId: string): Promise<PublishProposal[]> {
+  const payload = await requestJson<{ items: PublishProposal[] }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/publish-proposals`,
+  );
+  return payload.items;
+}
+
+export async function submitPublishProposal(
+  projectId: string,
+  revision: number,
+  note?: string,
+): Promise<PublishProposal> {
+  return requestJson<PublishProposal>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/publish-proposals`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "If-Match": `"${revision}"`,
+      },
+      body: JSON.stringify({ note: note || undefined }),
+    },
+  );
+}
+
+export async function decidePublishProposal(
+  projectId: string,
+  proposalId: string,
+  decision: "approve" | "reject",
+  note?: string,
+): Promise<PublishProposal> {
+  return requestJson<PublishProposal>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/publish-proposals/${encodeURIComponent(
+      proposalId,
+    )}/${decision}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note: note || undefined }),
+    },
   );
 }
 

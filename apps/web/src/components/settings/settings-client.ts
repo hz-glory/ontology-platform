@@ -39,8 +39,8 @@ async function request(
   return { ok: false, failure: { code, message, status: response.status } };
 }
 
-export function apiPost(path: string, body: unknown) {
-  return request(path, { method: "POST", body });
+export function apiPost(path: string, body: unknown, ifMatch?: string) {
+  return request(path, { method: "POST", body, ifMatch });
 }
 
 export function apiPatch(path: string, body: unknown) {

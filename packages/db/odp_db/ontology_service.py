@@ -26,6 +26,7 @@ from odp_core.enums import (
     OntologyVersionStatus,
     ProjectStatus,
 )
+from odp_core.ids import uuid7
 from odp_core.ontology import (
     RESOURCE_COLLECTIONS,
     OntologyDiff,
@@ -51,6 +52,7 @@ from odp_db.models import (
     ObjectLink,
     ObjectRecord,
     ObjectTypeIndex,
+    OntologyPublishProposal,
     OntologyVersion,
     Project,
 )
@@ -115,6 +117,45 @@ class VersionNotFound(OntologyServiceError):
         super().__init__(
             "ontology version not found",
             details=[{"projectId": str(project_id), "version": version}],
+        )
+
+
+class PublishProposalNotFound(OntologyServiceError):
+    code = "PUBLISH_PROPOSAL_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, proposal_id: uuid.UUID) -> None:
+        super().__init__(
+            "publish proposal not found",
+            details=[{"proposalId": str(proposal_id)}],
+        )
+
+
+class PublishProposalNotPending(OntologyServiceError):
+    code = "PUBLISH_PROPOSAL_NOT_PENDING"
+    status_code = 409
+
+    def __init__(self, proposal_id: uuid.UUID, status: str) -> None:
+        super().__init__(
+            "publish proposal is not pending",
+            details=[{"proposalId": str(proposal_id), "status": status}],
+        )
+
+
+class PublishProposalDraftChanged(OntologyServiceError):
+    code = "PUBLISH_PROPOSAL_DRAFT_CHANGED"
+    status_code = 409
+
+    def __init__(self, proposal_id: uuid.UUID, expected: int, actual: int) -> None:
+        super().__init__(
+            "draft changed after the proposal was submitted",
+            details=[
+                {
+                    "proposalId": str(proposal_id),
+                    "expectedRevision": expected,
+                    "actualRevision": actual,
+                }
+            ],
         )
 
 
@@ -229,6 +270,40 @@ class PublishResult:
     draft: OntologyVersion
     validation: ValidationResult
     diff: OntologyDiff
+
+
+@dataclass(frozen=True, slots=True)
+class PublishProposalView:
+    id: uuid.UUID
+    project_id: uuid.UUID
+    draft_revision: int
+    status: str
+    submitted_by: str
+    submitted_by_actor_type: str
+    note: str | None
+    decision_note: str | None
+    decided_at: datetime | None
+    published_version: int | None
+    change_summary: dict[str, Any]
+    created_at: datetime
+    grant_id: uuid.UUID | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": str(self.id),
+            "projectId": str(self.project_id),
+            "draftRevision": self.draft_revision,
+            "status": self.status,
+            "submittedBy": self.submitted_by,
+            "submittedByActorType": self.submitted_by_actor_type,
+            "note": self.note,
+            "decisionNote": self.decision_note,
+            "decidedAt": self.decided_at.isoformat() if self.decided_at else None,
+            "publishedVersion": self.published_version,
+            "changeSummary": copy.deepcopy(self.change_summary),
+            "createdAt": self.created_at.isoformat(),
+            "grantId": str(self.grant_id) if self.grant_id else None,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -814,6 +889,192 @@ class OntologyService:
                 validation=validation,
                 diff=diff,
             )
+
+    # ------------------------------------------------------------------
+    # FDE publish proposals
+    # ------------------------------------------------------------------
+
+    def submit_publish_proposal(
+        self,
+        project_id: uuid.UUID,
+        expected_revision: int,
+        principal: Principal,
+        *,
+        note: str | None = None,
+    ) -> PublishProposalView:
+        require_role_or_grant_scope(
+            principal, BUILDER_ROLES, GrantScope.ONTOLOGY_WRITE_DRAFT
+        )
+        with self._write():
+            project = self._active_project(project_id, principal, lock=True)
+            draft = self._draft(project.id)
+            if draft is None:
+                raise DraftNotFound(project.id)
+            self._check_revision(draft, expected_revision)
+
+            validation = self.validate_pack(draft.schema_json)
+            previous = self._latest_published(project.id)
+            if previous is not None:
+                validation = validation.merge(
+                    validate_publish_compatibility(
+                        previous.schema_json,
+                        draft.schema_json,
+                        self._instance_inventory(project.id),
+                    )
+                )
+            if not validation.ok:
+                raise OntologyInvalid(validation)
+            diff = diff_packs(
+                previous.schema_json if previous is not None else {},
+                draft.schema_json,
+            )
+            cleaned_note = note.strip() if isinstance(note, str) and note.strip() else None
+            record = OntologyPublishProposal(
+                id=uuid7(),
+                tenant_id=project.tenant_id,
+                project_id=project.id,
+                draft_revision=draft.revision,
+                snapshot=copy.deepcopy(draft.schema_json),
+                change_summary=self._change_summary(
+                    previous_version=previous.version if previous is not None else None,
+                    version=draft.version,
+                    diff=diff,
+                ),
+                status="pending",
+                submitted_by=principal.subject,
+                submitted_by_actor_type=principal.actor_type.value,
+                grant_id=principal.grant_id,
+                note=cleaned_note[:2048] if cleaned_note else None,
+            )
+            self.session.add(record)
+            self.session.flush()
+            self._audit(
+                project,
+                principal,
+                event_type="ontology.proposal_submitted",
+                resource_id=str(record.id),
+                before=None,
+                after={"status": "pending", "draftRevision": draft.revision},
+                metadata={
+                    "submittedBy": principal.subject,
+                    "grantId": str(principal.grant_id) if principal.grant_id else None,
+                    "diffSummary": diff.summary,
+                },
+            )
+            return self._proposal_view(record)
+
+    def list_publish_proposals(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+    ) -> tuple[PublishProposalView, ...]:
+        require_role(principal, MEMBER_ROLES)
+        self._project(project_id, principal)
+        rows = self.session.scalars(
+            select(OntologyPublishProposal)
+            .where(OntologyPublishProposal.project_id == project_id)
+            .order_by(OntologyPublishProposal.created_at.desc(), OntologyPublishProposal.id.desc())
+        ).all()
+        return tuple(self._proposal_view(row) for row in rows)
+
+    def get_publish_proposal(
+        self,
+        proposal_id: uuid.UUID,
+        principal: Principal,
+    ) -> PublishProposalView:
+        require_role(principal, MEMBER_ROLES)
+        record = self._proposal(proposal_id, principal)
+        return self._proposal_view(record)
+
+    def decide_publish_proposal(
+        self,
+        proposal_id: uuid.UUID,
+        principal: Principal,
+        *,
+        approve: bool,
+        note: str | None = None,
+    ) -> PublishProposalView:
+        require_role(principal, MANAGER_ROLES)
+        now = datetime.now(UTC)
+        cleaned_note = note.strip() if isinstance(note, str) and note.strip() else None
+        with self._write():
+            record = self._proposal(proposal_id, principal)
+            if record.status != "pending":
+                raise PublishProposalNotPending(proposal_id, record.status)
+            project = self._project(record.project_id, principal)
+            before = {"status": record.status}
+            if approve:
+                draft = self._draft(project.id)
+                if draft is None:
+                    raise DraftNotFound(project.id)
+                if draft.revision != record.draft_revision:
+                    raise PublishProposalDraftChanged(
+                        proposal_id, record.draft_revision, draft.revision
+                    )
+                draft.schema_json = copy.deepcopy(record.snapshot)
+                draft.revision = self._next_revision(project.id)
+                draft.change_summary = copy.deepcopy(record.change_summary)
+                self.session.flush()
+                result = self.publish(project.id, draft.revision, principal)
+                record.status = "approved"
+                record.published_version = result.published.version
+                record.decided_at = now
+                record.decision_note = cleaned_note[:2048] if cleaned_note else None
+                after = {"status": "approved", "publishedVersion": result.published.version}
+                event_type = "ontology.proposal_approved"
+            else:
+                record.status = "rejected"
+                record.decided_at = now
+                record.decision_note = cleaned_note[:2048] if cleaned_note else None
+                after = {"status": "rejected"}
+                event_type = "ontology.proposal_rejected"
+            self.session.flush()
+            self._audit(
+                project,
+                principal,
+                event_type=event_type,
+                resource_id=str(record.id),
+                before=before,
+                after=after,
+                metadata={
+                    "submittedBy": record.submitted_by,
+                    "grantId": str(record.grant_id) if record.grant_id else None,
+                },
+            )
+            return self._proposal_view(record)
+
+    def _proposal(
+        self,
+        proposal_id: uuid.UUID,
+        principal: Principal,
+    ) -> OntologyPublishProposal:
+        record = self.session.scalar(
+            select(OntologyPublishProposal).where(
+                OntologyPublishProposal.id == proposal_id,
+            )
+        )
+        if record is None:
+            raise PublishProposalNotFound(proposal_id)
+        self._project(record.project_id, principal)
+        return record
+
+    @staticmethod
+    def _proposal_view(record: OntologyPublishProposal) -> PublishProposalView:
+        return PublishProposalView(
+            id=record.id,
+            project_id=record.project_id,
+            draft_revision=record.draft_revision,
+            status=record.status,
+            submitted_by=record.submitted_by,
+            submitted_by_actor_type=record.submitted_by_actor_type,
+            note=record.note,
+            decision_note=record.decision_note,
+            decided_at=record.decided_at,
+            published_version=record.published_version,
+            change_summary=copy.deepcopy(record.change_summary),
+            created_at=record.created_at,
+            grant_id=record.grant_id,
+        )
 
     def rollback(
         self,

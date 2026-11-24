@@ -106,6 +106,18 @@
 - **versions**：历史版本列表，支持查看与**回滚**——回滚也是一次新发布，不破坏历史。
 - **export/import**：本体可导出为 YAML 在项目间迁移，支撑模板化实施。
 
+## FDE 待客户发布提案
+
+外部实施工程师（支持授权 `ontology:write_draft`）不能自行发布本体：在 YAML 编辑器或表单设计器完成草稿后，点「提交待客户发布」并可选填写说明。平台会把当前草稿做**不可变快照**，附上与最新已发布版本的变更摘要，创建一条待审批提案。
+
+客户 owner/admin 在 **Ontology · 待发布提案** 查看快照摘要、逐项变更、提交说明与支持授权标记，选择「批准并发布」或「驳回」。批准时会重新校验并发布**提案里的那份快照**（若草稿在提交后又变化，会返回 `PUBLISH_PROPOSAL_DRAFT_CHANGED`，需重新提交）；每次提交与决策都写入租户审计，带 `grantId`。
+
+![提交待发布提案](./images/62-fde-submit-proposal.png)
+
+![待客户发布提案审批](./images/61-fde-publish-proposals.png)
+
+**API**：`GET/POST /api/v1/projects/{id}/ontology/publish-proposals`（POST 带 `If-Match` revision）、`GET .../publish-proposals/{proposalId}`、`POST .../{proposalId}/approve|reject`。
+
 ## 建模建议
 
 - 从核心业务名词开始（5–10 个对象类型），先跑通数据与动作闭环，再扩展。

@@ -163,6 +163,36 @@ def _publish_installed_template(context: ApiContext) -> dict[str, Any]:
     return response.json()
 
 
+def test_publish_proposal_submit_and_approve(api_context: ApiContext) -> None:
+    install = _install_template(api_context)
+    base = f"/api/v1/projects/{api_context.project_id}/ontology/publish-proposals"
+
+    submitted = api_context.client.post(
+        base,
+        json={"note": "FDE finished the mapping changes"},
+        headers={"If-Match": f'"{install["draft"]["revision"]}"'},
+    )
+    assert submitted.status_code == 201, submitted.text
+    proposal = submitted.json()
+    assert proposal["status"] == "pending"
+    assert proposal["changeSummary"]["summary"]["total"] >= 1
+
+    listed = api_context.client.get(base)
+    assert listed.status_code == 200, listed.text
+    assert [item["id"] for item in listed.json()["items"]] == [proposal["id"]]
+
+    approved = api_context.client.post(
+        f"{base}/{proposal['id']}/approve",
+        json={"note": "looks good"},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+    assert approved.json()["publishedVersion"] is not None
+
+    listed_again = api_context.client.get(base)
+    assert listed_again.json()["items"][0]["status"] == "approved"
+
+
 def test_api_dev_context_resolves_tenant_and_project(api_context: ApiContext) -> None:
     response = api_context.client.get(
         f"/api/v1/dev/context/{api_context.tenant_slug}/retail-supply-chain"

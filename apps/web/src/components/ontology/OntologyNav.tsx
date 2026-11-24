@@ -18,6 +18,7 @@ const tabs = [
   { label: "设计", segment: "designer" },
   { label: "编辑", segment: "editor" },
   { label: "版本", segment: "versions" },
+  { label: "待发布提案", segment: "proposals" },
 ];
 
 export function OntologyNav({ basePath }: { basePath: string }) {

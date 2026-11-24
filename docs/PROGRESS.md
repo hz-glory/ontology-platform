@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **FDE 待客户发布提案（2026-11-24，§9.85，P1-5）**：
+  - **模型/迁移**：新增 **0029_ontology_publish_proposals**（不可变草稿快照、变更摘要、状态、提交人/授权标记、决策人与发布时间）；`make demo-snapshot` 刷新 meta 到 `0029`。
+  - **服务/API**：`OntologyService.submit_publish_proposal()`（builder 或 `ontology:write_draft` 支持授权，提交时校验 pack 与发布兼容性并计算 diff）；`list/get/decide_publish_proposal()`（仅 owner/admin 决策，批准时发布提案快照并写 `publishedVersion`，驳回不修改草稿；草稿 revision 漂移返回 409 `PUBLISH_PROPOSAL_DRAFT_CHANGED`）。提交/批准/驳回均写审计。新增 4 paths / 5 operations（OpenAPI 139 paths / 167 operations）。
+  - **Web**：设计器与 YAML 编辑器新增「提交待客户发布」按钮（带 If-Match revision 与可选说明）；Ontology 导航新增「待发布提案」页，展示变更摘要、支持授权标记与批准并发布/驳回操作。
+  - **验证**：新增 1 项 PG 端到端（提交 → 列表 → 批准并发布）；全量 **703 passed**；ruff/mypy/schema/web lint/tsc/next build/alembic check 全绿；live 在 acme 提交提案并截图 **61 待客户发布提案**、**62 提交待发布提案**，随后 `make demo-reset` 还原。
+
 - **类型详情与引用页 + Schema 导出入口（2026-11-24，§9.84，P1-4b）**：
   - **Web**：新增只读对象类型详情页（属性/约束、引用它的动作、相关关系、浏览对象）与动作类型详情页（目标对象、参数、提交条件、治理/审批/补偿、规则与副作用、对象引用）；两个列表页的类型名称可点击进入详情；详情页提供 YAML/JSON schema 导出入口（复用 `GET .../ontology/export`）。
   - **验证**：web tsc/lint 修复 `ActionGovernance.compensation` 类型缺失后全绿；全量 **702 passed**、ruff/mypy/schema/next build 全绿；live 在 acme/manufacturing-demo 验证两个详情页，截图 **59 对象类型详情**、**60 动作类型详情**。无 API/迁移/快照变更（OpenAPI 保持 135 paths / 162 operations）。
@@ -2558,7 +2564,8 @@ npm run build
 - [x] 搜索与类型页：跨类型全局搜索、对象/动作类型详情与引用页、schema 导出入口
   - [x] P1-4a 跨类型全局搜索（对象实例 + 对象/动作/关系类型定义）（§9.83，截图 58）
   - [x] P1-4b 对象/动作类型详情与引用页、schema 导出入口（§9.84，截图 59/60）
-- [ ] FDE 交付：草稿「提交待客户发布」提案 + 变更摘要 + 客户批准/驳回
+- [x] FDE 交付：草稿「提交待客户发布」提案 + 变更摘要 + 客户批准/驳回
+  - [x] P1-5 待发布提案 + 快照/变更摘要 + 批准发布/驳回 + 审计（§9.85，截图 61/62）
 - [ ] AI 运营：模型配置页、token/成本用量、Agent 预算与自动降级、评测结果页
 - [ ] 企业身份：SSO/SAML、SCIM、字段级脱敏
 - [ ] 运维基线：Prometheus/Grafana、告警、自动备份与恢复演练、API/MCP 限流
@@ -2572,7 +2579,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-5 FDE 交付（draft「提交待客户发布」提案 + 变更摘要 + 客户批准/驳回），按 PRD §11.6.3 第 5 项推进。
+**下一轮建议**：P1-6 AI 运营（模型配置页、token/成本用量、Agent 预算与自动降级、评测结果页），按 PRD §11.6.3 第 6 项推进。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 
