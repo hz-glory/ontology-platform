@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from odp_core.logging import configure_logging
 from odp_core.settings import get_settings
 from odp_db.action_service import ActionService
+from odp_db.export_service import run_export_job
 from odp_db.import_service import (
     materialize_links_job,
     purge_expired_job,
@@ -41,6 +42,8 @@ HANDLERS: dict[str, Handler] = {
     "materialize_links": materialize_links_job,
     "purge_expired": purge_expired_job,
     "sync_mapping": run_sync_job,
+    "export_project": run_export_job,
+    "export_tenant": run_export_job,
 }
 
 

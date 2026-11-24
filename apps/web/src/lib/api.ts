@@ -2254,6 +2254,29 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   return response;
 }
 
+export type ExportJob = {
+  id: string;
+  tenantId: string;
+  projectId: string | null;
+  scope: string;
+  status: string;
+  requestedBy: string;
+  artifactName: string | null;
+  stats: Record<string, unknown>;
+  error: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export async function listTenantExports(tenantId: string): Promise<ExportJob[]> {
+  const payload = await requestJson<{ items: ExportJob[] }>(
+    `/api/v1/tenants/${encodeURIComponent(tenantId)}/exports`,
+  );
+  return payload.items;
+}
+
 export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await request(path, init);
   try {

@@ -105,6 +105,44 @@ class JobQueue(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class ExportJob(TimestampMixin, Base):
+    """A user-requested project or tenant export with a downloadable artifact."""
+
+    __tablename__ = "export_jobs"
+    __table_args__ = (
+        Index("ix_export_jobs_tenant_created", "tenant_id", "created_at"),
+        CheckConstraint("scope IN ('project', 'tenant')", name="ck_export_jobs_scope"),
+        CheckConstraint(
+            "status IN ('queued', 'running', 'completed', 'failed')",
+            name="ck_export_jobs_status",
+        ),
+        CheckConstraint(
+            "(scope = 'tenant' AND project_id IS NULL) OR (scope = 'project' AND project_id IS NOT NULL)",
+            name="ck_export_jobs_scope_project",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    scope: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="queued", server_default="queued"
+    )
+    requested_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    artifact_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    stats_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class OntologyVersion(TimestampMixin, Base):
     """One immutable published version, or the project's single editable draft."""
 

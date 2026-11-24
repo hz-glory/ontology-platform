@@ -757,3 +757,23 @@ class McpToolResponse(ApiModel):
 
 class McpToolListResponse(ApiModel):
     tools: list[McpToolResponse]
+
+
+class ExportJobResponse(ApiModel):
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID | None = None
+    scope: str
+    status: str
+    requested_by: str
+    artifact_name: str | None = None
+    stats: dict[str, Any]
+    error: str | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ExportJobListResponse(ApiModel):
+    items: list[ExportJobResponse]

@@ -21,6 +21,13 @@
 
 ### 本轮已完成
 
+- **项目/租户数据导出（2026-11-24，§9.95，P1-9b）**：
+  - **模型/迁移**：新增 `ExportJob`（scope=project/tenant、status=queued/running/completed/failed、requested_by、artifact_name、stats_json、error、起止时间）与 **0033_export_jobs**，刷新快照到 `0033`。
+  - **服务**：`ExportService` 创建任务时同事务写入 `JobQueue`（`export_project` / `export_tenant`），worker 生成 ZIP：`schema.yaml`（租户范围按项目分到 `schemas/`）、`objects.jsonl`（未归档对象，流式写出）、`audit.csv`（14 列，流式）、`manifest.json`；成果写入 `var/exports/<id>.zip` 并回写统计。创建/读取限 owner/admin，跨租户/项目统一 404。
+  - **API**：新增 7 个端点——项目 `POST .../export`（202）、`GET .../exports/{id}`、`GET .../exports/{id}/download`；租户 `POST .../export`、`GET .../exports`、`GET .../exports/{id}`、`GET .../exports/{id}/download`。BFF 增加 `application/zip` 流式透传。
+  - **Web**：Settings 新增「数据导出」页与导航项：项目下拉 + 「导出项目」/「导出租户」，任务列表显示状态/统计/创建时间，completed 时提供「下载 ZIP」。
+  - **验证**：新增 2 项 PG 服务测试（ZIP 内容/manifest、租户范围与权限）+ 5 项 API 测试 + OpenAPI 关键路径；全量 **725 passed**；ruff/mypy/web typecheck/build/alembic check 全绿；live 创建项目导出（5 对象/114 审计）与租户导出（210,485 对象/210,684 审计/4 schema），API 与 BFF 下载均 200 且 ZIP 内容一致，截图 **71 数据导出**。OpenAPI **157 paths / 191 operations**。
+
 - **归档对象恢复（2026-11-24，§9.94，P1-9a）**：
   - **服务**：新增 `ObjectService.restore_object()`——owner/admin + 人类会话 + 已发布本体，按主键取最近归档记录（同主键可能有多条历史归档），校验 revision，清除 `deleted_at` 并递增版本，追加 `object.restored` 审计与 outbox；若已存在同主键活动对象则 409 `OBJECT_RESTORE_CONFLICT`（避免违反活动主键 partial unique index）。`list_objects(include_archived=True)` 可同时列出当前与已归档对象。
   - **API**：新增 `POST .../objects/{objectType}/{primaryKey}/restore`（`If-Match` + `Idempotency-Key`），列表新增 `includeArchived` 查询参数。
@@ -2628,7 +2635,7 @@ npm run build
   - [x] P1-8b 备份恢复演练 + 告警规则（§9.93，`make backup`/`restore`/`restore-drill`，`deploy/alerts.yml`）
 - [ ] 数据治理：归档对象恢复、项目/租户导出、审计保留策略
   - [x] P1-9a 归档对象恢复（§9.94，截图 70）
-  - [ ] P1-9b 项目/租户导出
+  - [x] P1-9b 项目/租户导出（§9.95，迁移 0033，截图 71）
   - [ ] P1-9c 审计保留策略
 
 **P2 — 规模化/商业化**
@@ -2639,7 +2646,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-9b 项目/租户导出（复用本体 pack、对象 JSONL、审计 CSV 三个服务，补导出任务与下载入口）；之后 P1-9c 审计保留策略（需放开 append-only 触发器、加保留配置与定期清理任务）。
+**下一轮建议**：P1-9c 审计保留策略：需以受控方式放开 append-only 触发器（保留窗口外才允许清理）、加保留配置与 legal-hold、定期清理任务，并补充导出校验；之后进入 P1-10/P2 批次。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

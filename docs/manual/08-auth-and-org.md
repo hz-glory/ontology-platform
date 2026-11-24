@@ -177,6 +177,16 @@ curl -X POST "http://localhost:8000/api/v1/tenants/{tenant_id}/support-grants/{g
 
 **API**：`/api/v1/projects` 与 dev context 的租户对象都带 `tenantTimezone` / `timezone` 字段，Web 读链无需额外探测。
 
+## 数据导出（P1）
+
+Settings · 数据导出为 owner/admin 提供自助全量导出：选择项目点「导出项目」，或直接点「导出租户」。请求会立即返回 `202` 与一个导出任务，后台 worker 扫描数据并生成 ZIP，页面刷新后状态变为 `completed` 即出现「下载 ZIP」。
+
+每个 ZIP 包含：本体 schema（`schema.yaml`，租户范围按项目分到 `schemas/`）、对象 `objects.jsonl`（只含未归档对象）、审计 `audit.csv`（与审计中心同 14 列）与 `manifest.json`（范围、统计、生成时间）。下载统一走 `/api/backend` BFF，二进制流直接透传，token 不进入浏览器 JS。导出绕过字段脱敏，文件应按内部合规要求保管。
+
+**API**：`POST /api/v1/projects/{id}/export`、`GET /api/v1/projects/{id}/exports/{exportId}`（状态）、`GET /api/v1/projects/{id}/exports/{exportId}/download`（ZIP）；租户范围对应 `POST /api/v1/tenants/{id}/export`、`GET /api/v1/tenants/{id}/exports`、`GET /api/v1/tenants/{id}/exports/{exportId}`（状态）与 `/download`。非 owner/admin 返回 403，跨租户/跨项目任务统一 404。
+
+![项目与租户数据导出](./images/71-data-exports.png)
+
 ---
 
 回到[手册目录](./README.md)。
