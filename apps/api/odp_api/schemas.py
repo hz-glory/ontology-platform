@@ -777,3 +777,22 @@ class ExportJobResponse(ApiModel):
 
 class ExportJobListResponse(ApiModel):
     items: list[ExportJobResponse]
+
+
+class AuditRetentionPolicyResponse(ApiModel):
+    tenant_id: uuid.UUID
+    retention_days: int
+    legal_hold: bool
+    updated_by: str
+    configured: bool
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class AuditRetentionUpdateRequest(ApiModel):
+    retention_days: int = Field(ge=0, le=3650)
+    legal_hold: bool = False
+
+
+class AuditRetentionPruneRequest(ApiModel):
+    dry_run: bool = False

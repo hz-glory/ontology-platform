@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { Badge, Panel, type Tone } from "@/components/ontology/ui";
+import { AuditRetentionPanel } from "@/components/settings/AuditRetentionPanel";
 import { SettingsShell } from "@/components/settings/SettingsShell";
 import { backendDownloadHref } from "@/lib/downloads";
 import { formatDateTime } from "@/lib/format";
@@ -469,6 +470,9 @@ export default async function AuditSettingsPage({ params, searchParams }: PagePr
             </div>
           </div>
         </Panel>
+        {tenant.role === "owner" || tenant.role === "admin" ? (
+          <AuditRetentionPanel tenantId={tenant.id} />
+        ) : null}
       </div>
     </SettingsShell>
   );

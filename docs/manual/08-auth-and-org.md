@@ -187,6 +187,16 @@ Settings · 数据导出为 owner/admin 提供自助全量导出：选择项目�
 
 ![项目与租户数据导出](./images/71-data-exports.png)
 
+## 审计保留策略（P1）
+
+审计中心底部提供 owner/admin 可用的保留策略面板：设置保留天数（0 = 永不清理）、法律保全开关，并可先「预览清理」确认过期事件数，再点「立即清理」。未显式保存策略时不会自动删除任何事件（默认 365 天仅作为展示值）。
+
+清理不会削弱 append-only 保证：数据库触发器继续拒绝普通 UPDATE / DELETE / TRUNCATE，只有保留任务在事务内设置 `odp.audit_prune` 标记后才允许删除窗口外事件；每次清理与策略变更都会写入新的审计事件。worker 定期巡检已配置且未处于法律保全的租户。
+
+**API**：`GET /api/v1/tenants/{id}/audit-retention`（策略）、`PUT .../audit-retention`（保存）、`GET .../audit-retention/preview`（预览）、`POST .../audit-retention/prune`（`dryRun` 控制预览/实删）。
+
+![审计保留策略](./images/72-audit-retention.png)
+
 ---
 
 回到[手册目录](./README.md)。

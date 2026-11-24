@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **审计保留策略（2026-11-24，§9.96，P1-9c；P1 批次收口）**：
+  - **模型/迁移**：新增 `AuditRetentionPolicy`（tenant_id PK、retention_days 0–3650、legal_hold、updated_by）与 **0034_audit_retention**；刷新快照到 `0034`。迁移用 `CREATE OR REPLACE FUNCTION` 让 append-only 触发器仅在事务级 `odp.audit_prune=on` 时放行 DELETE，UPDATE / TRUNCATE 与普通 DELETE 仍被拒绝。
+  - **服务**：`AuditRetentionService` 提供默认策略、保存（owner/admin）、预览过期数、dry-run 与实删（设置 GUC → DELETE → 复位，写 `audit.retention_policy_updated` / `audit.retention_pruned`）；法律保全或 0 天窗口跳过清理；未显式保存策略时绝不自动删除。
+  - **API/Web**：新增 4 个端点（`GET/PUT /tenants/{id}/audit-retention`、`GET .../preview`、`POST .../prune`）；审计中心底部面板支持保存、预览与立即清理。worker 巡检块调用 `sweep_audit_retention()`。
+  - **验证**：新增 4 项 PG 测试（默认策略/预览/ dry-run、普通 DELETE 仍被触发器拒绝、法律保全与实删审计、worker 巡检）+ 3 项 API 测试 + OpenAPI 路径；全量 **732 passed**；ruff/mypy/web typecheck/build/alembic check 全绿；live 保存 1 天策略 → 预览 210,658 条 → dry-run 不删 → worker 巡检实删并写审计，截图 **72 审计保留策略**；随后 `make demo-reset` 恢复演示数据。OpenAPI **160 paths / 195 operations**。
+
 - **项目/租户数据导出（2026-11-24，§9.95，P1-9b）**：
   - **模型/迁移**：新增 `ExportJob`（scope=project/tenant、status=queued/running/completed/failed、requested_by、artifact_name、stats_json、error、起止时间）与 **0033_export_jobs**，刷新快照到 `0033`。
   - **服务**：`ExportService` 创建任务时同事务写入 `JobQueue`（`export_project` / `export_tenant`），worker 生成 ZIP：`schema.yaml`（租户范围按项目分到 `schemas/`）、`objects.jsonl`（未归档对象，流式写出）、`audit.csv`（14 列，流式）、`manifest.json`；成果写入 `var/exports/<id>.zip` 并回写统计。创建/读取限 owner/admin，跨租户/项目统一 404。
@@ -2633,10 +2639,10 @@ npm run build
 - [x] 运维基线：Prometheus/Grafana、告警、自动备份与恢复演练、API/MCP 限流（P1-8a/b 收口）
   - [x] P1-8a API/MCP 限流 + Prometheus 指标端点（§9.92，截图 69）
   - [x] P1-8b 备份恢复演练 + 告警规则（§9.93，`make backup`/`restore`/`restore-drill`，`deploy/alerts.yml`）
-- [ ] 数据治理：归档对象恢复、项目/租户导出、审计保留策略
+- [x] 数据治理：归档对象恢复、项目/租户导出、审计保留策略（P1-9a/b/c 收口）
   - [x] P1-9a 归档对象恢复（§9.94，截图 70）
   - [x] P1-9b 项目/租户导出（§9.95，迁移 0033，截图 71）
-  - [ ] P1-9c 审计保留策略
+  - [x] P1-9c 审计保留策略（§9.96，迁移 0034，截图 72）
 
 **P2 — 规模化/商业化**
 
@@ -2646,7 +2652,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-9c 审计保留策略：需以受控方式放开 append-only 触发器（保留窗口外才允许清理）、加保留配置与 legal-hold、定期清理任务，并补充导出校验；之后进入 P1-10/P2 批次。
+**P1 状态**：§11.6.3 第 1–9 项全部收口（审批 2.0 / 动作安全 / 集成可靠性 / 搜索与类型页 / FDE 交付 / AI 运营 / 企业身份 / 运维基线 / 数据治理），截图 48–72，全量 732 passed。P1 明确任务已全部完成；若继续开发，下一阶段为 P2（Overlay、配额计费、自定义域名、多区域、Helm/HA、i18n/移动端/无障碍、行列级权限），需用户确认范围。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

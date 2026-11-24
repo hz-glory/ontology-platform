@@ -58,6 +58,7 @@ def test_schema_exposes_key_product_paths(client: TestClient) -> None:
         "/api/v1/tenants/{tenant_id}/exports",
         "/api/v1/tenants/{tenant_id}/audit-events",
         "/api/v1/tenants/{tenant_id}/audit-events/export.csv",
+        "/api/v1/tenants/{tenant_id}/audit-retention",
     ):
         assert path in paths, f"missing key path {path}"
 

@@ -143,6 +143,31 @@ class ExportJob(TimestampMixin, Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class AuditRetentionPolicy(TimestampMixin, Base):
+    """Per-tenant audit retention window with an optional legal hold."""
+
+    __tablename__ = "audit_retention_policies"
+    __table_args__ = (
+        CheckConstraint(
+            "retention_days >= 0 AND retention_days <= 3650",
+            name="ck_audit_retention_days",
+        ),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    retention_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=365, server_default="365"
+    )
+    legal_hold: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    updated_by: Mapped[str] = mapped_column(String(255), nullable=False)
+
+
 class OntologyVersion(TimestampMixin, Base):
     """One immutable published version, or the project's single editable draft."""
 

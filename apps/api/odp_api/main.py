@@ -16,6 +16,7 @@ from odp_api.routers import (
     agent,
     api_keys,
     audit,
+    audit_retention,
     auth,
     delegations,
     dev,
@@ -96,6 +97,7 @@ OPENAPI_TAGS = [
     {"name": "scim", "description": "SCIM 2.0 user provisioning endpoints scoped by tenant bearer token."},
     {"name": "saml", "description": "SAML 2.0 SP configuration and SP-initiated SSO."},
     {"name": "audit", "description": "Tenant-wide audit trail: filtered listing, facets, before/after, and CSV export."},
+    {"name": "audit-retention", "description": "Per-tenant audit retention policy, dry-run preview, and guarded pruning."},
     {"name": "notifications", "description": "In-app notifications: approval to-dos/results, action and sync failures, unread badge, and mark-read."},
     {"name": "projects", "description": "Projects inside a tenant, including archival and limits."},
     {"name": "exports", "description": "Trackable project and tenant data exports with status and ZIP download."},
@@ -143,6 +145,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(api_keys.router)
     app.include_router(audit.router)
+    app.include_router(audit_retention.router)
     app.include_router(notifications.router)
     app.include_router(delegations.router)
     app.include_router(ontology.router)
