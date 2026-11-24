@@ -1028,6 +1028,9 @@ export type ProjectModelConfig = {
   temperature: number;
   inputCostPerMillion: number;
   outputCostPerMillion: number;
+  budgetUsd: number | null;
+  budgetWindowDays: number;
+  degradeModel: string | null;
   enabled: boolean;
   revision: number;
   configured: boolean;

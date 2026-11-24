@@ -1313,6 +1313,11 @@ class ProjectModelConfig(TimestampMixin, Base):
     output_cost_per_million: Mapped[float] = mapped_column(
         Float, nullable=False, default=0.0, server_default="0"
     )
+    budget_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    budget_window_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=30, server_default="30"
+    )
+    degrade_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
     enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
     )

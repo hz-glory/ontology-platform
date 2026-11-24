@@ -81,6 +81,9 @@ class ModelSettings:
     temperature: float = 0.0
     input_cost_per_million: float = 0.0
     output_cost_per_million: float = 0.0
+    budget_usd: float | None = None
+    budget_window_days: int = 30
+    degrade_model: str | None = None
     enabled: bool = True
 
     def __post_init__(self) -> None:
@@ -101,6 +104,12 @@ class ModelSettings:
             raise ModelConfigInvalid("temperature must be between 0 and 2")
         if self.input_cost_per_million < 0 or self.output_cost_per_million < 0:
             raise ModelConfigInvalid("model costs must not be negative")
+        if self.budget_usd is not None and self.budget_usd < 0:
+            raise ModelConfigInvalid("budgetUsd must not be negative")
+        if self.budget_window_days < 1 or self.budget_window_days > 365:
+            raise ModelConfigInvalid("budgetWindowDays must be between 1 and 365")
+        if self.degrade_model is not None and not self.degrade_model.strip():
+            raise ModelConfigInvalid("degradeModel must not be empty")
 
     def resolved_secret_ref(self) -> str:
         if self.provider == "openai":

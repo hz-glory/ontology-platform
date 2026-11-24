@@ -43,6 +43,9 @@ export function ModelOperationsPanel({
       temperature: nextConfig.temperature,
       inputCostPerMillion: nextConfig.inputCostPerMillion,
       outputCostPerMillion: nextConfig.outputCostPerMillion,
+      budgetUsd: nextConfig.budgetUsd,
+      budgetWindowDays: nextConfig.budgetWindowDays,
+      degradeModel: nextConfig.degradeModel ?? "",
       enabled: nextConfig.enabled,
     });
     setUsage((await usageResponse.json()) as ModelUsage);
@@ -71,6 +74,9 @@ export function ModelOperationsPanel({
         temperature: Number(form.temperature),
         inputCostPerMillion: Number(form.inputCostPerMillion),
         outputCostPerMillion: Number(form.outputCostPerMillion),
+        budgetUsd: form.budgetUsd === null || form.budgetUsd === undefined ? null : Number(form.budgetUsd),
+        budgetWindowDays: Number(form.budgetWindowDays),
+        degradeModel: form.degradeModel?.trim() || null,
         enabled: Boolean(form.enabled),
       },
       `"${config.revision}"`,
@@ -186,6 +192,37 @@ export function ModelOperationsPanel({
                 min={0}
                 value={form.outputCostPerMillion ?? 0}
                 onChange={(event) => setField("outputCostPerMillion", Number(event.target.value))}
+                className="mt-1 w-full rounded-lg border border-ink/10 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="text-xs text-ink/60">
+              预算上限（USD，留空不限制）
+              <input
+                type="number"
+                step="0.01"
+                min={0}
+                value={form.budgetUsd ?? ""}
+                onChange={(event) => setField("budgetUsd", event.target.value === "" ? null : Number(event.target.value))}
+                className="mt-1 w-full rounded-lg border border-ink/10 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="text-xs text-ink/60">
+              预算窗口（天）
+              <input
+                type="number"
+                min={1}
+                max={365}
+                value={form.budgetWindowDays ?? 30}
+                onChange={(event) => setField("budgetWindowDays", Number(event.target.value))}
+                className="mt-1 w-full rounded-lg border border-ink/10 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="text-xs text-ink/60 md:col-span-2">
+              超限降级模型（留空则拒绝调用）
+              <input
+                value={form.degradeModel ?? ""}
+                onChange={(event) => setField("degradeModel", event.target.value)}
+                placeholder="mock-lite"
                 className="mt-1 w-full rounded-lg border border-ink/10 px-3 py-2 text-sm"
               />
             </label>

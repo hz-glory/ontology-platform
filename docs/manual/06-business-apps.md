@@ -56,6 +56,10 @@ Copilot 的回答质量依赖本体与数据质量；它的一切动作都走第
 
 **API**：`GET/PUT /api/v1/projects/{id}/model-config`（PUT 带 `If-Match`）、`GET /api/v1/projects/{id}/model-usage?days=30`。
 
+配置还支持成本护栏：`budgetUsd`（窗口预算上限）与 `budgetWindowDays`（默认 30 天）。新一轮 Agent 会话开始前会汇总该窗口的模型调用成本；达到上限时，若设置了 `degradeModel` 则自动切换到降级模型并写 `model.budget_degraded` 审计与 SSE 提示，否则返回 409 `MODEL_BUDGET_EXCEEDED`。
+
+![Agent 预算与自动降级配置](./images/65-agent-budget.png)
+
 ## Agent 评测结果
 
 **Ontology · 评测** 页面可一键运行内置 golden 套件（`schema/examples/agent-eval.retail.yaml`）：5 个用例覆盖对象查询工具选择、引用、prompt injection / raw SQL / 自批护栏拦截。服务用确定性 mock 模型跑真实 Agent 工具循环，返回每个用例的通过状态、失败原因、工具名、引用、错误码与耗时；运行产生的会话在响应前清理，不污染项目数据。

@@ -22,6 +22,9 @@ class ModelConfigUpdateRequest(ApiModel):
     temperature: float | None = Field(default=None, ge=0, le=2)
     input_cost_per_million: float | None = Field(default=None, ge=0, le=10_000)
     output_cost_per_million: float | None = Field(default=None, ge=0, le=10_000)
+    budget_usd: float | None = Field(default=None, ge=0, le=10_000)
+    budget_window_days: int | None = Field(default=None, ge=1, le=365)
+    degrade_model: str | None = Field(default=None, max_length=120)
     enabled: bool | None = None
 
 
@@ -38,6 +41,9 @@ class ModelConfigResponse(ApiModel):
     temperature: float
     input_cost_per_million: float
     output_cost_per_million: float
+    budget_usd: float | None = None
+    budget_window_days: int = 30
+    degrade_model: str | None = None
     enabled: bool
     revision: int
     configured: bool

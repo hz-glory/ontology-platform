@@ -111,6 +111,9 @@ def _config(project_id: uuid.UUID) -> ModelConfigView:
         temperature=0.0,
         input_cost_per_million=0.0,
         output_cost_per_million=0.0,
+        budget_usd=None,
+        budget_window_days=30,
+        degrade_model=None,
         enabled=True,
         revision=0,
         configured=False,
@@ -148,6 +151,13 @@ class FakeAgentService:
             view,
             provider=patch.provider or view.provider,
             model=patch.model or view.model,
+            budget_usd=patch.budget_usd if patch.budget_usd is not None else view.budget_usd,
+            budget_window_days=(
+                patch.budget_window_days
+                if patch.budget_window_days is not None
+                else view.budget_window_days
+            ),
+            degrade_model=patch.degrade_model or view.degrade_model,
             revision=1,
             configured=True,
         )
@@ -249,7 +259,8 @@ def test_model_config_get_and_update(client: TestClient) -> None:
     response = client.put(
         f"/api/v1/projects/{project_id}/model-config",
         headers={"If-Match": '"0"'},
-        json={"provider": "openai", "model": "gpt-test", "maxSteps": 4},
+        json={"provider": "openai", "model": "gpt-test", "maxSteps": 4,
+              "budgetUsd": 1.5, "budgetWindowDays": 7, "degradeModel": "mock-lite"},
     )
     assert response.status_code == 200
     assert response.headers["etag"] == '"1"'
@@ -257,6 +268,9 @@ def test_model_config_get_and_update(client: TestClient) -> None:
     assert payload["provider"] == "openai"
     assert payload["model"] == "gpt-test"
     assert payload["configured"] is True
+    assert payload["budgetUsd"] == 1.5
+    assert payload["budgetWindowDays"] == 7
+    assert payload["degradeModel"] == "mock-lite"
     project, patch, _principal_value, revision = service.calls["update_model_config"]
     assert project == project_id
     assert patch.provider == "openai"

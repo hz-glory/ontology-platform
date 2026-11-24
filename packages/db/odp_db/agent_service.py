@@ -14,7 +14,7 @@ import json
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -26,6 +26,7 @@ from odp_core.enums import BUILDER_ROLES, MEMBER_ROLES, ProjectStatus
 from odp_db.agent_guardrails import GuardrailFinding, check_tool_output, check_user_message
 from odp_db.mcp_runtime import McpRuntime, McpTool, McpToolFailure
 from odp_db.model_gateway import (
+    ModelBudgetExceeded,
     ModelDisabled,
     ModelGateway,
     ModelSettings,
@@ -135,6 +136,9 @@ class ModelConfigPatch:
     temperature: float | None = None
     input_cost_per_million: float | None = None
     output_cost_per_million: float | None = None
+    budget_usd: float | None = None
+    budget_window_days: int | None = None
+    degrade_model: str | None = None
     enabled: bool | None = None
 
 
@@ -152,6 +156,9 @@ class ModelConfigView:
     temperature: float
     input_cost_per_million: float
     output_cost_per_million: float
+    budget_usd: float | None
+    budget_window_days: int
+    degrade_model: str | None
     enabled: bool
     revision: int
     configured: bool
@@ -174,6 +181,9 @@ class ModelConfigView:
             "temperature": self.temperature,
             "inputCostPerMillion": self.input_cost_per_million,
             "outputCostPerMillion": self.output_cost_per_million,
+            "budgetUsd": self.budget_usd,
+            "budgetWindowDays": self.budget_window_days,
+            "degradeModel": self.degrade_model,
             "enabled": self.enabled,
             "revision": self.revision,
             "configured": self.configured,
@@ -626,6 +636,45 @@ class AgentService:
         settings = _settings_from_record(self._config_record(project.id))
         if not settings.enabled:
             raise ModelDisabled("project model configuration is disabled")
+
+        if settings.budget_usd is not None:
+            usage = self.model_usage(
+                project.id, principal, days=settings.budget_window_days
+            )
+            if usage.totals["costUsd"] >= settings.budget_usd:
+                if not settings.degrade_model:
+                    raise ModelBudgetExceeded(
+                        f"project model budget ${settings.budget_usd} exceeded",
+                        details=[
+                            {
+                                "budgetUsd": settings.budget_usd,
+                                "costUsd": usage.totals["costUsd"],
+                                "windowDays": settings.budget_window_days,
+                            }
+                        ],
+                    )
+                original_model = settings.model
+                settings = replace(settings, model=settings.degrade_model)
+                self._audit(
+                    project,
+                    principal,
+                    "model.budget_degraded",
+                    "project_model_config",
+                    str(project.id),
+                    before={"model": original_model, "budgetUsd": settings.budget_usd},
+                    after={"model": settings.degrade_model},
+                    metadata={
+                        "costUsd": usage.totals["costUsd"],
+                        "windowDays": settings.budget_window_days,
+                    },
+                )
+                _emit(
+                    event_sink,
+                    {
+                        "type": "model_degraded",
+                        "message": f"预算已达上限，已切换到降级模型 {settings.degrade_model}",
+                    },
+                )
 
         has_user_messages = (
             self.session.scalar(
@@ -1258,6 +1307,9 @@ def _settings_from_record(record: ProjectModelConfig | None) -> ModelSettings:
         temperature=record.temperature,
         input_cost_per_million=record.input_cost_per_million,
         output_cost_per_million=record.output_cost_per_million,
+        budget_usd=record.budget_usd,
+        budget_window_days=record.budget_window_days,
+        degrade_model=record.degrade_model,
         enabled=record.enabled,
     )
 
@@ -1277,6 +1329,9 @@ def _config_view(project: Project, record: ProjectModelConfig | None) -> ModelCo
         temperature=settings.temperature,
         input_cost_per_million=settings.input_cost_per_million,
         output_cost_per_million=settings.output_cost_per_million,
+        budget_usd=settings.budget_usd,
+        budget_window_days=settings.budget_window_days,
+        degrade_model=settings.degrade_model,
         enabled=settings.enabled,
         revision=record.revision if record else 0,
         configured=record is not None,
@@ -1348,6 +1403,23 @@ def _merge_patch(current: ModelSettings, patch: ModelConfigPatch) -> dict[str, A
             0.0,
             10_000.0,
         ),
+        "budget_usd": (
+            _float_value(patch.budget_usd, "budgetUsd", 0.0, 0.0, 10_000.0)
+            if patch.budget_usd is not None
+            else current.budget_usd
+        ),
+        "budget_window_days": _int_value(
+            patch.budget_window_days,
+            "budgetWindowDays",
+            current.budget_window_days,
+            1,
+            365,
+        ),
+        "degrade_model": (
+            _text(patch.degrade_model, "degradeModel") or None
+            if patch.degrade_model is not None
+            else current.degrade_model
+        ),
         "enabled": _bool_value(patch.enabled, "enabled", current.enabled),
     }
 
@@ -1363,6 +1435,9 @@ def _apply_settings(record: ProjectModelConfig, settings: ModelSettings) -> None
     record.temperature = settings.temperature
     record.input_cost_per_million = settings.input_cost_per_million
     record.output_cost_per_million = settings.output_cost_per_million
+    record.budget_usd = settings.budget_usd
+    record.budget_window_days = settings.budget_window_days
+    record.degrade_model = settings.degrade_model
     record.enabled = settings.enabled
 
 
@@ -1378,6 +1453,9 @@ def _audit_config(settings: ModelSettings) -> dict[str, Any]:
         "temperature": settings.temperature,
         "inputCostPerMillion": settings.input_cost_per_million,
         "outputCostPerMillion": settings.output_cost_per_million,
+        "budgetUsd": settings.budget_usd,
+        "budgetWindowDays": settings.budget_window_days,
+        "degradeModel": settings.degrade_model,
         "enabled": settings.enabled,
     }
 

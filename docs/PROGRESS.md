@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **Agent 预算与自动降级（2026-11-24，§9.88，P1-6c）**：
+  - **模型/迁移**：`project_model_configs` 新增 `budget_usd` / `budget_window_days` / `degrade_model`，刷新快照到 **0030_agent_model_budget**；`ModelSettings` / 配置 API / Web 表单同步扩展（可留空表示不限制）。
+  - **服务**：`send_message()` 在模型调用前汇总窗口成本；达到上限时，有 `degradeModel` 则切换到降级模型、写 `model.budget_degraded` 审计并通过 SSE 提示，无降级模型则返回 409 `MODEL_BUDGET_EXCEEDED`。
+  - **验证**：新增 1 项 PG 端到端（零预算触发降级 + 调用模型为降级名 + 审计）+ API 配置字段断言；全量 **706 passed**；ruff/mypy/schema/web lint/tsc/next build/alembic check 全绿；live 在 acme/retail-supply-chain 配置预算并截图 **65 Agent 预算与自动降级配置**，随后 `make demo-reset` 还原。无新增端点（OpenAPI 141 paths / 169 operations）。
+
 - **Agent 评测结果页（2026-11-24，§9.87，P1-6b）**：
   - **服务/API**：`POST /api/v1/projects/{id}/agent/eval/run` 载入内置 golden 套件，用 `DeterministicEvalGateway` 跑真实 Agent 工具循环，返回每个用例的工具/引用/错误码/耗时，并在响应前清理评测会话。新增 1 path / 1 operation（OpenAPI 141 paths / 169 operations）。
   - **Web**：Ontology 新增「评测」页，一键运行并展示套件通过率与逐用例结果表格。
@@ -2576,10 +2581,10 @@ npm run build
   - [x] P1-4b 对象/动作类型详情与引用页、schema 导出入口（§9.84，截图 59/60）
 - [x] FDE 交付：草稿「提交待客户发布」提案 + 变更摘要 + 客户批准/驳回
   - [x] P1-5 待发布提案 + 快照/变更摘要 + 批准发布/驳回 + 审计（§9.85，截图 61/62）
-- [ ] AI 运营：模型配置页、token/成本用量、Agent 预算与自动降级、评测结果页
+- [x] AI 运营：模型配置页、token/成本用量、Agent 预算与自动降级、评测结果页
   - [x] P1-6a 模型配置页 + token/成本用量（§9.86，截图 63）
   - [x] P1-6b Agent 评测结果页（golden suite 运行 + 逐用例结果 + 会话清理）（§9.87，截图 64）
-  - [ ] P1-6c Agent 预算与自动降级（token/成本上限、降级模型、触发审计）
+  - [x] P1-6c Agent 预算与自动降级（token/成本上限、降级模型、触发审计）（§9.88，截图 65）
 - [ ] 企业身份：SSO/SAML、SCIM、字段级脱敏
 - [ ] 运维基线：Prometheus/Grafana、告警、自动备份与恢复演练、API/MCP 限流
 - [ ] 数据治理：归档对象恢复、项目/租户导出、审计保留策略
@@ -2592,7 +2597,7 @@ npm run build
 - [ ] 英文 i18n、移动端适配、无障碍
 - [ ] 字段级/行级权限与 classification/markings
 
-**下一轮建议**：P1-6c Agent 预算与自动降级（按项目配置 token/成本上限、超限切换降级模型或拒绝调用、写审计）；其后进入 P1-7 企业身份（SSO/SAML、SCIM、字段级脱敏）。
+**下一轮建议**：P1-7 企业身份（SSO/SAML、SCIM、字段级脱敏），按 PRD §11.6.3 第 7 项推进。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 

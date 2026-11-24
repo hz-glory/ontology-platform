@@ -26,8 +26,8 @@ from odp_db.agent_eval import (
     load_agent_eval_suite,
     run_agent_eval_suite,
 )
-from odp_db.agent_service import AgentService
-from odp_db.models import AgentThread, Project, Tenant
+from odp_db.agent_service import AgentService, ModelConfigPatch
+from odp_db.models import AgentThread, AuditEvent, ModelCall, Project, Tenant
 from odp_db.object_service import ObjectService
 from odp_db.ontology_service import OntologyService
 
@@ -247,3 +247,36 @@ def test_eval_endpoint_runs_suite_and_cleans_threads(context: Context) -> None:
             .where(AgentThread.project_id == context.project_id)
         )
         assert thread_count == 0
+
+
+def test_budget_exhaustion_degrades_model_and_audits(context: Context) -> None:
+    with _session() as session:
+        service = AgentService(session)
+        service.update_model_config(
+            context.project_id,
+            ModelConfigPatch(
+                budget_usd=0.0,
+                budget_window_days=7,
+                degrade_model="mock-lite",
+                enabled=True,
+            ),
+            context.principal,
+        )
+        thread = service.create_thread(context.project_id, "budget test", context.principal)
+        result = service.send_message(
+            context.project_id, thread.id, "请查询 Order 对象", context.principal
+        )
+
+    assert result.run.status == "succeeded"
+    with _session() as session:
+        call = session.scalar(select(ModelCall).where(ModelCall.run_id == result.run.id))
+        assert call is not None
+        assert call.model == "mock-lite"
+        audit = session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.tenant_id == context.tenant_id,
+                AuditEvent.event_type == "model.budget_degraded",
+            )
+        )
+        assert audit is not None
+        assert audit.after["model"] == "mock-lite"
