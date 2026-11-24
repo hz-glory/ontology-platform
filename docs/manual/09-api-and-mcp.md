@@ -214,4 +214,14 @@ MCP 是平台接入企业 AI 栈的桥梁：Claude、Cursor 或自建 Agent 都�
 
 ![运行时与健康指标](./images/69-runtime-metrics.png)
 
+## 备份、恢复与告警（P1）
+
+运维侧提供三个 Make 入口（本地 PostgreSQL 工具不在 PATH 时可用 `ODP_PG_BIN=<bin目录>` 指定）：
+
+- `make backup`：`pg_dump -Fc` 生成自定义格式 dump 到 `var/backups/`，并写同名 JSON manifest（创建时间、字节数、对象/租户/已发布版本计数；连接串脱敏）。
+- `make restore FILE=var/backups/odp-....dump`：恢复到目标库并自动执行 smoke 校验（租户/对象/已发布版本计数）。
+- `make restore-drill DATABASE_URL=postgresql://.../<临时库>`：备份后恢复到临时库并校验，用于定期演练，避免触碰生产库。
+
+`deploy/alerts.yml` 提供可直接导入 Prometheus 的告警规则组 `odp-core-api`（基于上面的 `/metrics`）：限流突增（`OdpHighRateLimit`）、5xx 错误率（`OdpHighErrorRate`）、流量掉零（`OdpNoTraffic`）。导入后可与 Grafana 告警面板组合，形成从指标到恢复演练的闭环。
+
 回到[手册目录](./README.md)。

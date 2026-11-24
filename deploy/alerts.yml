@@ -1,0 +1,29 @@
+groups:
+  - name: odp-core-api
+    rules:
+      - alert: OdpHighRateLimit
+        expr: rate(odp_http_rate_limited_total[5m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ODP API is rate limiting more than 5 requests/second"
+          description: "Check client credentials or raise the configured limit."
+
+      - alert: OdpHighErrorRate
+        expr: |
+          sum(rate(odp_http_responses_total{status=~"5.."}[5m]))
+          / clamp_min(sum(rate(odp_http_responses_total[5m])), 0.001) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ODP API 5xx error rate above 5%"
+
+      - alert: OdpNoTraffic
+        expr: rate(odp_http_requests_total[15m]) == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No ODP API traffic in 15 minutes"

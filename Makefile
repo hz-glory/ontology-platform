@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 PYTHON_SOURCES := packages apps/api apps/worker apps/mcp tests scripts
 
-.PHONY: help install web-install web-check infra dev api worker mcp web migrate migrate-down migration-check revision seed demo-data demo-seed demo-reset demo-rebuild demo-snapshot demo-scenarios demo-rehearsal bench agent-eval test lint fmt check schema smoke docker-up docker-down clean
+.PHONY: help install web-install web-check infra dev api worker mcp web migrate migrate-down migration-check revision seed demo-data demo-seed demo-reset demo-rebuild demo-snapshot demo-scenarios demo-rehearsal bench agent-eval backup restore restore-drill test lint fmt check schema smoke docker-up docker-down clean
 
 help:
 	@awk 'BEGIN {FS = ":.*##"; printf "ODP Core\n\n"} /^[a-zA-Z_-]+:.*?##/ {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -81,12 +81,24 @@ bench: ## Run the D5 100k-object performance baseline
 agent-eval: ## Run deterministic agent golden evaluations
 	uv run python scripts/agent_eval.py
 
+backup: ## Create a verified PostgreSQL backup into var/backups
+	uv run python scripts/backup.py
+
+restore: ## Restore a backup dump (usage: make restore FILE=var/backups/odp-...dump)
+	@test -n "$(FILE)" || (echo 'usage: make restore FILE=<dump>' && exit 1)
+	uv run python scripts/restore.py "$(FILE)"
+
+restore-drill: ## Backup then restore into DATABASE_URL scratch DB and smoke-check
+	@test -n "$(DATABASE_URL)" || (echo 'DATABASE_URL must point to a scratch database' && exit 1)
+	uv run python scripts/backup.py
+	@DUMP=$$(ls -1t var/backups/*.dump | head -1) && test -n "$$DUMP" && uv run python scripts/restore.py "$$DUMP"
+
 test: ## Run Python tests
 	uv run pytest
 
 lint: ## Run Python lint and type checks
 	uv run ruff check $(PYTHON_SOURCES)
-	uv run mypy packages/core/odp_core packages/db/odp_db apps/api/odp_api apps/worker/odp_worker apps/mcp/odp_mcp
+	uv run mypy packages/core/odp_core packages/db/odp_db apps/api/odp_api apps/worker/odp_worker apps/mcp/odp_mcp packages/ops
 
 fmt: ## Format Python code
 	uv run ruff format $(PYTHON_SOURCES)
