@@ -4,7 +4,7 @@
 
 ## OpenAPI 文档与交互式调试
 
-API 遵循 **OpenAPI 3.1** 规范，127 个端点全部自动生成文档：
+API 遵循 **OpenAPI 3.1** 规范，当前 **160 个路径 / 195 个操作**全部自动生成文档（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
 
 - **Swagger UI**：<http://localhost:8000/docs> —— 按功能分组浏览、在线调试、查看请求/响应 schema：
 
@@ -38,12 +38,21 @@ API 遵循 **OpenAPI 3.1** 规范，127 个端点全部自动生成文档：
 | 动作预览/执行 | `/api/v1/projects/{id}/actions/*/execute` | [05](./05-actions-governance.md) |
 | **审批箱/批准/拒绝** | `/api/v1/projects/{id}/action-executions/inbox`、`/{execution_id}/approve`、`/reject` | [05](./05-actions-governance.md) |
 | CSV 导入 | `/api/v1/projects/{id}/imports/*` | [04](./04-object-data.md) |
-| 集成/同步/血缘 | `/api/v1/projects/{id}/integrations/*` | [07](./07-integrations.md) |
+| 连接/数据集/映射/同步/血缘 | `/api/v1/tenants/{id}/connections`、`/datasets`、`/object-mappings`、`/lineage`、`/sync-runs` | [07](./07-integrations.md) |
 | outbox 重放 | `/api/v1/projects/{id}/outbox-events/*` | [05](./05-actions-governance.md) |
 | 认证/成员/租户 | `/api/v1/auth/*`、`/api/v1/tenants/*` | [08](./08-auth-and-org.md) |
 | **API Key 管理** | `POST/GET/DELETE /api/v1/tenants/{id}/api-keys` | 本章下节 |
 | **FDE 支持授权** | `POST/GET /api/v1/tenants/{id}/support-grants`、`POST .../{grant_id}/revoke` | [08](./08-auth-and-org.md) |
 | **租户审计** | `GET /api/v1/tenants/{id}/audit-events`、`GET .../audit-events/export.csv` | [08](./08-auth-and-org.md#审计中心) |
+| **查询类型（SQL/聚合）** | `GET /api/v1/projects/{id}/queries`、`POST .../queries/{type}/run` | 本章下节 |
+| **语义索引** | `GET/POST /api/v1/projects/{id}/semantic-index/{objectType}` | 本章下节 |
+| **对象聚合** | `POST /api/v1/projects/{id}/objects/{type}/aggregate` | [04](./04-object-data.md) |
+| **Copilot 会话/SSE** | `GET/POST /api/v1/projects/{id}/agent/threads`、`POST .../messages/stream` | [06](./06-business-apps.md) |
+| **保存视图（Object Set）** | `GET/POST /api/v1/projects/{id}/object-sets`、`GET .../{setId}/run` | [04](./04-object-data.md) |
+| **项目/租户导出** | `POST /api/v1/projects/{id}/export`、`GET /api/v1/tenants/{id}/exports` | [08](./08-auth-and-org.md) |
+| **审计保留策略** | `GET/PUT /api/v1/tenants/{id}/audit-retention` | [08](./08-auth-and-org.md) |
+| **运营指标** | `GET /api/v1/projects/{id}/kpis`、`GET .../kpis/{apiName}` | [06](./06-business-apps.md#运营指标) |
+| **MCP 工具目录（Web）** | `GET /api/v1/projects/{id}/mcp/tools` | 本章下节 |
 
 ## 认证模式
 
@@ -197,14 +206,82 @@ assert hmac.compare_digest(expected, request.headers["X-ODP-Signature"])
 
 [MCP（Model Context Protocol）](https://modelcontextprotocol.io) 让任何 LLM 客户端把 ODP 当作工具使用：
 
-- **端点**：`POST /mcp`（JSON-RPC）——工具发现、调用与提案。
-- **认证**：生产模式用 `X-API-Key`（Settings · 开发者创建）或 `Authorization: Bearer <session token>`；开发模式为 development owner。`llms.txt` 已同步说明。
-- **工具索引**：`GET /llms.txt` —— 给模型/人读的工具清单。
-- **只读工具**：`query_objects`（SQL 查询类型）、`get_object`、`list_links`、`semantic_search`（向量检索）——回答均带对象引用。
-- **数据录入工具**：`create_object` / `update_object`（PRD §5.12 P1）——向 Agent 暴露类型化参数（必填 `objectType`、属性 `data`、幂等键 `idempotencyKey`；更新另需 `primaryKey` 与 `expectedRevision` 乐观锁）。工具描述内置该项目的对象类型与主字段提示，调用先调用 `describe_object_type` 获取完整字段表。写操作与 REST 共用 service 层（角色门、校验、审计一致），并写一条 `mcp.tool_called` 审计；只有具备写权限的角色才会在工具列表中看到它们。`data:write` scope 的 API Key 可用这两个工具录数据，但不能执行动作（需 `write`）。
-- **动作工具**：动作以 `execute_<action>` 形式暴露，提交后同样进入审批状态机——**Agent 没有审批工具，不能自批**，治理与人工入口完全一致（见 [05](./05-actions-governance.md)）。
+- **端点**：`POST /mcp`（JSON-RPC，方法 `initialize` / `ping` / `tools/list` / `tools/call`）；`GET /healthz`、`GET /readyz`、`GET /llms.txt`。
+- **认证**：生产模式用 `X-API-Key`（Settings · 开发者创建）或 `Authorization: Bearer <session token>`；开发模式为 development owner。`llms.txt` 提供模型/人可读的工具说明。
+- **工具目录（Web/REST）**：`GET /api/v1/projects/{id}/mcp/tools` 返回当前项目可见的工具及参数 schema——先查目录再调用，避免猜工具名。
 
-MCP 是平台接入企业 AI 栈的桥梁：Claude、Cursor 或自建 Agent 都能通过它读写本体数据、发起受治理的动作。
+静态工具共 12 个，按权限动态可见：
+
+| 类别 | 工具 | 说明 |
+| --- | --- | --- |
+| 本体发现 | `list_object_types`、`describe_object_type`、`list_actions`、`describe_action` | 先描述类型/动作，拿到完整字段与参数表 |
+| 对象读取 | `query_objects`、`get_object`、`list_links` | 按本体字段筛选对象实例、按主键取详情、查关系 |
+| 检索 | `semantic_search` | 向量语义检索，回答带对象引用；索引需先按本章「语义索引」建立 |
+| 治理只读 | `get_action_execution`、`list_audit_events` | 查执行状态与审计轨迹 |
+| 数据录入 | `create_object`、`update_object` | 必填 `objectType`、属性 `data`、幂等键 `idempotencyKey`；更新另需 `primaryKey` 与 `expectedRevision` 乐观锁。与 REST 共用 service 层（角色门、校验、审计一致），写 `mcp.tool_called` 审计；`data:write` scope 的 API Key 可录数据但不能执行动作（需 `write`） |
+| 动作 | 每个启用的动作类型一个工具 | 名称取 `projections.mcp.toolName`，未配置时取动作 API 名的 snake_case（如 `approve_refund`）；仅 `projections.mcp.enabled=true` 的动作会暴露。提交后进入与人工完全相同的审批状态机——**Agent 没有审批工具，不能自批**（见 [05](./05-actions-governance.md)） |
+
+> 注意：`query_objects` 是**对象实例筛选工具**，不是 SQL 查询类型；SQL/聚合查询类型是独立的 REST 能力（见下节）。
+
+MCP 是平台接入企业 AI 栈的桥梁：Claude、Cursor 或自建 Agent 都能通过它读写本体数据、发起受治理的动作。Agent/Copilot 复用同一套运行时，因此工具清单、权限与审计完全一致。
+
+## 查询类型（Query Types）
+
+本体可以声明只读的 SQL/聚合「查询类型」，把常用分析固化成带契约、带参数校验、带权限的可复用端点。它与 MCP 的 `query_objects`（按本体字段筛选对象实例）是两回事。
+
+| 端点 | 说明 |
+| --- | --- |
+| `GET /api/v1/projects/{id}/queries` | 列出已发布查询类型及其契约 |
+| `GET /api/v1/projects/{id}/queries/{queryType}/contract` | 查看参数 schema、返回列与权限要求 |
+| `POST /api/v1/projects/{id}/queries/{queryType}/run?limit=...` | 带参数执行，`limit` 1–10000；只读，不写对象/审计 |
+
+先读 contract 再传参数，可以避免把不合法字段塞进查询。查询类型走发布后的本体，与对象数据使用同一权限边界。
+
+## 语义索引（Semantic Index）
+
+`semantic_search` 工具需要为每个对象类型建立向量索引；Web 没有索引管理页，用以下 API 运维（索引只覆盖已发布本体中的非归档对象）：
+
+| 端点 | 说明 |
+| --- | --- |
+| `GET /api/v1/projects/{id}/semantic-index/{objectType}` | 查看索引统计（已索引数量、Embedding 维度等） |
+| `POST /api/v1/projects/{id}/semantic-index/{objectType}/reindex` | 重建索引（单次上限 50,000 对象，批 128）；本体或数据大批量变化后重跑 |
+| `POST /api/v1/projects/{id}/semantic-index/{objectType}/search` | 直接检索：`query`、`limit`、`minScore`，返回带对象引用的命中 |
+
+文本源为标题 + 主键 + 已发布本体中的可检索文本属性；属性按声明顺序拼接。语义检索与关键词搜索（[04](./04-object-data.md#全局搜索跨类型)）互补：前者处理跨词转述，后者精确实词/子串。
+
+## 对象聚合与保存视图
+
+- `POST /api/v1/projects/{id}/objects/{objectType}/aggregate`：按属性分组做 count/sum/avg/min/max，筛选条件与对象列表一致。
+- 保存视图：`GET/POST /api/v1/projects/{id}/object-sets`、`GET/PUT/DELETE .../object-sets/{setId}`、`GET .../object-sets/{setId}/run`（[04](./04-object-data.md) 的「保存视图」即这组端点）。
+
+## Copilot 会话 API（SSE）
+
+Copilot 侧栏（[06](./06-business-apps.md)）的会话、流式回复与工具轨迹都有程序化入口：
+
+| 端点 | 说明 |
+| --- | --- |
+| `GET/POST /api/v1/projects/{id}/agent/threads` | 列出/新建会话 |
+| `GET /api/v1/projects/{id}/agent/threads/{threadId}` | 读取会话完整消息、工具轨迹、引用与提案 |
+| `POST /api/v1/projects/{id}/agent/threads/{threadId}/messages` | 非流式发消息 |
+| `POST /api/v1/projects/{id}/agent/threads/{threadId}/messages/stream` | SSE 流式发消息 |
+| `GET /api/v1/projects/{id}/agent/runs/{runId}` | 查询单次运行的状态、步骤与用量 |
+
+SSE 事件依次为 `run_started` → `step_started` / `tool_result`（逐步）→ `citations` → `assistant_message` → `run_completed`，失败时以 `run_failed`（或路由级 `error`）结束。`tool_result` 带 `tool`、`status`、`latencyMs`、`proposal`、`executionId` 与错误码；`run_completed` 带 `steps`、`usage`、`citations`、`proposals`。这与 Web 侧栏展开的工具轨迹是同一份数据，便于自建前端复刻体验。
+
+## 后台任务清单
+
+worker 的队列处理器与周期巡检如下，便于运维判断「结果为什么还没出来」：
+
+| 类型 | 触发 | 职责 |
+| --- | --- | --- |
+| `import_csv` | CSV 导入向导提交 | 异步导入与关系物化 |
+| `materialize_links` | 导入完成 | 物化对象关系 |
+| `purge_expired` | 每日调度 | 清理过期导入文件（保留任务与错误记录） |
+| `sync_mapping` | 手动/ cron 同步 | 外部数据源同步与写回 |
+| `export_project` / `export_tenant` | 数据导出页 | 生成 ZIP 快照 |
+| outbox / webhook 投递 | 每轮循环 | 可靠写回与死信重试 |
+| 审批 SLA / 过期审批 / 支持授权过期 | `approval_sweep_interval` | 提醒升级、过期处理 |
+| 审计保留巡检 | 同上 | 按租户策略清理窗口外事件（见 [08](./08-auth-and-org.md)） |
 
 ## 限流与指标（P1）
 

@@ -10,10 +10,21 @@
 
 ![登录页](./images/01-login.png)
 
+### 忘记密码与重置
+
+登录页的「忘记密码」进入 `/forgot-password`：输入注册邮箱提交后，后端发送带令牌的重置链接（令牌仅一次有效、有时效）。打开邮件链接进入 `/reset-password`，页面会从 URL 读取 `token`，粘贴令牌并设置至少 12 位新密码即可登录；令牌无效或过期时返回稳定错误码，需重新申请。管理员无法代用户重置密码。
+
+![忘记密码](./images/74-forgot-password.png)
+
+注册后还会经过 `/verify-email`（邮箱验证，可用控制台令牌完成演示）与 `/invite/accept`（接受邀请、设置密码）；OIDC/SAML 登录回调分别由 `/oidc/complete` 与 SAML ACS 端点完成会话写入。这些页面都是自助入口，不需要管理员介入。
+
+**API**：`POST /api/v1/auth/forgot-password`、`POST /api/v1/auth/reset-password`、`POST /api/v1/auth/verify-email`、`POST /api/v1/auth/resend-verification`、`POST /api/v1/auth/accept-invite`。
+
 ## 租户与项目
 
 - **租户（Tenant）**：一个组织一个租户，数据完全隔离——跨租户访问统一 404，不泄露存在性。
 - **项目（Project）**：租户内的工作单元（一个本体 + 一套数据 + 一组动作）。可设租户级项目数上限，归档后写操作拒绝（409）。
+- **区域设置**：`locale`（如 `en` / `zh`）与 `timezone` 一起在 Settings · 租户信息维护；时区影响全站时间展示（见下文），区域设置影响本地化格式。租户名与 slug 也在同一表单修改。
 
 ## 成员、角色与组
 

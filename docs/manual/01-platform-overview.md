@@ -52,7 +52,7 @@ flowchart LR
         DATA[对象数据<br/>实例 · 链接 · 搜索 · 分面]
         ACT[动作运行时<br/>预览 · 执行 · 审批 · outbox]
         AGENT[Agent 运行时<br/>Copilot · MCP · 护栏 · 评测]
-        APP[业务应用<br/>控制塔 · 质量 · 风险 · 订单 360]
+        APP[业务应用<br/>控制塔 · 运营指标 · 质量 · 风险 · 订单 360]
         GOV[治理<br/>认证 · 租户 · 角色/组 · 审计]
     end
 

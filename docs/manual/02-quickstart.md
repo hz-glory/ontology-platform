@@ -19,11 +19,13 @@ make demo-reset
 ./scripts/dev.sh
 ```
 
-打开 <http://localhost:3000>，看到登录页：
+打开 <http://localhost:3000>：未登录时先看到产品首页，右上角「工作台」进入登录页；已登录用户会直接回到上次的工作区或 onboarding。
 
 ![登录页](./images/01-login.png)
 
-开发模式（`AUTH_MODE=dev`）下可直接点击「注册新账号」创建账号，或用开发上下文直接浏览演示工作台；生产环境使用邮箱密码或 OIDC 登录（见 [08 认证与组织](./08-auth-and-org.md)）。
+开发模式（`AUTH_MODE=dev`）下可直接点击「注册新账号」创建账号，或用开发上下文直接浏览演示工作台；生产环境（`AUTH_MODE=jwt`）使用邮箱密码、OIDC 或企业 SSO 登录，忘记密码可在 `/forgot-password` 自助申请重置链接（见 [08 认证与组织](./08-auth-and-org.md)）。
+
+> **异步任务提醒**：CSV 导入、本体同步、项目/租户导出、审计清理都是后台 worker 任务。提交后先返回任务 ID，列表会显示 `queued` / `running` / `completed` / `failed`，完成或被拒绝的原因都可在对应任务页看到；不要关闭页面后以为任务没提交。
 
 ## 自助 Onboarding：注册 → 发布第一个本体
 

@@ -33,6 +33,14 @@
 - **动作入口**：详情页直接选择该类型可执行的动作，先预览后提交（见 [05](./05-actions-governance.md)）。
 - **手动编辑**：对允许编辑的类型，可在表单中修改属性（字段校验与发布 schema 一致）。
 
+### 手工新建与编辑对象
+
+对象列表右上角「新建 {类型}」打开表单页；详情页「编辑」打开同样的表单并预填当前值。表单字段由**已发布本体**生成：`projections.form=false` 的属性不渲染，必填/枚举/日期/shared 类型按 schema 校验，复杂值（如金额 `{"amount","currency"}`）用 JSON 文本框输入。提交等价于一次系统数据录入动作，自动生成 `Idempotency-Key`；编辑携带页面读取到的 revision，冲突时提示重新加载而不是自动合并。`high` / `critical` 风险类型默认隐藏 Web 写入口，请通过业务动作或 REST 维护。
+
+![手工新建对象](./images/77-new-object-form.png)
+
+**API**：`POST /api/v1/projects/{id}/objects/{type}`（带 `Idempotency-Key`）、`PATCH /api/v1/projects/{id}/objects/{type}/{primaryKey}`（带 `If-Match`）、`DELETE .../{primaryKey}`（归档）、`POST .../{primaryKey}/restore`（恢复）。保存视图（Object Set）走 `GET/POST /api/v1/projects/{id}/object-sets` 与 `GET .../object-sets/{setId}/run`；聚合统计走 `POST /api/v1/projects/{id}/objects/{type}/aggregate`。
+
 ## 批量动作
 
 对象浏览器支持多选后批量执行同一动作。勾选表格左侧复选框（表头可全选当前页），工具栏会出现「已选 N 个对象」：

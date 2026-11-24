@@ -34,7 +34,27 @@
 
 - **手动同步**：立即拉一次。
 - **调度同步**：cron 计划配置，job 队列单飞执行，失败自动重试（重试链路可见）。
-- **同步运行页**：每次同步的行数、耗时、错误明细。
+- **同步运行页**：每次同步的行数、耗时、错误明细。点某次运行进入详情页，可看到映射名、模式、行数、耗时、逐行错误（含行号与原因），以及重试入口；行级错误也可从下面的 API 拉取成 CSV。失败运行同时汇总在 Settings · 同步健康（见 [09](./09-api-and-mcp.md#同步健康失败运行视图p1)）。
+
+## API 入口
+
+集成中心是后端最大的一组端点（21 个操作，均在租户范围），Web 工作台完全基于它们：
+
+| 端点 | 说明 |
+| --- | --- |
+| `GET/POST /api/v1/tenants/{id}/connections` | 列出/创建连接；`POST .../connections/{connectionId}/test` 测试连通性 |
+| `GET/POST /api/v1/tenants/{id}/datasets` | 列出/创建数据集；`POST .../datasets/{datasetId}/profile` 剖析字段与主键候选 |
+| `GET/POST /api/v1/tenants/{id}/object-mappings` | 列出/创建映射；`GET/PUT .../object-mappings/{mappingId}` 查看详情/更新 |
+| `POST .../object-mappings/{mappingId}/validate` | 校验映射 |
+| `POST .../object-mappings/{mappingId}/preview` | 预览映射结果（不写对象） |
+| `POST .../object-mappings/{mappingId}/sync` | 触发同步（支持 `mode` 与 `maxRows`） |
+| `GET .../object-mappings/{mappingId}/runs` | 该映射的运行历史 |
+| `GET /api/v1/tenants/{id}/lineage` | 血缘：connection → dataset → object type → action |
+| `GET /api/v1/tenants/{id}/sync-runs/{runId}` | 单次运行详情 |
+| `GET /api/v1/tenants/{id}/sync-runs/{runId}/errors` | 行级错误明细 |
+| `GET /api/v1/tenants/{id}/sync-failures` | 全部失败运行；`POST .../sync-failures/{runId}/retry` 以原映射重试 |
+
+凭据用 `secretRef` 引用，不明文回显；连接创建后先测试再剖析数据集，映射校验/预览通过后才同步。
 
 ## 数据血缘（Lineage）
 
