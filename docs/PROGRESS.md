@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-23
+> 最后更新：2026-11-25
 
 ## 1. 当前状态
 
@@ -20,6 +20,12 @@
 
 
 ### 本轮已完成
+
+- **Palantir 对照复审与 PRD v0.3 规划（2026-11-25，纯文档轮）**：
+  - **复审**：新增 `docs/palantir-parity-review-2026-11-25.md`——以 Palantir 官方文档（Ontology / Action Types / Functions / Workshop / Automate / AIP）与行业通用理解为基准，确认「FDE 演示交付已可用、客户自助生产未可用」；功能缺口按 P0（属性语义、受限函数层、可配置应用视图、业务自动化）/ P1（对象级权限与 markings、分支与影响分析、scenario/时序、数据质量与实体解析、OSDK）/ P2（连接器矩阵、CDC、文档智能等）分级；明确非功能因素不计入。
+  - **PRD 校正**：§2.2/§2.3 更新已交付状态与"不做"边界（区分完整 Workshop 与轻量配置、任意代码与受限函数）；§11.6.1 加状态校正说明（绝大多数缺口已交付）；§11.6.3/§11.6.4 重排（商业化/非功能留在 P2，功能项转 R 系列）；§13.1/§13.2 标记已解决开放问题。
+  - **PRD 增补**：新增 §5.17（R1–R4 功能需求细节：Value Type/属性元数据/派生属性 v2/link properties、受限函数与 function-backed actions、Object View/Inbox 配置与 Automate-lite、对象级策略/分支影响/OSDK/质量/时序/Overlay）与 §11.7（v0.3 功能路线：批次、依赖、验收口径、待拍板决策）。
+  - **计划更新**：本文件状态与待办同步；`docs/README.md` 增加复审文档并声明根 `odp-prd.md` 为权威 PRD。无代码变更，测试基线仍为 732 passed。
 
 - **审计保留策略（2026-11-24，§9.96，P1-9c；P1 批次收口）**：
   - **模型/迁移**：新增 `AuditRetentionPolicy`（tenant_id PK、retention_days 0–3650、legal_hold、updated_by）与 **0034_audit_retention**；刷新快照到 `0034`。迁移用 `CREATE OR REPLACE FUNCTION` 让 append-only 触发器仅在事务级 `odp.audit_prune=on` 时放行 DELETE，UPDATE / TRUNCATE 与普通 DELETE 仍被拒绝。
@@ -2644,15 +2650,22 @@ npm run build
   - [x] P1-9b 项目/租户导出（§9.95，迁移 0033，截图 71）
   - [x] P1-9c 审计保留策略（§9.96，迁移 0034，截图 72）
 
-**P2 — 规模化/商业化**
+**P1 状态**：§11.6.3 第 1–9 项全部收口（审批 2.0 / 动作安全 / 集成可靠性 / 搜索与类型页 / FDE 交付 / AI 运营 / 企业身份 / 运维基线 / 数据治理），截图 48–72，全量 732 passed。P1 明确任务已全部完成。
 
-- [ ] Overlay（L1 模板 + L2 租户扩展）、另存自定义模板
+**v0.3 功能路线（PRD §11.7；目标：FDE 辅助建模与落地运营）**
+
+- [ ] R1 语义深度：Value Type / 属性元数据 / 派生属性 v2（跨 link、可筛选聚合）/ link properties / type group（§5.17.1）
+- [ ] R2 业务逻辑：受限函数层 / function-backed actions / staged writes / 自定义聚合（§5.17.2）
+- [ ] R3 自助应用与自动化：Object View/Inbox 配置 / widget 与事件 / Automate-lite / 最小 scenario（§5.17.3）
+- [ ] R4 信任与规模：对象级策略与 markings / 分支与影响分析 / OSDK / 数据质量与实体解析 / 时序事件 / Overlay（§5.17.4）
+
+**P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
+
 - [ ] 计费/用量配额、自定义域名、多区域部署
 - [ ] Helm/HA、容量规划、灾备
 - [ ] 英文 i18n、移动端适配、无障碍
-- [ ] 字段级/行级权限与 classification/markings
 
-**P1 状态**：§11.6.3 第 1–9 项全部收口（审批 2.0 / 动作安全 / 集成可靠性 / 搜索与类型页 / FDE 交付 / AI 运营 / 企业身份 / 运维基线 / 数据治理），截图 48–72，全量 732 passed。P1 明确任务已全部完成；若继续开发，下一阶段为 P2（Overlay、配额计费、自定义域名、多区域、Helm/HA、i18n/移动端/无障碍、行列级权限），需用户确认范围。
+> 2026-11-25 校正：Overlay/行级权限已转入 R4；定时动作/自动化已转入 R3；字段级脱敏已交付。功能缺口基线与优先级见 `docs/palantir-parity-review-2026-11-25.md`。
 
 #### 当前优先级（2026-11-14 调整，历史·已完成）：产品化能力优先（功能因素），非功能因素降级
 
@@ -2684,9 +2697,9 @@ npm run build
 - [x] 文案与环境状态 P0-8（§9.74：`environment` 字段 + `lib/runtime.ts` 运行时探测 + 顶栏真实认证/版本徽标 + Ontology 条件文案 + Settings 环境与版本面板 + 内部编号清理 + 截图 46/47 + 手册 02/08 章）
 - [ ] 手册每轮同步更新（随各轮走，不单独占轮）
 
-非功能因素（降级，待功能化基本完成后再开始）：
+非功能因素（历史降级清单；2026-11-25 校正）：
 
-- [ ] 监控/告警（metrics、health 深化、SLO）
-- [ ] 备份/恢复自动化（快照机制已有，缺运维自动化）
-- [ ] 压测/容量规划（`make bench` 基线已有）
-- [ ] Helm chart / 生产部署编排（compose demo profile 已有）
+- [x] 监控/告警与限流（P1-8a：`/metrics` + `deploy/alerts.yml`，§9.92）
+- [x] 备份/恢复演练（P1-8b：`make backup`/`restore`/`restore-drill`，§9.93）
+- [x] 压测基线（`make bench`，D5 100k 基线已有）
+- [ ] Helm chart / 生产部署编排（compose demo profile 已有，仍属 §11.6.4 P2）
