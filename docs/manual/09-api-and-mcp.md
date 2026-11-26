@@ -4,7 +4,7 @@
 
 ## OpenAPI 文档与交互式调试
 
-API 遵循 **OpenAPI 3.1** 规范，当前 **167 个路径 / 202 个操作**全部自动生成文档（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
+API 遵循 **OpenAPI 3.1** 规范，当前 **168 个路径 / 203 个操作**全部自动生成文档（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
 
 - **Swagger UI**：<http://localhost:8000/docs> —— 按功能分组浏览、在线调试、查看请求/响应 schema：
 
@@ -47,6 +47,7 @@ API 遵循 **OpenAPI 3.1** 规范，当前 **167 个路径 / 202 个操作**全�
 | **命名函数（沙箱）** | `GET /api/v1/projects/{id}/functions`、`POST .../functions/{name}/call`、`POST .../functions/{name}/aggregate` | [03](./03-ontology-modeling.md) |
 | **对象视图定义** | `GET /api/v1/projects/{id}/object-views`、`GET .../{name}` | [03](./03-ontology-modeling.md) |
 | **业务自动化定义** | `GET /api/v1/projects/{id}/automations` | [03](./03-ontology-modeling.md) |
+| **场景推演（只读）** | `POST /api/v1/projects/{id}/scenarios/preview` | [03](./03-ontology-modeling.md) |
 | **查询类型（SQL/聚合）** | `GET /api/v1/projects/{id}/queries`、`POST .../queries/{type}/run` | 本章下节 |
 | **语义索引** | `GET/POST /api/v1/projects/{id}/semantic-index/{objectType}` | 本章下节 |
 | **对象聚合** | `POST /api/v1/projects/{id}/objects/{type}/aggregate` | [04](./04-object-data.md) |

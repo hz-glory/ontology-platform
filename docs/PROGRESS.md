@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **R3-3 最小 scenario what-if（2026-11-26，§5.17.3；R3 批次收口）**：
+  - `ScenarioService.preview()` 按对象集筛选批量调用动作影响预览，返回每个对象的 before/after 影响；全程只读，不写对象/审计/outbox，且不做场景合并与持久化。
+  - 新增 `POST /api/v1/projects/{id}/scenarios/preview`（objectType/actionType/parameters/filters/limit）；动作目标类型不匹配返回 `SCENARIO_TARGET_MISMATCH`。
+  - **验证**：新增 1 项 PG 端到端（批量预览 + 对象未被修改 + 目标不匹配）+ 1 项 API 测试；全量 **765 passed**；ruff/mypy/schema 全绿。OpenAPI **168 paths / 203 operations**。无迁移。
+
 - **R3-2 FDE 定义的业务自动化（2026-11-26，§5.17.3）**：
   - `spec.automations`（objectType + condition{threshold|filter} + effects[type=action, action, parameters]）纳入 pack schema、校验（对象/属性/动作引用）、模板合并、diff 与统计；动作与对象视图的动作引用改用 PascalCase typeName。
   - `AutomationService` 按条件筛选对象、把 `$object` 解析为 objectRef 提交动作；幂等键 `automation:<name>:<pk>:<date>` 防当日重复；写 `automation.triggered` 审计，单个效果失败只回滚该效果。worker 巡检块每轮调用 `run_all()`。
@@ -2733,7 +2738,7 @@ npm run build
   - [x] R3-1a 对象视图定义（schema/校验/服务/API，全量 761 passed）
   - [x] R3-1b 通用视图渲染页（2026-11-26：导航/列表/详情渲染 + 示例视图，截图 78/79）
   - [x] R3-2 FDE 定义的自动化（2026-11-26：schema/校验/服务/worker/API，全量 763 passed）
-  - [ ] R3-3 最小 scenario what-if
+  - [x] R3-3 最小 scenario what-if（2026-11-26：批量只读预览 + API，全量 765 passed）
 - [ ] R4 信任与规模：对象级策略与 markings / 分支与影响分析 / OSDK / 数据质量与实体解析 / 时序事件 / Overlay（§5.17.4）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**

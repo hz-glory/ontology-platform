@@ -39,6 +39,7 @@ from odp_db.ontology_service import OntologyService
 from odp_db.outbox_service import OutboxService
 from odp_db.project_service import ProjectService
 from odp_db.query_service import QueryService
+from odp_db.scenario_service import ScenarioService
 from odp_db.search_service import SearchService
 from odp_db.session import get_session
 from odp_db.support_grant_service import SupportGrantService
@@ -344,6 +345,15 @@ AuditServiceDep = Annotated[AuditService, Depends(get_audit_service)]
 FunctionServiceDep = Annotated[FunctionService, Depends(get_function_service)]
 ObjectViewServiceDep = Annotated[ObjectViewService, Depends(get_object_view_service)]
 AutomationServiceDep = Annotated[AutomationService, Depends(get_automation_service)]
+
+
+def get_scenario_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ScenarioService:
+    return ScenarioService(session)
+
+
+ScenarioServiceDep = Annotated[ScenarioService, Depends(get_scenario_service)]
 ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]
 AuditRetentionServiceDep = Annotated[
     AuditRetentionService, Depends(get_audit_retention_service)

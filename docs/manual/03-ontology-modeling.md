@@ -173,6 +173,12 @@ spec:
 
 **API**：`GET /api/v1/projects/{id}/automations` 列出已发布自动化定义。
 
+## 场景推演（what-if）
+
+FDE/客户可在**不写任何数据**的前提下，对一个筛选后的对象集批量预览同一动作的影响：
+
+**API**：`POST /api/v1/projects/{id}/scenarios/preview`，body 为 `{"objectType", "actionType", "parameters", "filters": ["status:eq:pending"], "limit": 50}`。返回每个命中对象的 `primaryKey` / `title` / `impact`（字段级 before/after、关系变化与副作用），动作的目标对象类型必须与 `objectType` 一致，否则返回 `SCENARIO_TARGET_MISMATCH`。这是只读推演，不产生审计或 outbox，也不做场景合并与持久化。
+
 ## 对象视图定义（FDE）
 
 FDE 可以在 pack 的 `spec.objectViews` 声明客户日常使用的视图（如收件箱、台账），随本体版本发布、diff 与模板流转：

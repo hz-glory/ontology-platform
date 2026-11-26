@@ -54,6 +54,7 @@ from odp_db.models import (
 from odp_db.notification_service import KIND_APPROVAL_ESCALATED, KIND_APPROVAL_REMINDER
 from odp_db.object_service import ObjectService
 from odp_db.ontology_service import OntologyService, ProjectNotFound
+from odp_db.scenario_service import ScenarioService, ScenarioTargetMismatch
 from odp_db.search_service import SearchService
 
 DATABASE_URL = os.environ.get("ODP_TEST_DATABASE_URL")
@@ -3422,6 +3423,63 @@ def _publish_automation(project_id: uuid.UUID, principal: Principal) -> None:
         ]
         updated = service.put_draft(project_id, pack, draft.revision, principal)
         service.publish(project_id, updated.revision, principal)
+
+
+def test_scenario_preview_is_read_only_and_batch(project_context: ProjectContext) -> None:
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        [
+            {
+                "apiName": "ApproveRefundSimple",
+                "displayName": "批准退款",
+                "status": "active",
+                "parameters": [
+                    {
+                        "name": "refund",
+                        "displayName": "退款",
+                        "dataType": {"type": "objectRef", "objectType": "Refund"},
+                        "required": True,
+                    }
+                ],
+                "rules": [
+                    {
+                        "type": "modifyObject",
+                        "object": "$refund",
+                        "assignments": {"status": "approved"},
+                    }
+                ],
+                "permissions": {"execute": {"roles": ["owner"]}},
+            }
+        ],
+    )
+    with _session() as session:
+        service = ScenarioService(session)
+        result = service.preview(
+            project_context.project_id,
+            project_context.principal,
+            object_type="Refund",
+            action_type="ApproveRefundSimple",
+            parameters={},
+        )
+    assert result["matched"] >= 1
+    assert len(result["scenarios"]) >= 1
+    assert result["scenarios"][0]["impact"] is not None
+
+    with _session() as session:
+        refund = ObjectService(session).get_object(
+            project_context.project_id, "Refund", "RF-1", project_context.principal
+        )
+        assert refund.data["status"] == "pending"
+
+    with _session() as session, pytest.raises(ScenarioTargetMismatch):
+        ScenarioService(session).preview(
+            project_context.project_id,
+            project_context.principal,
+            object_type="Supplier",
+            action_type="ApproveRefundSimple",
+            parameters={},
+        )
 
 
 def test_automation_submits_governed_action(project_context: ProjectContext) -> None:
