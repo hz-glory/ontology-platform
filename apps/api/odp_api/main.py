@@ -26,6 +26,7 @@ from odp_api.routers import (
     functions,
     groups,
     health,
+    impact,
     imports,
     integrations,
     kpis,
@@ -109,6 +110,7 @@ OPENAPI_TAGS = [
     {"name": "object-views", "description": "FDE-authored object view templates from the published ontology."},
     {"name": "automations", "description": "FDE-defined conditions that submit governed actions."},
     {"name": "scenarios", "description": "Read-only what-if previews across a filtered object set."},
+    {"name": "impact", "description": "Publish-time blast-radius analysis for ontology changes."},
     {"name": "development", "description": "Development-only helpers (seed web context). Disabled outside AUTH_MODE=dev."},
 ]
 
@@ -160,6 +162,7 @@ def create_app() -> FastAPI:
     app.include_router(publish_proposals.router)
     app.include_router(objects.router)
     app.include_router(object_sets.router)
+    app.include_router(impact.router)
     app.include_router(scenarios.router)
     app.include_router(automations.router)
     app.include_router(object_views.router)

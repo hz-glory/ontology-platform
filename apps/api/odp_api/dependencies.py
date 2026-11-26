@@ -26,6 +26,7 @@ from odp_db.automation_service import AutomationService
 from odp_db.embedding_service import SemanticSearchService
 from odp_db.export_service import ExportService
 from odp_db.function_service import FunctionService
+from odp_db.impact_service import ImpactService
 from odp_db.import_service import ImportService
 from odp_db.integration_service import IntegrationService
 from odp_db.kpi_service import KpiService
@@ -177,6 +178,12 @@ def get_function_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> FunctionService:
     return FunctionService(session)
+
+
+def get_impact_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ImpactService:
+    return ImpactService(session)
 
 
 def get_object_view_service(
@@ -354,6 +361,7 @@ def get_scenario_service(
 
 
 ScenarioServiceDep = Annotated[ScenarioService, Depends(get_scenario_service)]
+ImpactServiceDep = Annotated[ImpactService, Depends(get_impact_service)]
 ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]
 AuditRetentionServiceDep = Annotated[
     AuditRetentionService, Depends(get_audit_retention_service)

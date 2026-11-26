@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **R4-1 发布前影响分析（2026-11-26，§5.17.4）**：
+  - `ImpactService.analyze()` 对比 draft 与最新已发布版本，给出变更的对象类型/属性，并列出受影响的下游资产：动作（参数 objectRef）、对象视图（列）、自动化（条件属性）、同步映射（object_type）。
+  - 新增 `GET /api/v1/projects/{id}/ontology/impact`，纯读取、不改本体。
+  - **验证**：新增 1 项 PG 端到端（改属性 → 视图/自动化命中）+ 1 项 API 测试；全量 **767 passed**；ruff/mypy 全绿。OpenAPI **169 paths / 204 operations**。无迁移。
+
 - **R3-3 最小 scenario what-if（2026-11-26，§5.17.3；R3 批次收口）**：
   - `ScenarioService.preview()` 按对象集筛选批量调用动作影响预览，返回每个对象的 before/after 影响；全程只读，不写对象/审计/outbox，且不做场景合并与持久化。
   - 新增 `POST /api/v1/projects/{id}/scenarios/preview`（objectType/actionType/parameters/filters/limit）；动作目标类型不匹配返回 `SCENARIO_TARGET_MISMATCH`。
@@ -2739,7 +2744,13 @@ npm run build
   - [x] R3-1b 通用视图渲染页（2026-11-26：导航/列表/详情渲染 + 示例视图，截图 78/79）
   - [x] R3-2 FDE 定义的自动化（2026-11-26：schema/校验/服务/worker/API，全量 763 passed）
   - [x] R3-3 最小 scenario what-if（2026-11-26：批量只读预览 + API，全量 765 passed）
-- [ ] R4 信任与规模：对象级策略与 markings / 分支与影响分析 / OSDK / 数据质量与实体解析 / 时序事件 / Overlay（§5.17.4）
+- [ ] R4 信任与规模（§5.17.4）
+  - [x] R4-1 发布前影响分析（2026-11-26：blast radius API，全量 767 passed）
+  - [ ] R4-2 对象级策略与 markings
+  - [ ] R4-3 OSDK 类型化 SDK
+  - [ ] R4-4 数据质量与实体解析
+  - [ ] R4-5 时序/事件
+  - [ ] R4-6 Overlay 与另存模板
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 
