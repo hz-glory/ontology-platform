@@ -371,6 +371,37 @@ def test_queryable_derived_property_filter_sort_and_export(
         assert "2.0" in csv and "4.0" in csv
 
 
+def test_queryable_derived_facets_and_aggregates(
+    project_context: ProjectContext,
+) -> None:
+    _create(project_context, "SUP-F1", lead_time_days=14)
+    _create(project_context, "SUP-F2", lead_time_days=28)
+
+    with _session() as session:
+        service = ObjectService(session)
+        facets = service.facet_objects(
+            project_context.project_id,
+            "Supplier",
+            project_context.principal,
+            facets=("queryWeeks",),
+        )
+        assert facets.total == 2
+        assert len(facets.facets) == 1
+        assert facets.facets[0].property == "queryWeeks"
+        assert facets.facets[0].kind == "range"
+        assert sum(value.count for value in facets.facets[0].values) == 2
+
+        aggregate = service.aggregate_objects(
+            project_context.project_id,
+            "Supplier",
+            project_context.principal,
+            group_by=("queryWeeks",),
+            metrics=(AggregateMetric("sum", "queryWeeks"),),
+        )
+        assert aggregate.total == 2
+        assert sum(row.metrics["sum_queryWeeks"] for row in aggregate.rows) == pytest.approx(6.0)
+
+
 def test_grouping_and_aggregating_derived_properties_are_rejected(
     project_context: ProjectContext,
 ) -> None:

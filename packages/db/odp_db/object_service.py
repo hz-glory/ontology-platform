@@ -952,6 +952,22 @@ def _object_query_filters(
     return query_filters
 
 
+def _queryable_derived_sql(
+    name: str,
+    properties: dict[str, dict[str, Any]],
+    shared_types: dict[str, dict[str, Any]],
+) -> Any | None:
+    """Return compiled SQL for a derived property, or ``None`` if read-time only."""
+
+    config = properties.get(name)
+    if not isinstance(config, dict):
+        return None
+    derived = config.get("derived")
+    if not isinstance(derived, dict):
+        return None
+    return compile_derived_sql(derived.get("expression"), properties, shared_types)
+
+
 def _validate_facets(
     facets: Sequence[str],
     properties: dict[str, dict[str, Any]],
@@ -979,9 +995,11 @@ def _validate_facets(
                 f"unknown facet property: {name}",
                 details=[{"field": name}],
             )
-        if isinstance(property_config.get("derived"), dict):
+        if isinstance(property_config.get("derived"), dict) and _queryable_derived_sql(
+            name, properties, shared_types
+        ) is None:
             raise InvalidFacetQuery(
-                "facets are not supported for derived properties",
+                "facets are not supported for this derived expression",
                 details=[{"field": name}],
             )
         if property_config.get("sensitive") is True:
@@ -997,6 +1015,11 @@ def _validate_facets(
                 details=[{"field": name, "dataType": type_name}],
             )
         if type_name == "array":
+            if isinstance(property_config.get("derived"), dict):
+                raise InvalidFacetQuery(
+                    "array facets are not supported for derived properties",
+                    details=[{"field": name}],
+                )
             if not _is_scalar_array(data_type):
                 raise InvalidFacetQuery(
                     "facets are only supported for arrays of scalar items",
@@ -1058,9 +1081,11 @@ def _validate_group_by(
                 f"unknown group-by property: {name}",
                 details=[{"field": name}],
             )
-        if isinstance(property_config.get("derived"), dict):
+        if isinstance(property_config.get("derived"), dict) and _queryable_derived_sql(
+            name, properties, shared_types
+        ) is None:
             raise InvalidAggregateQuery(
-                "group-by is not supported for derived properties",
+                "group-by is not supported for this derived expression",
                 details=[{"field": name}],
             )
         data_type = resolve_data_type(property_config.get("dataType"), shared_types)
@@ -1082,6 +1107,7 @@ def _aggregate_expressions(
     metrics: Sequence[AggregateMetric],
     properties: dict[str, dict[str, Any]],
     shared_types: dict[str, dict[str, Any]],
+    derived_sql: dict[str, Any] | None = None,
 ) -> tuple[list[Any], list[str], list[str | None]]:
     expressions: list[Any] = []
     aliases: list[str] = []
@@ -1104,6 +1130,7 @@ def _aggregate_expressions(
                 details=[{"alias": alias}],
             )
         data_type: dict[str, Any] = {}
+        metric_expression: Any | None = None
         if metric.property is not None:
             property_config = properties.get(metric.property)
             if property_config is None:
@@ -1112,33 +1139,39 @@ def _aggregate_expressions(
                     details=[{"field": metric.property}],
                 )
             if isinstance(property_config.get("derived"), dict):
-                raise InvalidAggregateQuery(
-                    "aggregation is not supported for derived properties",
-                    details=[{"field": metric.property}],
-                )
+                metric_expression = (derived_sql or {}).get(metric.property)
+                if metric_expression is None:
+                    raise InvalidAggregateQuery(
+                        "aggregation is not supported for this derived expression",
+                        details=[{"field": metric.property}],
+                    )
             data_type = resolve_data_type(property_config.get("dataType"), shared_types)
         elif metric.function != "count":
             raise InvalidAggregateQuery(
                 f"{metric.function} requires a property",
                 details=[{"function": metric.function}],
             )
-        expressions.append(_aggregate_expression(metric, data_type).label(alias))
+        expressions.append(
+            _aggregate_expression(metric, data_type, metric_expression).label(alias)
+        )
         aliases.append(alias)
         type_name = data_type.get("type")
         type_names.append(type_name if isinstance(type_name, str) else None)
     return expressions, aliases, type_names
 
 
-def _aggregate_expression(metric: AggregateMetric, data_type: dict[str, Any]) -> Any:
+def _aggregate_expression(
+    metric: AggregateMetric, data_type: dict[str, Any], expression: Any | None = None
+) -> Any:
     type_name = data_type.get("type")
     function = metric.function
     if function == "count":
         if metric.property is None:
             return func.count()
-        return func.count(ObjectRecord.data[metric.property].astext)
+        return func.count(expression if expression is not None else ObjectRecord.data[metric.property].astext)
 
     assert metric.property is not None
-    text_value = ObjectRecord.data[metric.property].astext
+    text_value = expression if expression is not None else ObjectRecord.data[metric.property].astext
     if function in {"sum", "avg"}:
         if type_name not in _NUMERIC_TYPE_NAMES:
             raise InvalidAggregateQuery(
@@ -2017,10 +2050,17 @@ class ObjectService:
             raise InvalidAggregateQuery("at least one aggregate metric is required")
 
         normalized_group_by = _validate_group_by(group_by, properties, shared_types)
+        derived_sql = {
+            name: sql
+            for name in set(normalized_group_by)
+            | {metric.property for metric in metrics if metric.property}
+            if (sql := _queryable_derived_sql(name, properties, shared_types)) is not None
+        }
         expressions, aliases, type_names = _aggregate_expressions(
             metrics,
             properties,
             shared_types,
+            derived_sql,
         )
 
         query_filters = _object_query_filters(
@@ -2034,10 +2074,11 @@ class ObjectService:
             select(func.count()).select_from(ObjectRecord).where(*query_filters)
         )
 
-        group_expressions = [
-            ObjectRecord.data[name].astext.label(f"group_{index}")
-            for index, name in enumerate(normalized_group_by)
-        ]
+        group_expressions = []
+        for index, name in enumerate(normalized_group_by):
+            compiled = derived_sql.get(name)
+            source = compiled if compiled is not None else ObjectRecord.data[name].astext
+            group_expressions.append(source.label(f"group_{index}"))
         statement = select(*group_expressions, *expressions).where(*query_filters)
         if group_expressions:
             statement = (
@@ -2118,6 +2159,7 @@ class ObjectService:
 
         result_facets: list[ObjectFacet] = []
         for name, kind in normalized_facets:
+            derived_sql = _queryable_derived_sql(name, properties, shared_types)
             if kind == "array":
                 result_facets.append(
                     ObjectFacet(
@@ -2131,11 +2173,11 @@ class ObjectService:
                     ObjectFacet(
                         property=name,
                         kind="range",
-                        values=self._range_facet_values(name, query_filters),
+                        values=self._range_facet_values(name, query_filters, derived_sql),
                     )
                 )
             else:
-                value = ObjectRecord.data[name].astext
+                value = derived_sql if derived_sql is not None else ObjectRecord.data[name].astext
                 count = func.count().label("facet_count")
                 statement = (
                     select(value.label("facet_value"), count)
@@ -2202,10 +2244,11 @@ class ObjectService:
         self,
         name: str,
         query_filters: list[Any],
+        expression: Any | None = None,
     ) -> tuple[ObjectFacetValue, ...]:
         """Bucket a numeric property into equal-width ranges (§9.55)."""
 
-        numeric = cast(ObjectRecord.data[name].astext, Numeric)
+        numeric = expression if expression is not None else cast(ObjectRecord.data[name].astext, Numeric)
         bounds = self.session.execute(
             select(func.min(numeric), func.max(numeric)).where(
                 *query_filters,
