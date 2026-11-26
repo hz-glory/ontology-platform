@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **R1-1 Value Type 与属性元数据（2026-11-26，§5.17.1）**：
+  - **Schema/内核**：`odp-ontology-pack.schema.json` 新增 `spec.valueTypes`（apiName/displayName/baseType/unit/precision/scale/min/max/displayFormat）与属性级 `valueType` / `editOnly` / `valueFormatting` / `conditionalFormatting`；`validator.py` 新增 `UNKNOWN_VALUE_TYPE`、`VALUE_TYPE_BASE_MISMATCH`、`VALUE_TYPE_RANGE_INVALID`、`VALUE_TYPE_PRECISION_INVALID`、`EDIT_ONLY_DERIVED_CONFLICT`、`EDIT_ONLY_REQUIRED_WITHOUT_DEFAULT` 六类语义错误；`valueTypes` 纳入 `RESOURCE_COLLECTIONS`/diff/模板合并与 pack 统计。
+  - **发布索引**：`_refresh_indexes()` 在 `ObjectTypeIndex.config_json` 中为每个属性嵌入解析后的 `_valueTypeConfig`，无需新迁移；所有共享 `build_object_data()` 的写入路径自动获得约束。
+  - **运行时执行**：`editOnly` 属性禁止在新建时提供（`EDIT_ONLY_ON_CREATE`，默认值仍生效），更新时允许；值类型 `minimum`/`maximum`/`scale` 在写入时校验（`VALUE_TYPE_MIN/MAX/SCALE`）。
+  - **验证**：新增 6 项内核语义参数测试 + 1 项 schema/meta 正向测试 + 1 项 PG 发布索引测试 + 2 项对象写入测试；全量 **742 passed**；ruff/mypy 全绿。无迁移/快照变更。
+
 - **Palantir 对照复审与 PRD v0.3 规划（2026-11-25，纯文档轮）**：
   - **复审**：新增 `docs/palantir-parity-review-2026-11-25.md`——以 Palantir 官方文档（Ontology / Action Types / Functions / Workshop / Automate / AIP）与行业通用理解为基准；按用户口径把目标定为 **FDE 主导建模与落地运营**（客户只使用日常界面，不自建、不拖拽配置）；功能缺口按 P0（属性语义、受限函数层、FDE 代码生成的视图模板、FDE 定义的自动化）/ P1（对象级权限与 markings、分支与影响分析、scenario/时序、数据质量与实体解析、OSDK）/ P2（连接器矩阵、CDC、文档智能等）分级；明确非功能因素不计入。
   - **PRD 校正**：§1.4 新增第 9 条 **FDE-led Delivery**（客户不自建、不拖拽配置）；§2.2/§2.3 更新已交付状态与"不做"边界（区分完整 Workshop 与 FDE 配置即代码、任意代码与受限函数）；§11.6.1 加状态校正说明（绝大多数缺口已交付）；§11.6.3/§11.6.4 重排（商业化/非功能留在 P2，功能项转 R 系列）；§13.1/§13.2 标记已解决开放问题。
@@ -2654,7 +2660,10 @@ npm run build
 
 **v0.3 功能路线（PRD §11.7；目标：FDE 辅助建模与落地运营）**
 
-- [ ] R1 语义深度：Value Type / 属性元数据 / 派生属性 v2（跨 link、可筛选聚合）/ link properties / type group（§5.17.1）
+- [ ] R1 语义深度（§5.17.1）
+  - [x] R1-1 Value Type 与属性元数据（2026-11-26：schema/内核校验/发布索引/运行时执行，全量 742 passed）
+  - [ ] R1-2 派生属性 v2（跨 link、可筛选/聚合）
+  - [ ] R1-3 link properties 与 type group
 - [ ] R2 业务逻辑：受限函数层 / function-backed actions / staged writes / 自定义聚合（§5.17.2）
 - [ ] R3 FDE 视图与自动化交付：配置即代码的 Object View/Inbox 模板 / 组件与事件 / FDE 定义的自动化 / 最小 scenario（§5.17.3）
 - [ ] R4 信任与规模：对象级策略与 markings / 分支与影响分析 / OSDK / 数据质量与实体解析 / 时序事件 / Overlay（§5.17.4）

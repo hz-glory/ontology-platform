@@ -137,6 +137,57 @@ def project_context() -> Iterator[ProjectContext]:
         _cleanup_tenant(tenant_id)
 
 
+def test_publish_embeds_value_type_config_in_object_index(
+    project_context: ProjectContext,
+) -> None:
+    pack = _load_pack()
+    pack["spec"]["valueTypes"] = [
+        {
+            "apiName": "percent",
+            "displayName": "百分比",
+            "baseType": "double",
+            "minimum": 0,
+            "maximum": 1,
+        }
+    ]
+    prop = next(
+        item
+        for item in pack["spec"]["objectTypes"][0]["properties"]
+        if item["apiName"] == "status"
+    )
+    prop["valueType"] = "percent"
+    prop["dataType"] = {"type": "double"}
+    prop.pop("required", None)
+    prop["default"] = 0.0
+
+    with _session() as session:
+        service = OntologyService(session)
+        draft = service.import_pack(
+            project_context.project_id, pack, None, project_context.principal
+        )
+        result = service.publish(
+            project_context.project_id,
+            draft.revision,
+            project_context.principal,
+        )
+        assert result.validation.ok
+
+        index = session.scalar(
+            select(ObjectTypeIndex).where(
+                ObjectTypeIndex.version_id == result.published.id,
+                ObjectTypeIndex.api_name == "Order",
+            )
+        )
+        assert index is not None
+        indexed_prop = next(
+            item
+            for item in index.config_json["properties"]
+            if item["apiName"] == "status"
+        )
+        assert indexed_prop["_valueTypeConfig"]["apiName"] == "percent"
+        assert indexed_prop["_valueTypeConfig"]["baseType"] == "double"
+
+
 def test_publish_refreshes_indexes_and_audit(project_context: ProjectContext) -> None:
     pack = _load_pack()
     with _session() as session:

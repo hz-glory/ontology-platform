@@ -173,3 +173,76 @@ def test_validation_result_serializes_errors_and_warnings() -> None:
     payload = result.to_dict()
 
     assert payload == {"ok": True, "errors": [], "warnings": []}
+
+
+def _with_value_type(pack: dict, **overrides: object) -> dict:
+    pack = copy.deepcopy(pack)
+    pack["spec"]["valueTypes"] = [
+        {
+            "apiName": "percent",
+            "displayName": "百分比",
+            "baseType": "double",
+            "unit": "percent",
+            "minimum": 0,
+            "maximum": 1,
+            **overrides,
+        }
+    ]
+    return pack
+
+
+def test_value_type_and_property_metadata_validate() -> None:
+    pack = _with_value_type(load_pack())
+    status = pack["spec"]["objectTypes"][0]["properties"][1]
+    status["valueType"] = "percent"
+    status["dataType"] = {"type": "double"}
+    status.pop("required", None)
+    status["editOnly"] = True
+    status["default"] = 0.0
+    status["valueFormatting"] = "percent"
+    status["conditionalFormatting"] = [
+        {"when": "value > 0.5", "tone": "warning"},
+    ]
+
+    assert validate_pack_document(pack).ok
+
+
+@pytest.mark.parametrize(
+    ("mutate", "code"),
+    [
+        (lambda p: p["spec"]["objectTypes"][0]["properties"][0].update(valueType="missing"), "UNKNOWN_VALUE_TYPE"),
+        (
+            lambda p: (
+                p["spec"]["objectTypes"][0]["properties"][0].update(
+                    valueType="percent", dataType={"type": "string"}
+                )
+            ),
+            "VALUE_TYPE_BASE_MISMATCH",
+        ),
+        (
+            lambda p: p["spec"]["valueTypes"][0].update(minimum=2, maximum=1),
+            "VALUE_TYPE_RANGE_INVALID",
+        ),
+        (
+            lambda p: p["spec"]["valueTypes"][0].update(precision=2, scale=4),
+            "VALUE_TYPE_PRECISION_INVALID",
+        ),
+        (
+            lambda p: p["spec"]["objectTypes"][0]["properties"][0].update(
+                editOnly=True, derived={"language": "cel", "expression": "1"}
+            ),
+            "EDIT_ONLY_DERIVED_CONFLICT",
+        ),
+        (
+            lambda p: p["spec"]["objectTypes"][0]["properties"][0].update(
+                editOnly=True, required=True
+            ),
+            "EDIT_ONLY_REQUIRED_WITHOUT_DEFAULT",
+        ),
+    ],
+)
+def test_value_type_semantic_issues(mutate: object, code: str) -> None:
+    pack = _with_value_type(load_pack())
+    mutate(pack)  # type: ignore[operator]
+
+    assert code in issue_codes(validate_pack_document(pack))

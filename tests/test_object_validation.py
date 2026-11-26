@@ -167,3 +167,71 @@ def test_update_merges_partial_data_and_rejects_primary_key_change() -> None:
 
 def test_title_falls_back_to_primary_key() -> None:
     assert _title_for(OBJECT_TYPE, {"orderId": "O-1"}, "O-1") == "O-1"
+
+
+def _with_metadata() -> dict:
+    import copy
+
+    config = copy.deepcopy(OBJECT_TYPE)
+    for prop in config["properties"]:
+        if prop["apiName"] == "status":
+            prop["editOnly"] = True
+            prop["default"] = "draft"
+        if prop["apiName"] == "orderNumber":
+            prop["dataType"] = {"type": "double"}
+            prop["_valueTypeConfig"] = {
+                "apiName": "ratio",
+                "baseType": "double",
+                "minimum": 0,
+                "maximum": 1,
+                "scale": 2,
+            }
+    return config
+
+
+def test_edit_only_property_is_rejected_on_create_but_allowed_on_update() -> None:
+    config = _with_metadata()
+    data, issues = build_object_data(
+        config,
+        SHARED_TYPES,
+        {"orderId": "O-1", "status": "submitted"},
+    )
+    assert "EDIT_ONLY_ON_CREATE" in _codes(issues)
+    assert data["status"] == "draft"  # the declared default still applies
+
+    existing = {"orderId": "O-1", "orderNumber": "ORD-1", "status": "draft"}
+    data, issues = build_object_data(
+        config,
+        SHARED_TYPES,
+        {"status": "submitted"},
+        existing=existing,
+    )
+    assert "EDIT_ONLY_ON_CREATE" not in _codes(issues)
+    assert data["status"] == "submitted"
+
+
+def test_value_type_constraints_are_enforced() -> None:
+    config = _with_metadata()
+    _, issues = build_object_data(
+        config,
+        SHARED_TYPES,
+        {"orderId": "O-1", "orderNumber": 0.5},
+        allow_form_hidden=True,
+    )
+    assert _codes(issues) == set()
+
+    _, issues = build_object_data(
+        config,
+        SHARED_TYPES,
+        {"orderId": "O-1", "orderNumber": 1.234},
+        allow_form_hidden=True,
+    )
+    assert "VALUE_TYPE_SCALE" in _codes(issues)
+
+    _, issues = build_object_data(
+        config,
+        SHARED_TYPES,
+        {"orderId": "O-1", "orderNumber": 2},
+        allow_form_hidden=True,
+    )
+    assert "VALUE_TYPE_MAX" in _codes(issues)

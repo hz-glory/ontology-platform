@@ -95,6 +95,42 @@
 
 ![本体设计器](./images/75-ontology-designer.png)
 
+## 值类型与属性元数据（FDE）
+
+FDE 可以在 pack YAML 的 `spec.valueTypes` 声明可复用的值类型，再在属性上以 `valueType` 引用：
+
+```yaml
+spec:
+  valueTypes:
+    - apiName: percent
+      displayName: 百分比
+      baseType: double
+      unit: percent
+      minimum: 0
+      maximum: 1
+      scale: 2
+  objectTypes:
+    - apiName: Order
+      properties:
+        - apiName: fulfillmentRate
+          displayName: 履约率
+          dataType: { type: double }
+          valueType: percent
+          editOnly: true
+          default: 0.0
+          valueFormatting: percent
+          conditionalFormatting:
+            - when: "value < 0.8"
+              tone: warning
+```
+
+- `baseType` 必须与属性的 `dataType.type` 一致（发布时校验）；`minimum`/`maximum`/`scale` 在写入时执行，超限返回字段级 `VALUE_TYPE_MIN/MAX/SCALE`。
+- `editOnly: true` 的属性**不能在新建对象时提供**（返回 `EDIT_ONLY_ON_CREATE`），但允许在后续更新时写入；若同时 `required`，必须声明 `default`。适合"审批后回填"的字段（如 `approvedBy`、`closedAt`）。
+- `valueFormatting` / `conditionalFormatting` 只影响展示，不改变存储值或校验结果。
+- 值类型随本体版本发布与 diff；FDE 用 YAML 定义即可，无需额外界面。
+
+**API**：值类型随 `GET/PUT .../ontology/draft`、`GET .../ontology/export` 与发布版本一起读写，不单独占端点。
+
 ## 本体图谱
 
 **Ontology · 图谱** 是已发布本体的只读关系图：对象类型是节点、关系类型是连线（实线 from→to，虚线多对多/join）。可以拖动空白处平移、滚轮缩放、点「适应画布」回到全图，顶部搜索框按对象/属性/关系/接口名定位节点。

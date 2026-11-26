@@ -1364,6 +1364,38 @@ def _issue(path: str, code: str, message: str) -> ObjectValidationIssue:
     return ObjectValidationIssue(path=path, code=code, message=message)
 
 
+def _validate_value_type(
+    value: Any,
+    config: dict[str, Any],
+    path: str,
+    issues: list[ObjectValidationIssue],
+) -> None:
+    """Apply reusable value-type constraints on top of the concrete data type."""
+
+    if _is_number(value):
+        minimum = config.get("minimum")
+        maximum = config.get("maximum")
+        if isinstance(minimum, (int, float)) and value < minimum:
+            issues.append(
+                _issue(path, "VALUE_TYPE_MIN", f"value is below minimum {minimum}")
+            )
+        if isinstance(maximum, (int, float)) and value > maximum:
+            issues.append(
+                _issue(path, "VALUE_TYPE_MAX", f"value is above maximum {maximum}")
+            )
+        scale = config.get("scale")
+        if isinstance(scale, int):
+            try:
+                decimal_value = Decimal(str(value)).normalize()
+                exponent = decimal_value.as_tuple().exponent
+                if isinstance(exponent, int) and -exponent > scale:
+                    issues.append(
+                        _issue(path, "VALUE_TYPE_SCALE", f"value exceeds scale {scale}")
+                    )
+            except InvalidOperation:
+                pass
+
+
 def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -1566,6 +1598,15 @@ def build_object_data(
                     )
                 )
                 continue
+            if property_config.get("editOnly") is True:
+                issues.append(
+                    _issue(
+                        f"data.{name}",
+                        "EDIT_ONLY_ON_CREATE",
+                        f"property is edit-only and cannot be set on creation: {name}",
+                    )
+                )
+                continue
             if not allow_form_hidden and not _form_visible(property_config):
                 issues.append(
                     _issue(
@@ -1655,6 +1696,9 @@ def build_object_data(
         data_type = property_config.get("dataType")
         if isinstance(data_type, dict):
             _validate_value(data_type, value, shared_types, f"data.{name}", issues)
+        value_type_config = property_config.get("_valueTypeConfig")
+        if isinstance(value_type_config, dict):
+            _validate_value_type(value, value_type_config, f"data.{name}", issues)
 
     return data, issues
 

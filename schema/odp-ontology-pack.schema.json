@@ -178,6 +178,26 @@
       },
       "additionalProperties": false
     },
+    "valueType": {
+      "type": "object",
+      "required": ["apiName", "displayName", "baseType"],
+      "properties": {
+        "apiName": { "$ref": "#/$defs/apiName" },
+        "displayName": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "baseType": {
+          "type": "string",
+          "enum": ["string", "integer", "long", "double", "decimal", "boolean", "date", "timestamp", "enum", "json"]
+        },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "precision": { "type": "integer", "minimum": 0, "maximum": 38 },
+        "scale": { "type": "integer", "minimum": 0, "maximum": 38 },
+        "minimum": { "type": "number" },
+        "maximum": { "type": "number" },
+        "displayFormat": { "type": "string", "minLength": 1, "maxLength": 200 }
+      },
+      "additionalProperties": false
+    },
     "property": {
       "type": "object",
       "required": ["apiName", "displayName", "dataType"],
@@ -186,6 +206,21 @@
         "displayName": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
         "dataType": { "$ref": "#/$defs/dataType" },
+        "valueType": { "$ref": "#/$defs/apiName" },
+        "editOnly": { "type": "boolean", "default": false },
+        "valueFormatting": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "conditionalFormatting": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["when", "tone"],
+            "properties": {
+              "when": { "type": "string", "minLength": 1 },
+              "tone": { "type": "string", "enum": ["neutral", "success", "warning", "danger"] }
+            },
+            "additionalProperties": false
+          }
+        },
         "required": { "type": "boolean", "default": false },
         "unique": { "type": "boolean", "default": false },
         "sensitive": { "type": "boolean", "default": false },
@@ -939,6 +974,10 @@
       "type": "object",
       "required": ["objectTypes"],
       "properties": {
+        "valueTypes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/valueType" }
+        },
         "sharedPropertyTypes": {
           "type": "array",
           "items": { "$ref": "#/$defs/sharedPropertyType" }

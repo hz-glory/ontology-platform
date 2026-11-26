@@ -26,6 +26,7 @@ from .templates import (
     template_warnings,
 )
 from .validator import validate_overlay_semantics, validate_pack_semantics
+from .value_types import resolved_value_type_config, value_types_for
 
 __all__ = [
     "BUILTIN_TEMPLATE_FILES",
@@ -58,4 +59,6 @@ __all__ = [
     "validate_overlay_semantics",
     "validate_pack_semantics",
     "validate_schema",
+    "resolved_value_type_config",
+    "value_types_for",
 ]

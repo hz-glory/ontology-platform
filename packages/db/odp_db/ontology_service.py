@@ -41,9 +41,11 @@ from odp_core.ontology import (
     load_template_pack,
     merge_template_pack,
     pack_schema_path,
+    resolved_value_type_config,
     template_warnings,
     validate_pack_semantics,
     validate_schema,
+    value_types_for,
 )
 from odp_db.models import (
     ActionTypeIndex,
@@ -1261,16 +1263,24 @@ class OntologyService:
             delete(ActionTypeIndex).where(ActionTypeIndex.version_id == version.id)
         )
 
+        value_types = value_types_for(version.schema_json)
         for item in spec.get("objectTypes") or []:
             if not isinstance(item, dict) or not isinstance(item.get("apiName"), str):
                 continue
+            config = copy.deepcopy(item)
+            for prop in config.get("properties") or []:
+                if not isinstance(prop, dict):
+                    continue
+                resolved = resolved_value_type_config(prop, value_types)
+                if resolved is not None:
+                    prop["_valueTypeConfig"] = resolved
             self.session.add(
                 ObjectTypeIndex(
                     version_id=version.id,
                     api_name=item["apiName"],
                     primary_key=str(item.get("primaryKey", "")),
                     title_key=str(item.get("titleKey", "")),
-                    config_json=copy.deepcopy(item),
+                    config_json=config,
                 )
             )
 

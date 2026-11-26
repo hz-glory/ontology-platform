@@ -88,11 +88,13 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     queries = _dict_items(spec.get("queryTypes"))
     shared = _dict_items(spec.get("sharedPropertyTypes"))
     interfaces = _dict_items(spec.get("interfaces"))
+    value_types = _dict_items(spec.get("valueTypes"))
 
     object_names = _api_names(objects)
     link_names = _api_names(links)
     shared_names = _api_names(shared)
     interface_names = _api_names(interfaces)
+    value_type_names = _api_names(value_types)
 
     for label, names in [
         ("objectTypes", object_names),
@@ -100,6 +102,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         ("actionTypes", _api_names(actions)),
         ("sharedPropertyTypes", shared_names),
         ("interfaces", interface_names),
+        ("valueTypes", value_type_names),
     ]:
         for name in _duplicates(names):
             issues.append(
@@ -112,6 +115,42 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
             )
 
     object_map = {obj["apiName"]: obj for obj in objects if isinstance(obj.get("apiName"), str)}
+    value_type_map = {
+        item["apiName"]: item
+        for item in value_types
+        if isinstance(item.get("apiName"), str)
+    }
+
+    for value_type in value_types:
+        vt_name = value_type.get("apiName")
+        if not isinstance(vt_name, str):
+            continue
+        minimum = value_type.get("minimum")
+        maximum = value_type.get("maximum")
+        if (
+            isinstance(minimum, (int, float))
+            and isinstance(maximum, (int, float))
+            and minimum > maximum
+        ):
+            issues.append(
+                _issue(
+                    stage,
+                    "VALUE_TYPE_RANGE_INVALID",
+                    f"valueType {vt_name}: minimum is greater than maximum",
+                    path=f"valueTypes.{vt_name}",
+                )
+            )
+        precision = value_type.get("precision")
+        scale = value_type.get("scale")
+        if isinstance(precision, int) and isinstance(scale, int) and scale > precision:
+            issues.append(
+                _issue(
+                    stage,
+                    "VALUE_TYPE_PRECISION_INVALID",
+                    f"valueType {vt_name}: scale is greater than precision",
+                    path=f"valueTypes.{vt_name}",
+                )
+            )
 
     def props_of(object_name: str | None) -> set[str]:
         obj = object_map.get(object_name) if isinstance(object_name, str) else None
@@ -338,6 +377,60 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                 continue
             where = f"{object_name}.{property_name}"
             check_data_type(where, property_def.get("dataType"))
+
+            value_type_name = property_def.get("valueType")
+            if isinstance(value_type_name, str):
+                resolved_vt = value_type_map.get(value_type_name)
+                if resolved_vt is None:
+                    issues.append(
+                        _issue(
+                            stage,
+                            "UNKNOWN_VALUE_TYPE",
+                            f"{where}: value type {value_type_name!r} not found",
+                            path=f"ObjectType.{object_name}.properties.{property_name}.valueType",
+                            suggestion="Declare the value type under spec.valueTypes.",
+                        )
+                    )
+                else:
+                    data_type = property_def.get("dataType")
+                    actual_type = data_type.get("type") if isinstance(data_type, dict) else None
+                    base_type = resolved_vt.get("baseType")
+                    if (
+                        isinstance(base_type, str)
+                        and isinstance(actual_type, str)
+                        and actual_type not in {"shared"}
+                        and actual_type != base_type
+                    ):
+                        issues.append(
+                            _issue(
+                                stage,
+                                "VALUE_TYPE_BASE_MISMATCH",
+                                f"{where}: value type {value_type_name!r} baseType {base_type!r} "
+                                f"does not match dataType {actual_type!r}",
+                                path=f"ObjectType.{object_name}.properties.{property_name}.valueType",
+                            )
+                        )
+
+            if property_def.get("editOnly") is True:
+                if isinstance(property_def.get("derived"), dict):
+                    issues.append(
+                        _issue(
+                            stage,
+                            "EDIT_ONLY_DERIVED_CONFLICT",
+                            f"{where}: editOnly property cannot also be derived",
+                            path=f"ObjectType.{object_name}.properties.{property_name}.editOnly",
+                        )
+                    )
+                if property_def.get("required") is True and "default" not in property_def:
+                    issues.append(
+                        _issue(
+                            stage,
+                            "EDIT_ONLY_REQUIRED_WITHOUT_DEFAULT",
+                            f"{where}: required editOnly property needs a default for creation",
+                            path=f"ObjectType.{object_name}.properties.{property_name}.editOnly",
+                        )
+                    )
+
             projections = property_def.get("projections")
             form = projections.get("form") if isinstance(projections, dict) else None
             if (
