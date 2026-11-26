@@ -147,6 +147,20 @@ derived:
 
 **API**：值类型随 `GET/PUT .../ontology/draft`、`GET .../ontology/export` 与发布版本一起读写，不单独占端点。
 
+## 类型分组（FDE）
+
+对象类型较多时，可在 pack 的 `spec.typeGroups` 声明业务域分组，便于 FDE 组织本体与导出交付：
+
+```yaml
+spec:
+  typeGroups:
+    - apiName: commerce
+      displayName: 商贸域
+      objectTypes: [Order, Supplier, Refund]
+```
+
+成员必须是已声明的对象类型，否则发布时返回 `TYPE_GROUP_UNKNOWN_OBJECT`。分组随本体 diff、模板合并与 schema 导出一起流转；Web 导航的分组展示将在后续版本提供。
+
 ## 本体图谱
 
 **Ontology · 图谱** 是已发布本体的只读关系图：对象类型是节点、关系类型是连线（实线 from→to，虚线多对多/join）。可以拖动空白处平移、滚轮缩放、点「适应画布」回到全图，顶部搜索框按对象/属性/关系/接口名定位节点。

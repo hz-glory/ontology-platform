@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **R1-3a 类型分组（2026-11-26，§5.17.1）**：
+  - `spec.typeGroups`（apiName/displayName/description/objectTypes）纳入 pack schema；语义校验重复名称与成员对象类型存在（`TYPE_GROUP_UNKNOWN_OBJECT`）；`typeGroups` 纳入模板合并、diff 与 pack 统计。
+  - 供 FDE 在 20+ 对象类型的客户域中按业务域组织本体；Web 导航分组展示留待后续，当前通过 schema/导出消费。
+  - **验证**：新增 1 项内核测试（合法分组与未知成员）；全量 **751 passed**；ruff/mypy 全绿。无迁移/快照变更。
+
 - **R1-2b-2 跨关系聚合派生属性（2026-11-26，§5.17.1）**：
   - **Schema/校验**：`derived.aggregate`（linkType / direction / function / property）成为派生属性的第二种定义方式，`expression` 变为可选；支持 sum/avg/min/max/count，校验 link 存在、方向合法、目标属性存在且数值类型，可选表达式可用 `aggregate` 变量继续加工。
   - **运行时**：`apply_derived_properties` 接受 `link_values`，`ObjectService._link_aggregate_values` 按页批量读取关联对象数据；`get_object` / `list_objects` 的详情与列表已带跨关系派生值。CSV 导出暂不计算跨关系聚合（仅 SQL 可编译的算术派生可导出）。
@@ -2680,6 +2685,8 @@ npm run build
   - [x] R1-1 Value Type 与属性元数据（2026-11-26：schema/内核校验/发布索引/运行时执行，全量 742 passed）
   - [x] R1-2 派生属性 v2（筛选/排序/导出/分面/聚合 + 跨 link 聚合；全量 750 passed）
   - [ ] R1-3 link properties 与 type group
+    - [x] R1-3a type group（schema/校验/diff/模板，全量 751 passed）
+    - [ ] R1-3b link properties（关系实例属性，需迁移）
 - [ ] R2 业务逻辑：受限函数层 / function-backed actions / staged writes / 自定义聚合（§5.17.2）
 - [ ] R3 FDE 视图与自动化交付：配置即代码的 Object View/Inbox 模板 / 组件与事件 / FDE 定义的自动化 / 最小 scenario（§5.17.3）
 - [ ] R4 信任与规模：对象级策略与 markings / 分支与影响分析 / OSDK / 数据质量与实体解析 / 时序事件 / Overlay（§5.17.4）

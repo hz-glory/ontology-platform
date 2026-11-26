@@ -89,6 +89,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     shared = _dict_items(spec.get("sharedPropertyTypes"))
     interfaces = _dict_items(spec.get("interfaces"))
     value_types = _dict_items(spec.get("valueTypes"))
+    type_groups = _dict_items(spec.get("typeGroups"))
 
     object_names = _api_names(objects)
     link_names = _api_names(links)
@@ -103,6 +104,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         ("sharedPropertyTypes", shared_names),
         ("interfaces", interface_names),
         ("valueTypes", value_type_names),
+        ("typeGroups", _api_names(type_groups)),
     ]:
         for name in _duplicates(names):
             issues.append(
@@ -113,6 +115,24 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                     path=label,
                 )
             )
+
+    for type_group in type_groups:
+        group_name = type_group.get("apiName")
+        if not isinstance(group_name, str):
+            continue
+        members = type_group.get("objectTypes")
+        if not isinstance(members, list):
+            continue
+        for member in members:
+            if isinstance(member, str) and member not in object_names:
+                issues.append(
+                    _issue(
+                        stage,
+                        "TYPE_GROUP_UNKNOWN_OBJECT",
+                        f"typeGroup {group_name}: object type {member!r} not found",
+                        path="spec.typeGroups",
+                    )
+                )
 
     object_map = {obj["apiName"]: obj for obj in objects if isinstance(obj.get("apiName"), str)}
     link_map = {item["apiName"]: item for item in links if isinstance(item.get("apiName"), str)}

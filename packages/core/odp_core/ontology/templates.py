@@ -19,6 +19,7 @@ BUILTIN_TEMPLATE_FILES: dict[str, str] = {
 }
 
 RESOURCE_COLLECTIONS = (
+    "typeGroups",
     "valueTypes",
     "sharedPropertyTypes",
     "interfaces",

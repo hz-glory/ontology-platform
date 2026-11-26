@@ -191,6 +191,22 @@ def _with_value_type(pack: dict, **overrides: object) -> dict:
     return pack
 
 
+def test_type_groups_validate_members() -> None:
+    pack = load_pack()
+    pack["spec"]["typeGroups"] = [
+        {
+            "apiName": "commerce",
+            "displayName": "商贸",
+            "objectTypes": ["Order", "Supplier"],
+        }
+    ]
+    assert validate_pack_document(pack).ok
+
+    invalid = copy.deepcopy(pack)
+    invalid["spec"]["typeGroups"][0]["objectTypes"] = ["MissingType"]
+    assert "TYPE_GROUP_UNKNOWN_OBJECT" in issue_codes(validate_pack_document(invalid))
+
+
 def test_value_type_and_property_metadata_validate() -> None:
     pack = _with_value_type(load_pack())
     status = pack["spec"]["objectTypes"][0]["properties"][1]

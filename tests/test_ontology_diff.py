@@ -179,6 +179,7 @@ def test_diff_groups_and_summary_are_serializable() -> None:
         "actionTypes",
         "sharedPropertyTypes",
         "valueTypes",
+        "typeGroups",
         "interfaces",
         "queryTypes",
     }
