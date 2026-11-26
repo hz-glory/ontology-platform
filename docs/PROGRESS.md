@@ -22,9 +22,9 @@
 ### 本轮已完成
 
 - **Palantir 对照复审与 PRD v0.3 规划（2026-11-25，纯文档轮）**：
-  - **复审**：新增 `docs/palantir-parity-review-2026-11-25.md`——以 Palantir 官方文档（Ontology / Action Types / Functions / Workshop / Automate / AIP）与行业通用理解为基准，确认「FDE 演示交付已可用、客户自助生产未可用」；功能缺口按 P0（属性语义、受限函数层、可配置应用视图、业务自动化）/ P1（对象级权限与 markings、分支与影响分析、scenario/时序、数据质量与实体解析、OSDK）/ P2（连接器矩阵、CDC、文档智能等）分级；明确非功能因素不计入。
-  - **PRD 校正**：§2.2/§2.3 更新已交付状态与"不做"边界（区分完整 Workshop 与轻量配置、任意代码与受限函数）；§11.6.1 加状态校正说明（绝大多数缺口已交付）；§11.6.3/§11.6.4 重排（商业化/非功能留在 P2，功能项转 R 系列）；§13.1/§13.2 标记已解决开放问题。
-  - **PRD 增补**：新增 §5.17（R1–R4 功能需求细节：Value Type/属性元数据/派生属性 v2/link properties、受限函数与 function-backed actions、Object View/Inbox 配置与 Automate-lite、对象级策略/分支影响/OSDK/质量/时序/Overlay）与 §11.7（v0.3 功能路线：批次、依赖、验收口径、待拍板决策）。
+  - **复审**：新增 `docs/palantir-parity-review-2026-11-25.md`——以 Palantir 官方文档（Ontology / Action Types / Functions / Workshop / Automate / AIP）与行业通用理解为基准；按用户口径把目标定为 **FDE 主导建模与落地运营**（客户只使用日常界面，不自建、不拖拽配置）；功能缺口按 P0（属性语义、受限函数层、FDE 代码生成的视图模板、FDE 定义的自动化）/ P1（对象级权限与 markings、分支与影响分析、scenario/时序、数据质量与实体解析、OSDK）/ P2（连接器矩阵、CDC、文档智能等）分级；明确非功能因素不计入。
+  - **PRD 校正**：§1.4 新增第 9 条 **FDE-led Delivery**（客户不自建、不拖拽配置）；§2.2/§2.3 更新已交付状态与"不做"边界（区分完整 Workshop 与 FDE 配置即代码、任意代码与受限函数）；§11.6.1 加状态校正说明（绝大多数缺口已交付）；§11.6.3/§11.6.4 重排（商业化/非功能留在 P2，功能项转 R 系列）；§13.1/§13.2 标记已解决开放问题。
+  - **PRD 增补**：新增 §5.17（R1–R4 功能需求细节：Value Type/属性元数据/派生属性 v2/link properties、受限函数与 function-backed actions、**配置即代码的 Object View/Inbox 模板与 FDE 定义的自动化**、对象级策略/分支影响/OSDK/质量/时序/Overlay）与 §11.7（v0.3 功能路线：批次、依赖、验收口径、待拍板决策）。
   - **计划更新**：本文件状态与待办同步；`docs/README.md` 增加复审文档并声明根 `odp-prd.md` 为权威 PRD。无代码变更，测试基线仍为 732 passed。
 
 - **审计保留策略（2026-11-24，§9.96，P1-9c；P1 批次收口）**：
@@ -2656,7 +2656,7 @@ npm run build
 
 - [ ] R1 语义深度：Value Type / 属性元数据 / 派生属性 v2（跨 link、可筛选聚合）/ link properties / type group（§5.17.1）
 - [ ] R2 业务逻辑：受限函数层 / function-backed actions / staged writes / 自定义聚合（§5.17.2）
-- [ ] R3 自助应用与自动化：Object View/Inbox 配置 / widget 与事件 / Automate-lite / 最小 scenario（§5.17.3）
+- [ ] R3 FDE 视图与自动化交付：配置即代码的 Object View/Inbox 模板 / 组件与事件 / FDE 定义的自动化 / 最小 scenario（§5.17.3）
 - [ ] R4 信任与规模：对象级策略与 markings / 分支与影响分析 / OSDK / 数据质量与实体解析 / 时序事件 / Overlay（§5.17.4）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
