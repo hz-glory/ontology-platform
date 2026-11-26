@@ -191,6 +191,32 @@ def _with_value_type(pack: dict, **overrides: object) -> dict:
     return pack
 
 
+def test_automations_validate_references() -> None:
+    pack = load_pack()
+    pack["spec"]["automations"] = [
+        {
+            "apiName": "highRiskSupplier",
+            "displayName": "高风险供应商",
+            "objectType": "Supplier",
+            "condition": {
+                "kind": "threshold",
+                "property": "riskTier",
+                "operator": "eq",
+                "value": "high",
+            },
+            "effects": [{"type": "action", "action": "EscalateSupplierRisk", "parameters": {}}],
+        }
+    ]
+    codes = issue_codes(validate_pack_document(pack))
+    assert "AUTOMATION_ACTION_NOT_FOUND" in codes
+
+    valid = copy.deepcopy(pack)
+    valid["spec"]["automations"][0]["effects"][0]["action"] = next(
+        item["apiName"] for item in valid["spec"]["actionTypes"]
+    )
+    assert validate_pack_document(valid).ok
+
+
 def test_object_views_validate_references() -> None:
     pack = load_pack()
     pack["spec"]["objectViews"] = [

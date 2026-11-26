@@ -35,6 +35,7 @@ from odp_db.action_service import (
     SelfApprovalForbidden,
 )
 from odp_db.approval_delegation_service import ApprovalDelegationService
+from odp_db.automation_service import AutomationService
 from odp_db.models import (
     ActionApproval,
     ActionApprovalVote,
@@ -3368,6 +3369,84 @@ def _publish_function_action(project_id: uuid.UUID, principal: Principal) -> Non
         )
         updated = service.put_draft(project_id, pack, draft.revision, principal)
         service.publish(project_id, updated.revision, principal)
+
+
+def _publish_automation(project_id: uuid.UUID, principal: Principal) -> None:
+    with _session() as session:
+        service = OntologyService(session)
+        draft = service.get_draft(project_id, principal)
+        pack = copy.deepcopy(draft.schema_json)
+        spec = pack["spec"]
+        spec["actionTypes"].append(
+            {
+                "apiName": "ApproveRefundAutomated",
+                "displayName": "自动批准退款",
+                "status": "active",
+                "parameters": [
+                    {
+                        "name": "refund",
+                        "displayName": "退款",
+                        "dataType": {"type": "objectRef", "objectType": "Refund"},
+                        "required": True,
+                    }
+                ],
+                "rules": [
+                    {
+                        "type": "modifyObject",
+                        "object": "$refund",
+                        "assignments": {"status": "approved"},
+                    }
+                ],
+                "permissions": {"execute": {"roles": ["owner"]}},
+            }
+        )
+        spec["automations"] = [
+            {
+                "apiName": "pendingRefundApproval",
+                "displayName": "待处理退款自动批准",
+                "objectType": "Refund",
+                "condition": {
+                    "kind": "threshold",
+                    "property": "status",
+                    "operator": "eq",
+                    "value": "pending",
+                },
+                "effects": [
+                    {
+                        "type": "action",
+                        "action": "ApproveRefundAutomated",
+                        "parameters": {"refund": "$object"},
+                    }
+                ],
+            }
+        ]
+        updated = service.put_draft(project_id, pack, draft.revision, principal)
+        service.publish(project_id, updated.revision, principal)
+
+
+def test_automation_submits_governed_action(project_context: ProjectContext) -> None:
+    _publish_automation(project_context.project_id, project_context.principal)
+
+    with _session() as session:
+        project = session.scalar(
+            select(Project).where(Project.id == project_context.project_id)
+        )
+        assert project is not None
+        result = AutomationService(session).run_project(project)
+    assert result["triggered"] >= 1
+
+    with _session() as session:
+        refund = ObjectService(session).get_object(
+            project_context.project_id, "Refund", "RF-1", project_context.principal
+        )
+        assert refund.data["status"] == "approved"
+        audit = session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.project_id == project_context.project_id,
+                AuditEvent.event_type == "automation.triggered",
+            )
+        )
+        assert audit is not None
 
 
 def test_function_rule_applies_staged_writes_and_is_audited(

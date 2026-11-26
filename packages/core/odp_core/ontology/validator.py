@@ -93,6 +93,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     type_groups = _dict_items(spec.get("typeGroups"))
     functions = _dict_items(spec.get("functions"))
     object_views = _dict_items(spec.get("objectViews"))
+    automations = _dict_items(spec.get("automations"))
 
     object_names = _api_names(objects)
     link_names = _api_names(links)
@@ -110,6 +111,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         ("typeGroups", _api_names(type_groups)),
         ("functions", _api_names(functions)),
         ("objectViews", _api_names(object_views)),
+        ("automations", _api_names(automations)),
     ]:
         for name in _duplicates(names):
             issues.append(
@@ -217,6 +219,54 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                         "OBJECT_VIEW_LINK_NOT_FOUND",
                         f"objectView {view_name}: link type {link_type!r} not found",
                         path="spec.objectViews",
+                    )
+                )
+
+    for automation in automations:
+        automation_name = automation.get("apiName")
+        if not isinstance(automation_name, str):
+            continue
+        object_type = automation.get("objectType")
+        if object_type not in object_names:
+            issues.append(
+                _issue(
+                    stage,
+                    "AUTOMATION_OBJECT_NOT_FOUND",
+                    f"automation {automation_name}: object type {object_type!r} not found",
+                    path="spec.automations",
+                )
+            )
+        condition = automation.get("condition")
+        if isinstance(condition, dict) and condition.get("kind") == "threshold":
+            target = object_map.get(object_type) if isinstance(object_type, str) else None
+            property_name = condition.get("property")
+            available_properties = (
+                {
+                    item["apiName"]
+                    for item in _dict_items(target.get("properties"))
+                    if isinstance(item.get("apiName"), str)
+                }
+                if target is not None
+                else set()
+            )
+            if isinstance(property_name, str) and property_name not in available_properties:
+                issues.append(
+                    _issue(
+                        stage,
+                        "AUTOMATION_PROPERTY_NOT_FOUND",
+                        f"automation {automation_name}: property {property_name!r} not found",
+                        path="spec.automations",
+                    )
+                )
+        for effect in _dict_items(automation.get("effects")):
+            action = effect.get("action")
+            if isinstance(action, str) and action not in action_names:
+                issues.append(
+                    _issue(
+                        stage,
+                        "AUTOMATION_ACTION_NOT_FOUND",
+                        f"automation {automation_name}: action {action!r} not found",
+                        path="spec.automations",
                     )
                 )
 

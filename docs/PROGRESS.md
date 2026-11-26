@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **R3-2 FDE 定义的业务自动化（2026-11-26，§5.17.3）**：
+  - `spec.automations`（objectType + condition{threshold|filter} + effects[type=action, action, parameters]）纳入 pack schema、校验（对象/属性/动作引用）、模板合并、diff 与统计；动作与对象视图的动作引用改用 PascalCase typeName。
+  - `AutomationService` 按条件筛选对象、把 `$object` 解析为 objectRef 提交动作；幂等键 `automation:<name>:<pk>:<date>` 防当日重复；写 `automation.triggered` 审计，单个效果失败只回滚该效果。worker 巡检块每轮调用 `run_all()`。
+  - 新增 `GET /api/v1/projects/{id}/automations`。
+  - **验证**：新增 1 项内核校验 + 1 项 PG 端到端（条件命中→动作执行→对象变更→审计）；全量 **763 passed**；ruff/mypy/schema 全绿。OpenAPI **167 paths / 202 operations**。无迁移。
+
 - **R3-1b 通用视图渲染页（2026-11-26，§5.17.3）**：
   - Ontology 导航新增「视图」页签；`/ontology/views` 列出 FDE 定义的视图，`/ontology/views/{name}` 按定义中的 objectType / filters / sort / columns 渲染对象表，点击标题进详情；无效筛选显示 `INVALID_FILTER` 引导。
   - 零售示例包新增两个演示视图（`supplierInbox`、`orderLedger`），已在演示库发布并刷新快照；截图 **78 业务视图列表**、**79 订单台账视图**。
@@ -2726,7 +2732,7 @@ npm run build
 - [ ] R3 FDE 视图与自动化交付（§5.17.3）
   - [x] R3-1a 对象视图定义（schema/校验/服务/API，全量 761 passed）
   - [x] R3-1b 通用视图渲染页（2026-11-26：导航/列表/详情渲染 + 示例视图，截图 78/79）
-  - [ ] R3-2 FDE 定义的自动化（条件→效果）
+  - [x] R3-2 FDE 定义的自动化（2026-11-26：schema/校验/服务/worker/API，全量 763 passed）
   - [ ] R3-3 最小 scenario what-if
 - [ ] R4 信任与规模：对象级策略与 markings / 分支与影响分析 / OSDK / 数据质量与实体解析 / 时序事件 / Overlay（§5.17.4）
 

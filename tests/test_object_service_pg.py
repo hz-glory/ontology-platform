@@ -1042,7 +1042,12 @@ def _order_object(
 def _draft_pack(project_id: uuid.UUID, principal: Principal) -> tuple[dict[str, Any], int]:
     with _session() as session:
         draft = OntologyService(session).get_draft(project_id, principal)
-        return copy.deepcopy(draft.schema_json), draft.revision
+        pack = copy.deepcopy(draft.schema_json)
+        # These tests mutate object types; demo object views reference the
+        # original properties, so drop them to keep the checks focused.
+        if isinstance(pack.get("spec"), dict):
+            pack["spec"].pop("objectViews", None)
+        return pack, draft.revision
 
 
 def test_publish_guard_counts_archived_objects(project_context: ProjectContext) -> None:

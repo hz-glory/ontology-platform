@@ -22,6 +22,7 @@ from odp_core.logging import configure_logging
 from odp_core.settings import get_settings
 from odp_db.action_service import ActionService
 from odp_db.audit_retention_service import sweep_audit_retention
+from odp_db.automation_service import AutomationService
 from odp_db.export_service import run_export_job
 from odp_db.import_service import (
     materialize_links_job,
@@ -240,6 +241,10 @@ def run_forever() -> None:
                 swept = sweep_audit_retention()
                 if swept["deleted"]:
                     logger.info("audit.retention_swept", extra=swept)
+                with SessionLocal() as automation_session:
+                    automated = AutomationService(automation_session).run_all()
+                if automated["triggered"]:
+                    logger.info("automation.swept", extra=automated)
             except Exception:
                 logger.exception("approval.sweep_error")
         if now >= next_schedule_tick:

@@ -22,6 +22,7 @@ from odp_db.approval_delegation_service import ApprovalDelegationService
 from odp_db.audit_retention_service import AuditRetentionService
 from odp_db.audit_service import AuditService
 from odp_db.auth_service import AuthService
+from odp_db.automation_service import AutomationService
 from odp_db.embedding_service import SemanticSearchService
 from odp_db.export_service import ExportService
 from odp_db.function_service import FunctionService
@@ -183,6 +184,12 @@ def get_object_view_service(
     return ObjectViewService(session)
 
 
+def get_automation_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> AutomationService:
+    return AutomationService(session)
+
+
 def get_approval_delegation_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> ApprovalDelegationService:
@@ -336,6 +343,7 @@ ApiKeyServiceDep = Annotated[ApiKeyService, Depends(get_api_key_service)]
 AuditServiceDep = Annotated[AuditService, Depends(get_audit_service)]
 FunctionServiceDep = Annotated[FunctionService, Depends(get_function_service)]
 ObjectViewServiceDep = Annotated[ObjectViewService, Depends(get_object_view_service)]
+AutomationServiceDep = Annotated[AutomationService, Depends(get_automation_service)]
 ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]
 AuditRetentionServiceDep = Annotated[
     AuditRetentionService, Depends(get_audit_retention_service)

@@ -147,6 +147,32 @@ derived:
 
 **API**：值类型随 `GET/PUT .../ontology/draft`、`GET .../ontology/export` 与发布版本一起读写，不单独占端点。
 
+## 业务自动化（FDE）
+
+FDE 可在 pack 的 `spec.automations` 声明"满足条件就提交动作"，随本体版本发布：
+
+```yaml
+spec:
+  automations:
+    - apiName: pendingRefundApproval
+      displayName: 待处理退款自动批准
+      objectType: Refund
+      condition:
+        kind: threshold
+        property: status
+        operator: eq
+        value: pending
+      effects:
+        - type: action
+          action: ApproveRefundAutomated
+          parameters:
+            refund: "$object"
+```
+
+`kind` 支持 `threshold`（属性 + 算子 + 值）与 `filter`（对象列表筛选语法）；`effects` 当前支持提交动作，`$object` 会被解析为命中对象的 objectRef，其他参数按字面传递。worker 周期性巡检，幂等键为 `automation:<name>:<主键>:<日期>`，因此同一对象同一天只会触发一次；每次触发写 `automation.triggered` 审计。自动化提交的动作走与人工相同的权限、审批与治理链路，不会绕过审批。
+
+**API**：`GET /api/v1/projects/{id}/automations` 列出已发布自动化定义。
+
 ## 对象视图定义（FDE）
 
 FDE 可以在 pack 的 `spec.objectViews` 声明客户日常使用的视图（如收件箱、台账），随本体版本发布、diff 与模板流转：
