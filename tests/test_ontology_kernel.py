@@ -191,6 +191,32 @@ def _with_value_type(pack: dict, **overrides: object) -> dict:
     return pack
 
 
+def test_object_views_validate_references() -> None:
+    pack = load_pack()
+    pack["spec"]["objectViews"] = [
+        {
+            "apiName": "supplierInbox",
+            "displayName": "供应商收件箱",
+            "objectType": "Supplier",
+            "kind": "inbox",
+            "columns": ["supplierId", "name", "status"],
+            "filters": ["status:eq:active"],
+            "sort": "name:asc",
+            "actions": [],
+            "linkTypes": ["OrderSupplier"],
+        }
+    ]
+    assert validate_pack_document(pack).ok
+
+    invalid = copy.deepcopy(pack)
+    invalid["spec"]["objectViews"][0]["columns"] = ["missingColumn"]
+    assert "OBJECT_VIEW_COLUMN_NOT_FOUND" in issue_codes(validate_pack_document(invalid))
+
+    invalid = copy.deepcopy(pack)
+    invalid["spec"]["objectViews"][0]["objectType"] = "MissingType"
+    assert "OBJECT_VIEW_OBJECT_NOT_FOUND" in issue_codes(validate_pack_document(invalid))
+
+
 def test_functions_validate_and_are_referenced_by_actions() -> None:
     pack = load_pack()
     pack["spec"]["functions"] = [

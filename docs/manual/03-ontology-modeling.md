@@ -147,6 +147,26 @@ derived:
 
 **API**：值类型随 `GET/PUT .../ontology/draft`、`GET .../ontology/export` 与发布版本一起读写，不单独占端点。
 
+## 对象视图定义（FDE）
+
+FDE 可以在 pack 的 `spec.objectViews` 声明客户日常使用的视图（如收件箱、台账），随本体版本发布、diff 与模板流转：
+
+```yaml
+spec:
+  objectViews:
+    - apiName: supplierInbox
+      displayName: 供应商收件箱
+      objectType: Supplier
+      kind: inbox
+      columns: [supplierId, name, status]
+      filters: ["status:eq:active"]
+      sort: "name:asc"
+      actions: []
+      linkTypes: [OrderSupplier]
+```
+
+`objectType`、每列属性、引用的动作与关系类型都会在创建/发布时校验（`OBJECT_VIEW_*_NOT_FOUND`）。**API**：`GET /api/v1/projects/{id}/object-views` 列出定义，`GET .../object-views/{name}` 看单个定义。通用渲染页将在 R3-1b 提供；当前可按定义用对象列表 API 组合出同样的视图。
+
 ## 命名函数（FDE）
 
 FDE 可以在 pack 的 `spec.functions` 声明带名字、带版本的确定性函数，供动作规则复用：

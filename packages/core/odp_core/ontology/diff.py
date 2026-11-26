@@ -24,6 +24,7 @@ class ResourceCollection(StrEnum):
     LINK_TYPES = "linkTypes"
     ACTION_TYPES = "actionTypes"
     SHARED_PROPERTY_TYPES = "sharedPropertyTypes"
+    OBJECT_VIEWS = "objectViews"
     FUNCTIONS = "functions"
     VALUE_TYPES = "valueTypes"
     TYPE_GROUPS = "typeGroups"
@@ -36,6 +37,7 @@ RESOURCE_KIND: dict[ResourceCollection, str] = {
     ResourceCollection.LINK_TYPES: "LinkType",
     ResourceCollection.ACTION_TYPES: "ActionType",
     ResourceCollection.SHARED_PROPERTY_TYPES: "SharedPropertyType",
+    ResourceCollection.OBJECT_VIEWS: "ObjectView",
     ResourceCollection.FUNCTIONS: "Function",
     ResourceCollection.VALUE_TYPES: "ValueType",
     ResourceCollection.TYPE_GROUPS: "TypeGroup",
@@ -48,6 +50,7 @@ COLLECTION_ORDER: tuple[ResourceCollection, ...] = (
     ResourceCollection.LINK_TYPES,
     ResourceCollection.ACTION_TYPES,
     ResourceCollection.SHARED_PROPERTY_TYPES,
+    ResourceCollection.OBJECT_VIEWS,
     ResourceCollection.FUNCTIONS,
     ResourceCollection.VALUE_TYPES,
     ResourceCollection.TYPE_GROUPS,

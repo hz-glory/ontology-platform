@@ -92,6 +92,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     value_types = _dict_items(spec.get("valueTypes"))
     type_groups = _dict_items(spec.get("typeGroups"))
     functions = _dict_items(spec.get("functions"))
+    object_views = _dict_items(spec.get("objectViews"))
 
     object_names = _api_names(objects)
     link_names = _api_names(links)
@@ -108,6 +109,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         ("valueTypes", value_type_names),
         ("typeGroups", _api_names(type_groups)),
         ("functions", _api_names(functions)),
+        ("objectViews", _api_names(object_views)),
     ]:
         for name in _duplicates(names):
             issues.append(
@@ -155,6 +157,69 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                 )
             )
 
+    action_names = _api_names(actions)
+    object_map = {obj["apiName"]: obj for obj in objects if isinstance(obj.get("apiName"), str)}
+    link_map = {item["apiName"]: item for item in links if isinstance(item.get("apiName"), str)}
+    value_type_map = {
+        item["apiName"]: item
+        for item in value_types
+        if isinstance(item.get("apiName"), str)
+    }
+    for view in object_views:
+        view_name = view.get("apiName")
+        if not isinstance(view_name, str):
+            continue
+        object_type = view.get("objectType")
+        if object_type not in object_names:
+            issues.append(
+                _issue(
+                    stage,
+                    "OBJECT_VIEW_OBJECT_NOT_FOUND",
+                    f"objectView {view_name}: object type {object_type!r} not found",
+                    path="spec.objectViews",
+                )
+            )
+        target = object_map.get(object_type) if isinstance(object_type, str) else None
+        target_properties = (
+            {
+                item["apiName"]
+                for item in _dict_items(target.get("properties"))
+                if isinstance(item.get("apiName"), str)
+            }
+            if target is not None
+            else set()
+        )
+        for column in view.get("columns") or []:
+            if isinstance(column, str) and column not in target_properties:
+                issues.append(
+                    _issue(
+                        stage,
+                        "OBJECT_VIEW_COLUMN_NOT_FOUND",
+                        f"objectView {view_name}: column {column!r} not found on {object_type}",
+                        path="spec.objectViews",
+                    )
+                )
+        for action in view.get("actions") or []:
+            if isinstance(action, str) and action not in action_names:
+                issues.append(
+                    _issue(
+                        stage,
+                        "OBJECT_VIEW_ACTION_NOT_FOUND",
+                        f"objectView {view_name}: action {action!r} not found",
+                        path="spec.objectViews",
+                    )
+                )
+        for link_type in view.get("linkTypes") or []:
+            if isinstance(link_type, str) and link_type not in link_names:
+                issues.append(
+                    _issue(
+                        stage,
+                        "OBJECT_VIEW_LINK_NOT_FOUND",
+                        f"objectView {view_name}: link type {link_type!r} not found",
+                        path="spec.objectViews",
+                    )
+                )
+
     for type_group in type_groups:
         group_name = type_group.get("apiName")
         if not isinstance(group_name, str):
@@ -172,14 +237,6 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                         path="spec.typeGroups",
                     )
                 )
-
-    object_map = {obj["apiName"]: obj for obj in objects if isinstance(obj.get("apiName"), str)}
-    link_map = {item["apiName"]: item for item in links if isinstance(item.get("apiName"), str)}
-    value_type_map = {
-        item["apiName"]: item
-        for item in value_types
-        if isinstance(item.get("apiName"), str)
-    }
 
     for value_type in value_types:
         vt_name = value_type.get("apiName")

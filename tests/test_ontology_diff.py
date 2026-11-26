@@ -178,6 +178,7 @@ def test_diff_groups_and_summary_are_serializable() -> None:
         "linkTypes",
         "actionTypes",
         "sharedPropertyTypes",
+        "objectViews",
         "functions",
         "valueTypes",
         "typeGroups",

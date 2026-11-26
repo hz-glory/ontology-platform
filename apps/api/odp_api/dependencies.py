@@ -32,6 +32,7 @@ from odp_db.mcp_runtime import McpRuntime
 from odp_db.notification_service import NotificationService
 from odp_db.object_service import ObjectService
 from odp_db.object_set_service import ObjectSetService
+from odp_db.object_view_service import ObjectViewService
 from odp_db.oidc_service import OidcService
 from odp_db.ontology_service import OntologyService
 from odp_db.outbox_service import OutboxService
@@ -174,6 +175,12 @@ def get_function_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> FunctionService:
     return FunctionService(session)
+
+
+def get_object_view_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ObjectViewService:
+    return ObjectViewService(session)
 
 
 def get_approval_delegation_service(
@@ -328,6 +335,7 @@ ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 ApiKeyServiceDep = Annotated[ApiKeyService, Depends(get_api_key_service)]
 AuditServiceDep = Annotated[AuditService, Depends(get_audit_service)]
 FunctionServiceDep = Annotated[FunctionService, Depends(get_function_service)]
+ObjectViewServiceDep = Annotated[ObjectViewService, Depends(get_object_view_service)]
 ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]
 AuditRetentionServiceDep = Annotated[
     AuditRetentionService, Depends(get_audit_retention_service)

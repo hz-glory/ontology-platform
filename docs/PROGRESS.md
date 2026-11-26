@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **R3-1a 配置即代码对象视图（2026-11-26，§5.17.3）**：
+  - `spec.objectViews`（apiName/displayName/objectType/kind/columns/filters/sort/actions/linkTypes）纳入 pack schema、模板合并、diff 与统计；校验对象类型、列、动作与关系引用（`OBJECT_VIEW_*_NOT_FOUND`）。
+  - `ObjectViewService` 从已发布版本读取视图定义；新增 `GET /api/v1/projects/{id}/object-views` 与 `GET .../{name}`。
+  - **验证**：新增 1 项内核校验 + 1 项 PG 服务 + 1 项 API 测试；全量 **761 passed**；ruff/mypy/OpenAPI 标签门禁全绿。OpenAPI **166 paths / 201 operations**。无迁移。
+
 - **R2-3 函数自定义聚合（2026-11-26，§5.17.2；R2 业务逻辑收口）**：
   - `FunctionService.aggregate()` 按对象类型逐行绑定函数参数并求值，再以 sum/avg/min/max/count 归约；限定 1–50,000 行、参数与源属性存在性校验，写 `function.called` 审计。
   - 新增 `POST /api/v1/projects/{id}/functions/{name}/aggregate`（body：objectType/inputs/reduce/limit）。
@@ -2713,7 +2718,11 @@ npm run build
   - [x] R2-1 命名函数注册表与沙箱调用（2026-11-26：schema/校验/服务/API，全量 756 passed）
   - [x] R2-2 function-backed actions 与 staged writes（2026-11-26：预览/执行双路径展开，全量 757 passed）
   - [x] R2-3 自定义聚合函数（2026-11-26：逐行求值 + 归约 + API，全量 758 passed）
-- [ ] R3 FDE 视图与自动化交付：配置即代码的 Object View/Inbox 模板 / 组件与事件 / FDE 定义的自动化 / 最小 scenario（§5.17.3）
+- [ ] R3 FDE 视图与自动化交付（§5.17.3）
+  - [x] R3-1a 对象视图定义（schema/校验/服务/API，全量 761 passed）
+  - [ ] R3-1b 通用视图渲染页（Object View/Inbox）
+  - [ ] R3-2 FDE 定义的自动化（条件→效果）
+  - [ ] R3-3 最小 scenario what-if
 - [ ] R4 信任与规模：对象级策略与 markings / 分支与影响分析 / OSDK / 数据质量与实体解析 / 时序事件 / Overlay（§5.17.4）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
