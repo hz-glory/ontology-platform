@@ -106,6 +106,62 @@ def test_self_and_forward_references_are_reported() -> None:
     assert "DERIVED_REFERENCE_ORDER" in codes
 
 
+def _aggregate_property() -> dict[str, Any]:
+    return {
+        "apiName": "supplierLeadTime",
+        "displayName": "Supplier lead time",
+        "dataType": {"type": "double"},
+        "derived": {
+            "language": "cel",
+            "aggregate": {
+                "linkType": "OrderSupplier",
+                "direction": "outgoing",
+                "function": "avg",
+                "property": "leadTimeDays",
+            },
+        },
+    }
+
+
+def test_cross_link_aggregate_validation() -> None:
+    pack = _pack()
+    order = next(item for item in pack["spec"]["objectTypes"] if item["apiName"] == "Order")
+    order["properties"].append(_aggregate_property())
+    assert validate_pack_semantics(pack).ok
+
+    invalid = copy.deepcopy(pack)
+    aggregate = invalid["spec"]["objectTypes"][0]["properties"][-1]["derived"]["aggregate"]
+    aggregate["linkType"] = "MissingLink"
+    assert "DERIVED_AGGREGATE_UNKNOWN_LINK" in _codes(invalid)
+
+    invalid = copy.deepcopy(pack)
+    aggregate = invalid["spec"]["objectTypes"][0]["properties"][-1]["derived"]["aggregate"]
+    aggregate["property"] = "missingProperty"
+    assert "DERIVED_AGGREGATE_UNKNOWN_PROPERTY" in _codes(invalid)
+
+
+def test_cross_link_aggregate_computation() -> None:
+    config = {
+        "primaryKey": "orderId",
+        "titleKey": "orderNumber",
+        "properties": [
+            {"apiName": "orderId", "dataType": {"type": "string"}},
+            _aggregate_property(),
+        ],
+    }
+    link_values = {
+        ("OrderSupplier", "outgoing"): [
+            {"leadTimeDays": 10},
+            {"leadTimeDays": 20},
+        ]
+    }
+    result = apply_derived_properties(config, {"orderId": "O-1"}, link_values=link_values)
+    assert result["supplierLeadTime"] == 15.0
+
+    empty = apply_derived_properties(config, {"orderId": "O-1"})
+    assert empty["supplierLeadTime"] is None
+
+
 def test_overly_complex_derived_expression_is_reported() -> None:
     pack = _pack()
     expression = " + ".join(["leadTimeDays"] * 60)

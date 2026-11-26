@@ -230,10 +230,25 @@
         "projections": { "$ref": "#/$defs/propertyProjections" },
         "derived": {
           "type": "object",
-          "required": ["language", "expression"],
+          "required": ["language"],
+          "anyOf": [
+            { "required": ["expression"] },
+            { "required": ["aggregate"] }
+          ],
           "properties": {
             "language": { "type": "string", "enum": ["cel"] },
             "expression": { "type": "string", "minLength": 1 },
+            "aggregate": {
+              "type": "object",
+              "required": ["linkType", "direction", "function", "property"],
+              "properties": {
+                "linkType": { "$ref": "#/$defs/apiName" },
+                "direction": { "type": "string", "enum": ["outgoing", "incoming"] },
+                "function": { "type": "string", "enum": ["sum", "avg", "min", "max", "count"] },
+                "property": { "$ref": "#/$defs/apiName" }
+              },
+              "additionalProperties": false
+            },
             "materialized": { "type": "boolean", "default": false }
           },
           "additionalProperties": false

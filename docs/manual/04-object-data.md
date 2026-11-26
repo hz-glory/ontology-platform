@@ -104,7 +104,7 @@
 
 **REST API**：`GET /api/v1/projects/{project_id}/objects/{object_type}/export.csv?q=...&filter=...&sort=...&cols=...`。`cols` 为逗号分隔的属性 API 名；省略时回退到 schema 中的前 5 个非派生简单属性。显式指定派生属性列时导出的是其计算值（见 [03](./03-ontology-modeling.md) 的值类型与派生属性小节）。
 
-**派生属性可筛选/排序**：由数值属性与算术运算构成的派生属性可直接出现在 `filter` / `sort` 中（如 `filter=queryWeeks:gte:3`、`sort=queryWeeks:desc`）；使用函数等复杂语法的派生属性仍可读取与导出，但不能筛选/排序/分面/聚合。可编译的派生属性也可用于分面与聚合。
+**派生属性可筛选/排序**：由数值属性与算术运算构成的派生属性可直接出现在 `filter` / `sort` 中（如 `filter=queryWeeks:gte:3`、`sort=queryWeeks:desc`）；使用函数等复杂语法的派生属性仍可读取与导出，但不能筛选/排序/分面/聚合。可编译的派生属性也可用于分面与聚合。`derived.aggregate` 形式的跨关系聚合在详情与列表可见，但不能筛选/排序/分面/聚合，也不参与 CSV 导出（见 [03](./03-ontology-modeling.md)）。
 
 ## 点击分面之后
 

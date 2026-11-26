@@ -1262,11 +1262,40 @@ def derived_property_map(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
     }
 
 
+def _aggregate_values(values: list[Any], function: Any) -> Any:
+    """Apply a declared aggregate function to values from linked objects."""
+
+    if function == "count":
+        return len([value for value in values if value is not None])
+    numbers = [
+        value
+        for value in values
+        if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool)
+    ]
+    if not numbers:
+        return None
+    if function == "sum":
+        return sum(numbers)
+    if function == "avg":
+        return sum(numbers) / len(numbers)
+    if function == "min":
+        return min(numbers)
+    if function == "max":
+        return max(numbers)
+    return None
+
+
 def apply_derived_properties(
     config: dict[str, Any],
     data: dict[str, Any],
+    *,
+    link_values: dict[tuple[str, str], list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
-    """Compute read-time CEL derived properties over stored object data."""
+    """Compute read-time derived properties, including cross-link aggregates.
+
+    ``link_values`` maps ``(linkType, direction)`` to the data of linked objects.
+    A declared ``aggregate`` is exposed to an optional expression as ``aggregate``.
+    """
 
     derived = derived_property_map(config)
     if not derived:
@@ -1276,12 +1305,29 @@ def apply_derived_properties(
     context = copy.deepcopy(data)
     for name, derived_config in derived.items():
         value: Any = None
+        aggregate = derived_config.get("aggregate")
+        aggregate_value: Any = None
+        if isinstance(aggregate, dict):
+            link_type = aggregate.get("linkType")
+            direction = aggregate.get("direction")
+            property_name = aggregate.get("property")
+            if isinstance(link_type, str) and isinstance(direction, str):
+                rows = (link_values or {}).get((link_type, direction), ())
+                values = [
+                    row.get(property_name)
+                    for row in rows
+                    if isinstance(row, dict) and isinstance(property_name, str)
+                ]
+                aggregate_value = _aggregate_values(values, aggregate.get("function"))
+            value = aggregate_value
+            context["aggregate"] = aggregate_value
         expression = derived_config.get("expression")
         if isinstance(expression, str) and expression.strip():
             try:
                 value = evaluate_cel(expression, context)
             except CelError:
-                value = None
+                if aggregate_value is None:
+                    value = None
         property_config = properties.get(name, {})
         value = _coerce_derived_value(value, property_config.get("dataType"))
         resolved[name] = value
@@ -1325,10 +1371,15 @@ def apply_field_masking(
     return replace(view, masked_fields=masked)
 
 
-def apply_view_derived(view: ObjectView, config: dict[str, Any]) -> ObjectView:
+def apply_view_derived(
+    view: ObjectView,
+    config: dict[str, Any],
+    *,
+    link_values: dict[tuple[str, str], list[dict[str, Any]]] | None = None,
+) -> ObjectView:
     """Return a view with read-time derived properties merged into its data."""
 
-    data = apply_derived_properties(config, view.data)
+    data = apply_derived_properties(config, view.data, link_values=link_values)
     if data is view.data:
         return view
     return replace(view, data=data)
@@ -1798,17 +1849,26 @@ class ObjectService:
         total = self.session.scalar(
             select(func.count()).select_from(ObjectRecord).where(*query_filters)
         )
-        rows = self.session.scalars(
-            select(ObjectRecord)
-            .where(*query_filters)
-            .order_by(*order_by)
-            .limit(limit)
-            .offset(offset)
+        rows = list(
+            self.session.scalars(
+                select(ObjectRecord)
+                .where(*query_filters)
+                .order_by(*order_by)
+                .limit(limit)
+                .offset(offset)
+            )
         )
+        grouped = self._link_aggregate_values(project_id, rows, type_index)
         return ObjectPage(
             items=tuple(
                 apply_field_masking(
-                    apply_view_derived(ObjectView.from_record(row), type_index.config_json),
+                    apply_view_derived(
+                        ObjectView.from_record(row),
+                        type_index.config_json,
+                        link_values={
+                            key: values.get(row.id, []) for key, values in grouped.items()
+                        },
+                    ),
                     type_index.config_json,
                     principal,
                 )
@@ -2321,10 +2381,13 @@ class ObjectService:
         version = self._require_published(project)
         type_index = self._object_type_index(version, object_type)
         record = self._active_record(project.id, object_type, primary_key)
+        grouped = self._link_aggregate_values(project.id, (record,), type_index)
+        link_values = {key: values.get(record.id, []) for key, values in grouped.items()}
         return apply_field_masking(
             apply_view_derived(
                 ObjectView.from_record(record),
                 type_index.config_json,
+                link_values=link_values,
             ),
             type_index.config_json,
             principal,
@@ -2845,6 +2908,55 @@ class ObjectService:
         if record is None:
             raise ObjectNotFound(object_type, primary_key)
         return record
+
+    def _link_aggregate_values(
+        self,
+        project_id: uuid.UUID,
+        records: Sequence[ObjectRecord],
+        type_index: ObjectTypeIndex,
+    ) -> dict[tuple[str, str], dict[uuid.UUID, list[dict[str, Any]]]]:
+        """Load linked-object data needed by cross-link derived aggregates."""
+
+        aggregates = [
+            item["derived"]["aggregate"]
+            for item in (type_index.config_json.get("properties") or [])
+            if isinstance(item, dict)
+            and isinstance(item.get("derived"), dict)
+            and isinstance(item["derived"].get("aggregate"), dict)
+        ]
+        if not aggregates or not records:
+            return {}
+
+        source_ids = {record.id for record in records}
+        result: dict[tuple[str, str], dict[uuid.UUID, list[dict[str, Any]]]] = {}
+        for aggregate in aggregates:
+            link_type = aggregate.get("linkType")
+            direction = aggregate.get("direction")
+            if not isinstance(link_type, str) or direction not in {"outgoing", "incoming"}:
+                continue
+            source_column = (
+                ObjectLink.from_object_id if direction == "outgoing" else ObjectLink.to_object_id
+            )
+            related_column = (
+                ObjectLink.to_object_id if direction == "outgoing" else ObjectLink.from_object_id
+            )
+            rows = self.session.execute(
+                select(source_column, ObjectRecord.data)
+                .join(ObjectRecord, related_column == ObjectRecord.id)
+                .where(
+                    ObjectLink.project_id == project_id,
+                    ObjectLink.link_type == link_type,
+                    source_column.in_(source_ids),
+                    ObjectRecord.deleted_at.is_(None),
+                )
+            ).all()
+            key = (link_type, direction)
+            grouped = result.setdefault(key, {})
+            for source_id, data in rows:
+                grouped.setdefault(uuid.UUID(str(source_id)), []).append(
+                    dict(data) if isinstance(data, dict) else {}
+                )
+        return result
 
     def _link_rows(
         self,

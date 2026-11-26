@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **R1-2b-2 跨关系聚合派生属性（2026-11-26，§5.17.1）**：
+  - **Schema/校验**：`derived.aggregate`（linkType / direction / function / property）成为派生属性的第二种定义方式，`expression` 变为可选；支持 sum/avg/min/max/count，校验 link 存在、方向合法、目标属性存在且数值类型，可选表达式可用 `aggregate` 变量继续加工。
+  - **运行时**：`apply_derived_properties` 接受 `link_values`，`ObjectService._link_aggregate_values` 按页批量读取关联对象数据；`get_object` / `list_objects` 的详情与列表已带跨关系派生值。CSV 导出暂不计算跨关系聚合（仅 SQL 可编译的算术派生可导出）。
+  - **验证**：新增 2 项内核/单元验证（aggregate 校验与计算）；全量 **750 passed**；ruff/mypy 全绿。无迁移/快照变更。
+
 - **R1-2b-1 派生属性分面与聚合（2026-11-26，§5.17.1）**：
   - `_queryable_derived_sql()` 统一解析可编译派生；分面（`facet_objects` 的 scalar/range）、`group_by` 与聚合指标（count/sum/avg/min/max）均支持 SQL 可编译的派生属性；不可编译表达式仍返回稳定错误，派生数组分面仍拒绝。
   - 所有非派生查询路径保持原语义；SQLAlchemy 表达式不再用 `or` 做空值判断，避免 `Boolean value of this clause is not defined`。
@@ -2673,7 +2678,7 @@ npm run build
 
 - [ ] R1 语义深度（§5.17.1）
   - [x] R1-1 Value Type 与属性元数据（2026-11-26：schema/内核校验/发布索引/运行时执行，全量 742 passed）
-  - [ ] R1-2 派生属性 v2（筛选/排序/导出/分面/聚合已交付；跨 link 聚合待续，全量 748 passed）
+  - [x] R1-2 派生属性 v2（筛选/排序/导出/分面/聚合 + 跨 link 聚合；全量 750 passed）
   - [ ] R1-3 link properties 与 type group
 - [ ] R2 业务逻辑：受限函数层 / function-backed actions / staged writes / 自定义聚合（§5.17.2）
 - [ ] R3 FDE 视图与自动化交付：配置即代码的 Object View/Inbox 模板 / 组件与事件 / FDE 定义的自动化 / 最小 scenario（§5.17.3）

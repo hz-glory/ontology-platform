@@ -131,6 +131,20 @@ spec:
 
 **派生属性（可读也可查）**：`derived.expression` 为 CEL 表达式，在新对象写入时只读。仅由数字字面量、数值属性、更早的派生属性、`+ - * /`、括号与一元负号组成的算术表达式会被编译成 SQL，因此可以直接用于对象列表的**筛选、排序**与 **CSV 导出**（`cols` 显式指定派生列）。使用 `size()` / 函数调用等更复杂语法的表达式仍可读但不可查，筛选/排序/分面/聚合时会返回稳定错误。派生属性也支持标量/区间分面与 `group_by` + count/sum/avg/min/max 聚合；派生数组分面仍不支持。发布时拒绝超过 500 字符或 10 个属性引用的表达式。
 
+**跨关系聚合**：派生属性也可以用 `derived.aggregate` 从关联对象取值汇总，而不必写 CEL 表达式：
+
+```yaml
+derived:
+  language: cel
+  aggregate:
+    linkType: OrderSupplier
+    direction: outgoing
+    function: avg
+    property: leadTimeDays
+```
+
+`direction` 为 `outgoing` / `incoming`，`function` 为 `sum` / `avg` / `min` / `max` / `count`，`property` 必须是关联对象类型上的数值属性。详情与列表会自动按页批量读取关联对象并计算；如需在汇总后再加工，可同时写 `expression`（如 `aggregate / 7`），聚合结果以 `aggregate` 变量进入表达式。跨关系聚合值是**只读展示**字段，暂不支持筛选/排序/分面/聚合查询，也不参与 CSV 导出。
+
 **API**：值类型随 `GET/PUT .../ontology/draft`、`GET .../ontology/export` 与发布版本一起读写，不单独占端点。
 
 ## 本体图谱

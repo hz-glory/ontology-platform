@@ -115,6 +115,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
             )
 
     object_map = {obj["apiName"]: obj for obj in objects if isinstance(obj.get("apiName"), str)}
+    link_map = {item["apiName"]: item for item in links if isinstance(item.get("apiName"), str)}
     value_type_map = {
         item["apiName"]: item
         for item in value_types
@@ -252,6 +253,78 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                 f"ObjectType.{object_name}.properties.{property_name}.derived"
             )
             where = f"{object_name}.{property_name}"
+            aggregate = derived_config.get("aggregate")
+            if isinstance(aggregate, dict):
+                available.add("aggregate")
+                link_name = aggregate.get("linkType")
+                link = link_map.get(link_name) if isinstance(link_name, str) else None
+                if link is None:
+                    issues.append(
+                        _issue(
+                            stage,
+                            "DERIVED_AGGREGATE_UNKNOWN_LINK",
+                            f"{where}: aggregate link type {link_name!r} not found",
+                            path=derived_path,
+                        )
+                    )
+                else:
+                    direction = aggregate.get("direction")
+                    if direction not in {"outgoing", "incoming"}:
+                        issues.append(
+                            _issue(
+                                stage,
+                                "DERIVED_AGGREGATE_DIRECTION_INVALID",
+                                f"{where}: aggregate direction must be outgoing or incoming",
+                                path=derived_path,
+                            )
+                        )
+                    else:
+                        target_name = link.get("to") if direction == "outgoing" else link.get("from")
+                        target = object_map.get(target_name) if isinstance(target_name, str) else None
+                        target_property = next(
+                            (
+                                item
+                                for item in _dict_items(target.get("properties"))
+                                if item.get("apiName") == aggregate.get("property")
+                            ),
+                            None,
+                        ) if target is not None else None
+                        if target_property is None:
+                            issues.append(
+                                _issue(
+                                    stage,
+                                    "DERIVED_AGGREGATE_UNKNOWN_PROPERTY",
+                                    f"{where}: aggregate property {aggregate.get('property')!r} "
+                                    f"not found on {target_name}",
+                                    path=derived_path,
+                                )
+                            )
+                        else:
+                            target_type = target_property.get("dataType")
+                            type_name = (
+                                target_type.get("type") if isinstance(target_type, dict) else None
+                            )
+                            function = aggregate.get("function")
+                            if function not in {"sum", "avg", "min", "max", "count"}:
+                                issues.append(
+                                    _issue(
+                                        stage,
+                                        "DERIVED_AGGREGATE_FUNCTION_INVALID",
+                                        f"{where}: unsupported aggregate function {function!r}",
+                                        path=derived_path,
+                                    )
+                                )
+                            elif function != "count" and type_name not in {
+                                "integer", "long", "double", "decimal"
+                            }:
+                                issues.append(
+                                    _issue(
+                                        stage,
+                                        "DERIVED_AGGREGATE_NON_NUMERIC",
+                                        f"{where}: {function} requires a numeric source property",
+                                        path=derived_path,
+                                    )
+                                )
             if property_name in {primary_key, title_key}:
                 issues.append(
                     _issue(
@@ -314,14 +387,15 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                 )
             expression = derived_config.get("expression")
             if not isinstance(expression, str) or not expression.strip():
-                issues.append(
-                    _issue(
-                        stage,
-                        "DERIVED_EXPRESSION_INVALID",
-                        f"{where}: derived expression must not be empty",
-                        path=derived_path,
+                if not isinstance(aggregate, dict):
+                    issues.append(
+                        _issue(
+                            stage,
+                            "DERIVED_EXPRESSION_INVALID",
+                            f"{where}: derived expression must not be empty",
+                            path=derived_path,
+                        )
                     )
-                )
             else:
                 try:
                     identifiers = set(cel_identifiers(expression))
