@@ -166,7 +166,7 @@ spec:
 
 函数是受限 CEL 表达式：参数必须显式声明，表达式只能引用这些参数，长度与引用数有上限；没有网络/文件/进程访问，也不会递归。发布时检查重名、参数重名与非法引用。
 
-**API**：`GET /api/v1/projects/{id}/functions` 列出函数契约；`POST /api/v1/projects/{id}/functions/{name}/call` 以 `{"inputs": {...}}` 只读调用，返回计算值与耗时。每次调用写 `function.called` 审计（函数版本、输入摘要、状态）。**函数本身不能改数据**；写操作必须走动作执行路径（见 [05](./05-actions-governance.md)）。
+**API**：`GET /api/v1/projects/{id}/functions` 列出函数契约；`POST /api/v1/projects/{id}/functions/{name}/call` 以 `{"inputs": {...}}` 只读调用，返回计算值与耗时。每次调用写 `function.called` 审计（函数版本、输入摘要、状态）。**函数本身不能改数据**；写操作必须走动作执行路径：在动作 `rules` 中声明 `{"type": "function", "function": "...", "inputs": {...}}`，函数返回一个编辑（或编辑数组 / `{edits: [...]}`），平台把它展开为已有的原始规则并在同一事务里执行——校验、唯一性、审计、outbox、幂等与审批语义不变。`inputs` 支持 `$` 令牌（如 `$refund`）；影响预览同样展示展开后的写入。发布时若引用不存在的函数会报 `ACTION_RULE_FUNCTION_NOT_FOUND`。
 
 ## 关系实例属性（FDE）
 

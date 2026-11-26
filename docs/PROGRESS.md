@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **R2-2 函数驱动动作与 staged writes（2026-11-26，§5.17.2）**：
+  - `ActionService._expand_function_rules()` 在**执行**与**影响预览**两条路径把 `function` 规则展开为既有六种原始规则；函数输入支持 `$` 令牌解析，输出可为单个编辑、编辑数组或 `{edits:[...]}`；非支持形状返回 `INVALID_RULE`。
+  - 展开后的编辑共用同一套 `build_object_data` 校验、唯一性检查、审计、outbox 与**单事务提交**；执行时写 `function.called` 审计（含版本与 via=action）。
+  - **验证**：新增 1 项 PG 端到端（函数规则预览 + 执行 + 对象写入 + 审计）；全量 **757 passed**；ruff/mypy 全绿。无迁移/端点变更。
+
 - **R2-1 命名函数注册表与沙箱调用（2026-11-26，§5.17.2）**：
   - **Schema/核心**：`spec.functions`（apiName/displayName/version/language=cel/parameters/expression/output）纳入 pack schema、模板合并、diff 与统计；新增 `odp_core.functions`（`FunctionContract`、`functions_for`、`validate_function`、`call_function`），CEL 参数绑定、长度/引用上限、无 I/O/无递归。
   - **校验**：函数重名、参数重名、表达式非法/未知标识符（`FUNCTION_INVALID`）；动作 `function` 规则引用不存在的函数报 `ACTION_RULE_FUNCTION_NOT_FOUND`（该规则原先 schema 已声明但运行时缺失）。
@@ -2701,7 +2706,7 @@ npm run build
     - [x] R1-3b link properties（迁移 0035 + 写入/读取/审计 + API，全量 753 passed）
 - [ ] R2 业务逻辑（§5.17.2）
   - [x] R2-1 命名函数注册表与沙箱调用（2026-11-26：schema/校验/服务/API，全量 756 passed）
-  - [ ] R2-2 function-backed actions 与 staged writes
+  - [x] R2-2 function-backed actions 与 staged writes（2026-11-26：预览/执行双路径展开，全量 757 passed）
   - [ ] R2-3 自定义聚合函数
 - [ ] R3 FDE 视图与自动化交付：配置即代码的 Object View/Inbox 模板 / 组件与事件 / FDE 定义的自动化 / 最小 scenario（§5.17.3）
 - [ ] R4 信任与规模：对象级策略与 markings / 分支与影响分析 / OSDK / 数据质量与实体解析 / 时序事件 / Overlay（§5.17.4）

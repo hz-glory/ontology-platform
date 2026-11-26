@@ -40,6 +40,7 @@ from odp_core.enums import (
     ProjectStatus,
     Role,
 )
+from odp_core.functions import FunctionError, call_function, functions_for
 from odp_core.ids import uuid7
 from odp_core.settings import get_settings
 from odp_db.approval_delegation_service import (
@@ -1005,7 +1006,10 @@ class ActionService:
         warnings: list[str] = []
         del target_record, principal, parameters
 
-        for index, rule in enumerate(contract.rules):
+        expanded_rules = self._expand_function_rules(
+            version, contract.rules, context, created
+        )
+        for index, rule in enumerate(expanded_rules):
             rule_type = str(rule.get("type") or "")
             if rule_type == "modifyObject":
                 record = self._rule_object(
@@ -2780,6 +2784,79 @@ class ActionService:
     # Rule execution
     # ------------------------------------------------------------------
 
+    def _expand_function_rules(
+        self,
+        version: OntologyVersion,
+        rules: Sequence[Mapping[str, Any]],
+        context: Mapping[str, Any],
+        created: Mapping[str, dict[str, Any]],
+        *,
+        audit: tuple[Project, Principal] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Expand function rules into the primitive rules they produce.
+
+        Function output may be one edit map, a list of edit maps, or a map with
+        an ``edits`` list. Only the existing primitive rule shapes are accepted;
+        staged writes therefore share the same validation and transaction.
+        """
+
+        functions = functions_for(version.schema_json)
+        expanded: list[dict[str, Any]] = []
+        for index, rule in enumerate(rules):
+            if rule.get("type") != "function":
+                expanded.append(dict(rule))
+                continue
+            name = rule.get("function")
+            contract = functions.get(name) if isinstance(name, str) else None
+            if contract is None:
+                raise ActionRuleNotSupported(index, f"function:{name}")
+            inputs = {
+                key: self._resolve_value(
+                    value, context, created, index=index, rule_type="function"
+                )
+                for key, value in (rule.get("inputs") or {}).items()
+                if isinstance(key, str)
+            }
+            try:
+                output = call_function(contract, inputs)
+            except FunctionError as exc:
+                raise ActionRuleFailed(index, "function", str(exc)) from exc
+            if isinstance(output, dict) and isinstance(output.get("edits"), list):
+                edits = output["edits"]
+            elif isinstance(output, list):
+                edits = output
+            elif isinstance(output, dict):
+                edits = [output]
+            else:
+                raise ActionRuleFailed(index, "function", "function must return rule edits")
+            for edit in edits:
+                if not isinstance(edit, dict) or edit.get("type") not in {
+                    "modifyObject",
+                    "createObject",
+                    "deleteObject",
+                    "createLink",
+                    "deleteLink",
+                }:
+                    raise ActionRuleFailed(
+                        index, "function", "function returned an unsupported edit"
+                    )
+                expanded.append(dict(edit))
+            if audit is not None:
+                project, principal = audit
+                self.session.add(
+                    AuditEvent(
+                        tenant_id=project.tenant_id,
+                        project_id=project.id,
+                        actor_type=principal.actor_type.value,
+                        actor_id=principal.actor_id,
+                        event_type="function.called",
+                        resource_type="function",
+                        resource_id=contract.api_name,
+                        event_metadata={"version": contract.version, "via": "action"},
+                    )
+                )
+        return expanded
+
     def _execute_rules(
         self,
         project: Project,
@@ -2797,7 +2874,10 @@ class ActionService:
         links: list[dict[str, Any]] = []
         outcomes: list[dict[str, Any]] = []
 
-        for index, rule in enumerate(contract.rules):
+        expanded_rules = self._expand_function_rules(
+            version, contract.rules, context, created, audit=(project, principal)
+        )
+        for index, rule in enumerate(expanded_rules):
             rule_type = rule.get("type")
             if rule_type == "modifyObject":
                 record = self._rule_object(

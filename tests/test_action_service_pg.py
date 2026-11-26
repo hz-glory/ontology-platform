@@ -3317,3 +3317,93 @@ def test_global_search_finds_types_and_instances(
         )
     assert empty.query == ""
     assert empty.total == 0
+
+
+def _publish_function_action(project_id: uuid.UUID, principal: Principal) -> None:
+    with _session() as session:
+        service = OntologyService(session)
+        draft = service.get_draft(project_id, principal)
+        pack = copy.deepcopy(draft.schema_json)
+        spec = pack["spec"]
+        spec["functions"] = [
+            {
+                "apiName": "markApproved",
+                "displayName": "标记通过",
+                "language": "cel",
+                "parameters": [
+                    {
+                        "name": "refund",
+                        "displayName": "退款",
+                        "dataType": {"type": "objectRef", "objectType": "Refund"},
+                    }
+                ],
+                "expression": (
+                    '{"type": "modifyObject", "object": refund, '
+                    '"assignments": {"status": "approved"}}'
+                ),
+            }
+        ]
+        spec["actionTypes"].append(
+            {
+                "apiName": "ApproveRefundByFunction",
+                "displayName": "函数驱动批准退款",
+                "status": "active",
+                "parameters": [
+                    {
+                        "name": "refund",
+                        "displayName": "退款",
+                        "dataType": {"type": "objectRef", "objectType": "Refund"},
+                        "required": True,
+                    }
+                ],
+                "rules": [
+                    {
+                        "type": "function",
+                        "function": "markApproved",
+                        "inputs": {"refund": "$refund"},
+                    }
+                ],
+                "permissions": {"execute": {"roles": ["owner"]}},
+            }
+        )
+        updated = service.put_draft(project_id, pack, draft.revision, principal)
+        service.publish(project_id, updated.revision, principal)
+
+
+def test_function_rule_applies_staged_writes_and_is_audited(
+    project_context: ProjectContext,
+) -> None:
+    _publish_function_action(project_context.project_id, project_context.principal)
+
+    with _session() as session:
+        impact = ActionService(session).test_action(
+            project_context.project_id,
+            "ApproveRefundByFunction",
+            {"refund": _parameters()["refund"]},
+            project_context.principal,
+        )
+    assert impact.impact is not None
+    assert any(edit.get("objectType") == "Refund" for edit in impact.impact.objects)
+
+    with _session() as session:
+        result = ActionService(session).execute(
+            project_context.project_id,
+            "ApproveRefundByFunction",
+            {"refund": _parameters()["refund"]},
+            project_context.principal,
+            idempotency_key="function-rule-1",
+        )
+    assert result.status == "succeeded"
+
+    with _session() as session:
+        refund = ObjectService(session).get_object(
+            project_context.project_id, "Refund", "RF-1", project_context.principal
+        )
+        assert refund.data["status"] == "approved"
+        function_audit = session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.project_id == project_context.project_id,
+                AuditEvent.event_type == "function.called",
+            )
+        )
+        assert function_audit is not None
