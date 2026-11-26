@@ -335,6 +335,15 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                         )
                     )
                 else:
+                    if len(expression) > 500 or len(identifiers) > 10:
+                        issues.append(
+                            _issue(
+                                stage,
+                                "DERIVED_EXPRESSION_TOO_COMPLEX",
+                                f"{where}: derived expression exceeds 500 chars or 10 references",
+                                path=derived_path,
+                            )
+                        )
                     missing = sorted(identifiers - available - derived_names)
                     ordered = sorted((identifiers & derived_names) - available)
                     if missing:

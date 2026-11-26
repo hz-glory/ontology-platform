@@ -106,6 +106,14 @@ def test_self_and_forward_references_are_reported() -> None:
     assert "DERIVED_REFERENCE_ORDER" in codes
 
 
+def test_overly_complex_derived_expression_is_reported() -> None:
+    pack = _pack()
+    expression = " + ".join(["leadTimeDays"] * 60)
+    _append(pack, _derived("tooComplex", expression))
+
+    assert "DERIVED_EXPRESSION_TOO_COMPLEX" in _codes(pack)
+
+
 def test_derived_properties_cannot_be_required_unique_or_defaulted() -> None:
     pack = _pack()
     _append(

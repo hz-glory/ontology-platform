@@ -52,6 +52,7 @@ from odp_core.enums import (
     ProjectStatus,
     Role,
 )
+from odp_db.derived_sql import compile_derived_sql
 from odp_db.models import (
     AuditEvent,
     IdempotencyKey,
@@ -636,8 +637,13 @@ def _filter_expression(
     operator: str,
     value: str,
     field: str,
+    text_expression: Any | None = None,
 ) -> Any:
-    """Build a type-aware JSONB comparison for one filter."""
+    """Build a type-aware JSONB comparison for one filter.
+
+    ``text_expression`` lets queryable derived properties supply a compiled
+    numeric SQL expression in place of the raw JSONB field.
+    """
 
     type_name = data_type.get("type")
     if type_name == "array":
@@ -648,7 +654,7 @@ def _filter_expression(
             details=[{"field": field, "dataType": type_name}],
         )
 
-    text = ObjectRecord.data[field].astext
+    text = text_expression if text_expression is not None else ObjectRecord.data[field].astext
     if operator == "contains":
         if type_name not in _TEXT_TYPE_NAMES:
             raise InvalidObjectQuery(
@@ -764,9 +770,11 @@ def _array_filter_expression(
     )
 
 
-def _sort_expression(data_type: dict[str, Any], field: str) -> Any:
+def _sort_expression(
+    data_type: dict[str, Any], field: str, text_expression: Any | None = None
+) -> Any:
     type_name = data_type.get("type")
-    text = ObjectRecord.data[field].astext
+    text = text_expression if text_expression is not None else ObjectRecord.data[field].astext
     if type_name in _NUMERIC_TYPE_NAMES:
         return cast(text, Numeric)
     if type_name in _TEMPORAL_TYPE_NAMES:
@@ -920,14 +928,26 @@ def _object_query_filters(
                 f"unknown filter property: {item.property}",
                 details=[{"field": item.property}],
             )
-        if isinstance(property_config.get("derived"), dict):
-            raise InvalidObjectQuery(
-                "filtering is not supported for derived properties",
-                details=[{"field": item.property}],
-            )
         data_type = resolve_data_type(property_config.get("dataType"), shared_types)
+        derived = property_config.get("derived")
+        derived_expression: Any | None = None
+        if isinstance(derived, dict):
+            derived_expression = compile_derived_sql(
+                derived.get("expression"), properties, shared_types
+            )
+            if derived_expression is None:
+                raise InvalidObjectQuery(
+                    "filtering is not supported for this derived expression",
+                    details=[{"field": item.property}],
+                )
         query_filters.append(
-            _filter_expression(data_type, item.operator, item.value, item.property)
+            _filter_expression(
+                data_type,
+                item.operator,
+                item.value,
+                item.property,
+                text_expression=derived_expression,
+            )
         )
     return query_filters
 
@@ -1895,13 +1915,21 @@ class ObjectService:
                     f"unknown sort property: {sort_item.property}",
                     details=[{"field": sort_item.property}],
                 )
-            if isinstance(property_config.get("derived"), dict):
-                raise InvalidObjectQuery(
-                    "sorting is not supported for derived properties",
-                    details=[{"field": sort_item.property}],
-                )
             data_type = resolve_data_type(property_config.get("dataType"), shared_types)
-            expression = _sort_expression(data_type, sort_item.property)
+            derived = property_config.get("derived")
+            derived_expression: Any | None = None
+            if isinstance(derived, dict):
+                derived_expression = compile_derived_sql(
+                    derived.get("expression"), properties, shared_types
+                )
+                if derived_expression is None:
+                    raise InvalidObjectQuery(
+                        "sorting is not supported for this derived expression",
+                        details=[{"field": sort_item.property}],
+                    )
+            expression = _sort_expression(
+                data_type, sort_item.property, text_expression=derived_expression
+            )
             ordered = expression.asc() if sort_item.direction == "asc" else expression.desc()
             order_by.append(ordered.nulls_last())
         if not order_by:

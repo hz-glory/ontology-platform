@@ -59,6 +59,12 @@ _DERIVED_PROPERTIES = [
         "dataType": {"type": "integer"},
         "derived": {"language": "cel", "expression": "size(name)"},
     },
+    {
+        "apiName": "queryWeeks",
+        "displayName": "Query weeks",
+        "dataType": {"type": "double"},
+        "derived": {"language": "cel", "expression": "leadTimeDays / 7.0"},
+    },
 ]
 
 
@@ -326,6 +332,43 @@ def test_filtering_and_sorting_on_derived_properties_are_rejected(
             project_context.principal,
             sorts=(ObjectSort("leadTimeWeeks", "desc"),),
         )
+
+
+def test_queryable_derived_property_filter_sort_and_export(
+    project_context: ProjectContext,
+) -> None:
+    _create(project_context, "SUP-Q1", lead_time_days=14)
+    _create(project_context, "SUP-Q2", lead_time_days=28)
+
+    with _session() as session:
+        service = ObjectService(session)
+        filtered = service.list_objects(
+            project_context.project_id,
+            "Supplier",
+            project_context.principal,
+            filters=(ObjectFilter("queryWeeks", "gte", "3"),),
+        )
+        assert [item.primary_key for item in filtered.items] == ["SUP-Q2"]
+        assert filtered.total == 1
+
+        sorted_page = service.list_objects(
+            project_context.project_id,
+            "Supplier",
+            project_context.principal,
+            sorts=(ObjectSort("queryWeeks", "desc"),),
+        )
+        assert [item.primary_key for item in sorted_page.items] == ["SUP-Q2", "SUP-Q1"]
+
+        csv = "".join(
+            service.iter_export(
+                project_context.project_id,
+                "Supplier",
+                project_context.principal,
+                columns=("queryWeeks",),
+            )
+        )
+        assert "queryWeeks" in csv
+        assert "2.0" in csv and "4.0" in csv
 
 
 def test_grouping_and_aggregating_derived_properties_are_rejected(

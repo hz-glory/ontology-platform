@@ -102,7 +102,9 @@
 - **权限一致**：导出复用对象列表的同一套角色与项目门禁；未知列返回 400 `INVALID_FILTER`，跨项目仍是 404。
 - **同一套下载通道**：对象导出、审计导出（[08](./08-auth-and-org.md#审计中心)）与导入错误 CSV 都走 `/api/backend` 代理，链接由同一个 helper 生成，浏览器 token 始终留在 httpOnly Cookie 中。
 
-**REST API**：`GET /api/v1/projects/{project_id}/objects/{object_type}/export.csv?q=...&filter=...&sort=...&cols=...`。`cols` 为逗号分隔的属性 API 名；省略时回退到 schema 中的前 5 个非派生简单属性。
+**REST API**：`GET /api/v1/projects/{project_id}/objects/{object_type}/export.csv?q=...&filter=...&sort=...&cols=...`。`cols` 为逗号分隔的属性 API 名；省略时回退到 schema 中的前 5 个非派生简单属性。显式指定派生属性列时导出的是其计算值（见 [03](./03-ontology-modeling.md) 的值类型与派生属性小节）。
+
+**派生属性可筛选/排序**：由数值属性与算术运算构成的派生属性可直接出现在 `filter` / `sort` 中（如 `filter=queryWeeks:gte:3`、`sort=queryWeeks:desc`）；使用函数等复杂语法的派生属性仍可读取与导出，但不能筛选/排序。分面与聚合暂不支持派生属性。
 
 ## 点击分面之后
 

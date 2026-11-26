@@ -1126,7 +1126,7 @@ tenants 1 ── * outbox_events
 
 #### 5.17.1 R1：语义表达力（属性与关系）
 
-> **进度（2026-11-26）**：R1-1 已交付——Value Type 声明/语义校验、`editOnly` / `valueFormatting` / `conditionalFormatting` 属性元数据、发布时嵌入 `_valueTypeConfig`、运行时 `editOnly` 与值类型约束执行（全量 742 passed）。R1-2（派生属性 v2）与 R1-3（link properties / type group）待续。
+> **进度（2026-11-26）**：R1-1 已交付——Value Type 声明/语义校验、`editOnly` / `valueFormatting` / `conditionalFormatting` 属性元数据、发布时嵌入 `_valueTypeConfig`、运行时 `editOnly` 与值类型约束执行（全量 742 passed）。R1-2a 已交付——受限算术派生表达式的 SQL 编译、列表筛选/排序与 CSV 导出可用、发布复杂度门禁（全量 747 passed）；R1-2b（跨 link 聚合、分面/聚合）与 R1-3（link properties / type group）待续。
 
 **Value Type（可复用值类型）**
 
