@@ -165,7 +165,11 @@ spec:
       linkTypes: [OrderSupplier]
 ```
 
-`objectType`、每列属性、引用的动作与关系类型都会在创建/发布时校验（`OBJECT_VIEW_*_NOT_FOUND`）。**API**：`GET /api/v1/projects/{id}/object-views` 列出定义，`GET .../object-views/{name}` 看单个定义。通用渲染页将在 R3-1b 提供；当前可按定义用对象列表 API 组合出同样的视图。
+`objectType`、每列属性、引用的动作与关系类型都会在创建/发布时校验（`OBJECT_VIEW_*_NOT_FOUND`）。**API**：`GET /api/v1/projects/{id}/object-views` 列出定义，`GET .../object-views/{name}` 看单个定义。Ontology 导航的「视图」页签会列出这些定义，点开后按配置中的 `filters` / `sort` / `columns` 渲染对象表，标题可下钻到对象详情。演示包的 `supplierInbox` 与 `orderLedger` 是两个可直接查看的例子。
+
+![业务视图列表](./images/78-object-views.png)
+
+![订单台账视图](./images/79-view-inbox.png)
 
 ## 命名函数（FDE）
 

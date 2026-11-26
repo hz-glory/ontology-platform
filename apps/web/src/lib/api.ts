@@ -1564,6 +1564,32 @@ export async function fetchObjectEntries(
   );
 }
 
+export type ObjectView = {
+  apiName: string;
+  displayName: string;
+  description: string | null;
+  objectType: string;
+  kind: string;
+  columns: string[];
+  filters: string[];
+  sort: string | null;
+  actions: string[];
+  linkTypes: string[];
+};
+
+export async function fetchObjectViews(projectId: string): Promise<ObjectView[]> {
+  const payload = await requestJson<{ items: ObjectView[] }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/object-views`,
+  );
+  return payload.items;
+}
+
+export async function fetchObjectView(projectId: string, name: string): Promise<ObjectView> {
+  return requestJson<ObjectView>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/object-views/${encodeURIComponent(name)}`,
+  );
+}
+
 export async function fetchObjectSets(
   projectId: string,
   objectType?: string,

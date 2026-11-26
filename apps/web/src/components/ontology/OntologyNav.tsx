@@ -8,6 +8,7 @@ const tabs = [
   { label: "搜索", segment: "search" },
   { label: "图谱", segment: "map" },
   { label: "数据", segment: "data" },
+  { label: "视图", segment: "views" },
   { label: "导入", segment: "imports" },
   { label: "指标", segment: "kpis" },
   { label: "集成", segment: "integrations" },

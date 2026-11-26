@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **R3-1b 通用视图渲染页（2026-11-26，§5.17.3）**：
+  - Ontology 导航新增「视图」页签；`/ontology/views` 列出 FDE 定义的视图，`/ontology/views/{name}` 按定义中的 objectType / filters / sort / columns 渲染对象表，点击标题进详情；无效筛选显示 `INVALID_FILTER` 引导。
+  - 零售示例包新增两个演示视图（`supplierInbox`、`orderLedger`），已在演示库发布并刷新快照；截图 **78 业务视图列表**、**79 订单台账视图**。
+  - **验证**：web typecheck/build 全绿；live 渲染含真实对象。无代码级后端变更。
+
 - **R3-1a 配置即代码对象视图（2026-11-26，§5.17.3）**：
   - `spec.objectViews`（apiName/displayName/objectType/kind/columns/filters/sort/actions/linkTypes）纳入 pack schema、模板合并、diff 与统计；校验对象类型、列、动作与关系引用（`OBJECT_VIEW_*_NOT_FOUND`）。
   - `ObjectViewService` 从已发布版本读取视图定义；新增 `GET /api/v1/projects/{id}/object-views` 与 `GET .../{name}`。
@@ -2720,7 +2725,7 @@ npm run build
   - [x] R2-3 自定义聚合函数（2026-11-26：逐行求值 + 归约 + API，全量 758 passed）
 - [ ] R3 FDE 视图与自动化交付（§5.17.3）
   - [x] R3-1a 对象视图定义（schema/校验/服务/API，全量 761 passed）
-  - [ ] R3-1b 通用视图渲染页（Object View/Inbox）
+  - [x] R3-1b 通用视图渲染页（2026-11-26：导航/列表/详情渲染 + 示例视图，截图 78/79）
   - [ ] R3-2 FDE 定义的自动化（条件→效果）
   - [ ] R3-3 最小 scenario what-if
 - [ ] R4 信任与规模：对象级策略与 markings / 分支与影响分析 / OSDK / 数据质量与实体解析 / 时序事件 / Overlay（§5.17.4）

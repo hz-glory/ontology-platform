@@ -368,6 +368,27 @@ spec:
       governance:
         riskTier: high
 
+  objectViews:
+    - apiName: supplierInbox
+      displayName: 供应商收件箱
+      description: FDE 配置的供应商日常视图，按状态筛选并展示关键字段。
+      objectType: Supplier
+      kind: inbox
+      columns: [supplierId, name, status, riskTier]
+      filters: ["status:eq:active"]
+      sort: "name:asc"
+      actions: []
+      linkTypes: [OrderSupplier]
+    - apiName: orderLedger
+      displayName: 订单台账
+      description: 按订单号查看当前订单的关键状态与金额。
+      objectType: Order
+      kind: table
+      columns: [orderNumber, status, totalAmount, promisedDeliveryDate]
+      filters: []
+      sort: "orderNumber:asc"
+      actions: []
+      linkTypes: [OrderSupplier]
   linkTypes:
     - apiName: OrderSupplier
       displayName: Supplier
