@@ -22,6 +22,7 @@ from odp_api.routers import (
     dev,
     executions,
     exports,
+    functions,
     groups,
     health,
     imports,
@@ -101,6 +102,7 @@ OPENAPI_TAGS = [
     {"name": "notifications", "description": "In-app notifications: approval to-dos/results, action and sync failures, unread badge, and mark-read."},
     {"name": "projects", "description": "Projects inside a tenant, including archival and limits."},
     {"name": "exports", "description": "Trackable project and tenant data exports with status and ZIP download."},
+    {"name": "functions", "description": "Sandboxed named ontology functions and invocation."},
     {"name": "development", "description": "Development-only helpers (seed web context). Disabled outside AUTH_MODE=dev."},
 ]
 
@@ -152,6 +154,7 @@ def create_app() -> FastAPI:
     app.include_router(publish_proposals.router)
     app.include_router(objects.router)
     app.include_router(object_sets.router)
+    app.include_router(functions.router)
     app.include_router(exports.router)
     app.include_router(kpis.router)
     app.include_router(actions.router)

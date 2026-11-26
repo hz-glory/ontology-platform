@@ -11,6 +11,7 @@ from collections import Counter
 from typing import Any
 
 from odp_core.cel import CelError, cel_identifiers
+from odp_core.functions import FunctionContract, validate_function
 
 from .query_sql import QuerySqlError, validate_query_sql
 from .results import Severity, ValidationIssue, ValidationResult, ValidationStage
@@ -90,6 +91,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     interfaces = _dict_items(spec.get("interfaces"))
     value_types = _dict_items(spec.get("valueTypes"))
     type_groups = _dict_items(spec.get("typeGroups"))
+    functions = _dict_items(spec.get("functions"))
 
     object_names = _api_names(objects)
     link_names = _api_names(links)
@@ -105,6 +107,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         ("interfaces", interface_names),
         ("valueTypes", value_type_names),
         ("typeGroups", _api_names(type_groups)),
+        ("functions", _api_names(functions)),
     ]:
         for name in _duplicates(names):
             issues.append(
@@ -113,6 +116,42 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                     "DUPLICATE_API_NAME",
                     f"{label}: duplicate apiName {name}",
                     path=label,
+                )
+            )
+
+    function_names = _api_names(functions)
+    for function in functions:
+        function_name = function.get("apiName")
+        if not isinstance(function_name, str):
+            continue
+        parameters = _dict_items(function.get("parameters"))
+        for duplicate in _duplicates(_names(parameters, "name")):
+            issues.append(
+                _issue(
+                    stage,
+                    "DUPLICATE_FUNCTION_PARAMETER",
+                    f"function {function_name}: duplicate parameter {duplicate}",
+                    path=f"functions.{function_name}.parameters",
+                )
+            )
+        contract = FunctionContract(
+            api_name=function_name,
+            display_name=str(function.get("displayName") or function_name),
+            expression=str(function.get("expression") or ""),
+            parameters=tuple(
+                parameter["name"]
+                for parameter in parameters
+                if isinstance(parameter.get("name"), str)
+            ),
+            version=int(function.get("version") or 1),
+        )
+        for problem in validate_function(contract):
+            issues.append(
+                _issue(
+                    stage,
+                    "FUNCTION_INVALID",
+                    f"function {function_name}: {problem}",
+                    path=f"functions.{function_name}.expression",
                 )
             )
 
@@ -324,8 +363,8 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                             type_name = (
                                 target_type.get("type") if isinstance(target_type, dict) else None
                             )
-                            function = aggregate.get("function")
-                            if function not in {"sum", "avg", "min", "max", "count"}:
+                            aggregate_function = aggregate.get("function")
+                            if aggregate_function not in {"sum", "avg", "min", "max", "count"}:
                                 issues.append(
                                     _issue(
                                         stage,
@@ -334,7 +373,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                                         path=derived_path,
                                     )
                                 )
-                            elif function != "count" and type_name not in {
+                            elif aggregate_function != "count" and type_name not in {
                                 "integer", "long", "double", "decimal"
                             }:
                                 issues.append(
@@ -693,6 +732,17 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                             stage,
                             "ACTION_RULE_LINK_NOT_FOUND",
                             f"{action_name}: rule linkType {ref!r} not found",
+                            path=f"ActionType.{action_name}.rules",
+                        )
+                    )
+            if rule_type == "function":
+                function_ref = rule.get("function")
+                if function_ref not in function_names:
+                    issues.append(
+                        _issue(
+                            stage,
+                            "ACTION_RULE_FUNCTION_NOT_FOUND",
+                            f"{action_name}: rule function {function_ref!r} not found",
                             path=f"ActionType.{action_name}.rules",
                         )
                     )

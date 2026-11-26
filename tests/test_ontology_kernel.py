@@ -191,6 +191,33 @@ def _with_value_type(pack: dict, **overrides: object) -> dict:
     return pack
 
 
+def test_functions_validate_and_are_referenced_by_actions() -> None:
+    pack = load_pack()
+    pack["spec"]["functions"] = [
+        {
+            "apiName": "doubleValue",
+            "displayName": "翻倍",
+            "language": "cel",
+            "parameters": [
+                {"name": "amount", "displayName": "金额", "dataType": {"type": "double"}}
+            ],
+            "expression": "amount * 2",
+        }
+    ]
+    assert validate_pack_document(pack).ok
+
+    invalid = copy.deepcopy(pack)
+    invalid["spec"]["functions"][0]["expression"] = "missing * 2"
+    assert "FUNCTION_INVALID" in issue_codes(validate_pack_document(invalid))
+
+    invalid = copy.deepcopy(pack)
+    action = next(
+        item for item in invalid["spec"]["actionTypes"] if item.get("rules")
+    )
+    action["rules"].append({"type": "function", "function": "missingFunction", "inputs": {}})
+    assert "ACTION_RULE_FUNCTION_NOT_FOUND" in issue_codes(validate_pack_document(invalid))
+
+
 def test_link_properties_validate() -> None:
     pack = load_pack()
     link = next(item for item in pack["spec"]["linkTypes"] if item["apiName"] == "OrderSupplier")

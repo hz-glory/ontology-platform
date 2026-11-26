@@ -147,6 +147,27 @@ derived:
 
 **API**：值类型随 `GET/PUT .../ontology/draft`、`GET .../ontology/export` 与发布版本一起读写，不单独占端点。
 
+## 命名函数（FDE）
+
+FDE 可以在 pack 的 `spec.functions` 声明带名字、带版本的确定性函数，供动作规则复用：
+
+```yaml
+spec:
+  functions:
+    - apiName: doubleValue
+      displayName: 翻倍
+      language: cel
+      parameters:
+        - name: amount
+          displayName: 金额
+          dataType: { type: double }
+      expression: "amount * 2"
+```
+
+函数是受限 CEL 表达式：参数必须显式声明，表达式只能引用这些参数，长度与引用数有上限；没有网络/文件/进程访问，也不会递归。发布时检查重名、参数重名与非法引用。
+
+**API**：`GET /api/v1/projects/{id}/functions` 列出函数契约；`POST /api/v1/projects/{id}/functions/{name}/call` 以 `{"inputs": {...}}` 只读调用，返回计算值与耗时。每次调用写 `function.called` 审计（函数版本、输入摘要、状态）。**函数本身不能改数据**；写操作必须走动作执行路径（见 [05](./05-actions-governance.md)）。
+
 ## 关系实例属性（FDE）
 
 关系类型可以声明自己的属性，用来描述"这条关系本身的业务含义"（如采购关系上的份额、交付窗口）：

@@ -24,6 +24,7 @@ from odp_db.audit_service import AuditService
 from odp_db.auth_service import AuthService
 from odp_db.embedding_service import SemanticSearchService
 from odp_db.export_service import ExportService
+from odp_db.function_service import FunctionService
 from odp_db.import_service import ImportService
 from odp_db.integration_service import IntegrationService
 from odp_db.kpi_service import KpiService
@@ -167,6 +168,12 @@ def get_audit_retention_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> AuditRetentionService:
     return AuditRetentionService(session)
+
+
+def get_function_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> FunctionService:
+    return FunctionService(session)
 
 
 def get_approval_delegation_service(
@@ -320,6 +327,7 @@ WebhookServiceDep = Annotated[WebhookService, Depends(get_webhook_service)]
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 ApiKeyServiceDep = Annotated[ApiKeyService, Depends(get_api_key_service)]
 AuditServiceDep = Annotated[AuditService, Depends(get_audit_service)]
+FunctionServiceDep = Annotated[FunctionService, Depends(get_function_service)]
 ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]
 AuditRetentionServiceDep = Annotated[
     AuditRetentionService, Depends(get_audit_retention_service)

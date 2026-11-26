@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **R2-1 命名函数注册表与沙箱调用（2026-11-26，§5.17.2）**：
+  - **Schema/核心**：`spec.functions`（apiName/displayName/version/language=cel/parameters/expression/output）纳入 pack schema、模板合并、diff 与统计；新增 `odp_core.functions`（`FunctionContract`、`functions_for`、`validate_function`、`call_function`），CEL 参数绑定、长度/引用上限、无 I/O/无递归。
+  - **校验**：函数重名、参数重名、表达式非法/未知标识符（`FUNCTION_INVALID`）；动作 `function` 规则引用不存在的函数报 `ACTION_RULE_FUNCTION_NOT_FOUND`（该规则原先 schema 已声明但运行时缺失）。
+  - **服务/API**：`FunctionService` 从已发布版本读取函数，`GET /api/v1/projects/{id}/functions` 与 `POST .../functions/{name}/call`；调用写 `function.called` 审计（含版本、输入摘要、耗时、状态），失败返回 422 `FUNCTION_CALL_FAILED`。无迁移。
+  - **验证**：新增 1 项内核测试 + 1 项 PG 服务测试 + 1 项 API 测试；全量 **756 passed**；ruff/mypy/OpenAPI 标签门禁全绿。OpenAPI **163 paths / 198 operations**（含 R1-3b 的关系属性 PATCH 与本次两个函数端点）。
+
 - **R1-3b 关系实例属性（2026-11-26，§5.17.1；R1 语义深度收口）**：
   - **迁移**：新增 **0035_link_properties**（`object_links.data` JSONB，默认 `{}`），刷新快照到 `0035`。
   - **Schema/校验**：`linkTypes[].properties` 复用属性定义；重复属性与非法类型在发布时拒绝。
@@ -2693,7 +2699,10 @@ npm run build
   - [x] R1-3 link properties 与 type group（R1 批次完成）
     - [x] R1-3a type group（schema/校验/diff/模板，全量 751 passed）
     - [x] R1-3b link properties（迁移 0035 + 写入/读取/审计 + API，全量 753 passed）
-- [ ] R2 业务逻辑：受限函数层 / function-backed actions / staged writes / 自定义聚合（§5.17.2）
+- [ ] R2 业务逻辑（§5.17.2）
+  - [x] R2-1 命名函数注册表与沙箱调用（2026-11-26：schema/校验/服务/API，全量 756 passed）
+  - [ ] R2-2 function-backed actions 与 staged writes
+  - [ ] R2-3 自定义聚合函数
 - [ ] R3 FDE 视图与自动化交付：配置即代码的 Object View/Inbox 模板 / 组件与事件 / FDE 定义的自动化 / 最小 scenario（§5.17.3）
 - [ ] R4 信任与规模：对象级策略与 markings / 分支与影响分析 / OSDK / 数据质量与实体解析 / 时序事件 / Overlay（§5.17.4）
 
