@@ -26,6 +26,7 @@ from odp_api.schemas import (
     ObjectFacetResultResponse,
     ObjectLinkListResponse,
     ObjectLinkResponse,
+    ObjectLinkUpdateRequest,
     ObjectListResponse,
     ObjectResponse,
     ObjectSummaryResponse,
@@ -297,6 +298,28 @@ def restore_object_endpoint(
     return _object_response(view)
 
 
+@router.patch(
+    "/projects/{project_id}/links/{link_id}",
+    response_model=ObjectLinkResponse,
+)
+def update_link_endpoint(
+    project_id: UUID,
+    link_id: UUID,
+    body: ObjectLinkUpdateRequest,
+    idempotency_key: IdempotencyKeyDep,
+    principal: PrincipalDep,
+    service: ObjectServiceDep,
+) -> ObjectLinkResponse:
+    view = service.update_link_data(
+        project_id,
+        link_id,
+        body.data,
+        principal,
+        idempotency_key=idempotency_key,
+    )
+    return _link_response(view)
+
+
 @router.get(
     "/projects/{project_id}/objects/{object_type}/{primary_key}/links/{link_type}",
     response_model=ObjectLinkListResponse,
@@ -378,6 +401,7 @@ def _link_response(item: ObjectLinkView) -> ObjectLinkResponse:
             title=item.object.title,
             revision=item.object.revision,
         ),
+        data=item.data,
     )
 
 

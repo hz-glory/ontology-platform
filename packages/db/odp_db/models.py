@@ -487,6 +487,9 @@ class ObjectLink(TimestampMixin, Base):
         ForeignKey("objects.id", ondelete="CASCADE"),
         nullable=False,
     )
+    data: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
 
     from_object: Mapped[ObjectRecord] = relationship(foreign_keys=[from_object_id])
     to_object: Mapped[ObjectRecord] = relationship(foreign_keys=[to_object_id])

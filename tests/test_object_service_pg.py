@@ -886,6 +886,65 @@ def test_list_object_audit(project_context: ProjectContext) -> None:
             )
 
 
+def test_link_properties_update_and_read(project_context: ProjectContext) -> None:
+    with _session() as session:
+        service = ObjectService(session)
+        order = service.create_object(
+            project_context.project_id,
+            "Order",
+            _order_data(),
+            project_context.principal,
+            idempotency_key="linkprop-order",
+        )
+        supplier = service.create_object(
+            project_context.project_id,
+            "Supplier",
+            _supplier_data(),
+            project_context.principal,
+            idempotency_key="linkprop-supplier",
+        )
+
+    with _session() as session:
+        link = ObjectLink(
+            tenant_id=project_context.tenant_id,
+            project_id=project_context.project_id,
+            link_type="OrderSupplier",
+            from_object_id=order.id,
+            to_object_id=supplier.id,
+        )
+        session.add(link)
+        session.commit()
+        link_id = link.id
+
+    with _session() as session:
+        service = ObjectService(session)
+        view = service.update_link_data(
+            project_context.project_id,
+            link_id,
+            {"allocation": 0.75},
+            project_context.principal,
+            idempotency_key="linkprop-update",
+        )
+        assert view.data["allocation"] == 0.75
+
+        links = service.list_links(
+            project_context.project_id,
+            "Order",
+            "O-1",
+            "OrderSupplier",
+            project_context.principal,
+        )
+        assert links.links[0].data["allocation"] == 0.75
+
+        audit = session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.project_id == project_context.project_id,
+                AuditEvent.event_type == "link.updated",
+            )
+        )
+        assert audit is not None
+
+
 def test_object_links_outgoing_and_incoming(project_context: ProjectContext) -> None:
     with _session() as session:
         service = ObjectService(session)

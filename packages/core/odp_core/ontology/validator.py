@@ -633,6 +633,24 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                             )
                         )
 
+        link_properties = _dict_items(link.get("properties"))
+        link_property_names = _api_names(link_properties)
+        for duplicate in _duplicates(link_property_names):
+            issues.append(
+                _issue(
+                    stage,
+                    "DUPLICATE_LINK_PROPERTY",
+                    f"{link_name}: duplicate link property {duplicate}",
+                    path=f"LinkType.{link_name}.properties",
+                )
+            )
+        for link_property in link_properties:
+            property_name = link_property.get("apiName")
+            if isinstance(property_name, str):
+                check_data_type(
+                    f"{link_name}.{property_name}", link_property.get("dataType")
+                )
+
     mcp_tools: list[str] = []
     rest_paths: list[str] = []
     for action in actions:

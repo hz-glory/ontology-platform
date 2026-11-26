@@ -11,7 +11,7 @@ import re
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
@@ -101,6 +101,17 @@ class ObjectAlreadyExists(ObjectServiceError):
         super().__init__(
             "an active object with this primary key already exists",
             details=[{"objectType": object_type, "primaryKey": primary_key}],
+        )
+
+
+class LinkNotFound(ObjectServiceError):
+    code = "LINK_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, link_id: uuid.UUID) -> None:
+        super().__init__(
+            "object link not found",
+            details=[{"linkId": str(link_id)}],
         )
 
 
@@ -442,6 +453,7 @@ class ObjectLinkView:
     link_type: str
     direction: Literal["outgoing", "incoming"]
     object: ObjectSummary
+    data: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2958,6 +2970,74 @@ class ObjectService:
                 )
         return result
 
+    def update_link_data(
+        self,
+        project_id: uuid.UUID,
+        link_id: uuid.UUID,
+        data: dict[str, Any],
+        principal: Principal,
+        *,
+        idempotency_key: str,
+    ) -> ObjectLinkView:
+        """Set the properties of one link instance (R1-3b)."""
+
+        require_role(principal, OPERATOR_ROLES)
+        project = self._project(project_id, principal)
+        version = self._require_published(project)
+        link = self.session.scalar(
+            select(ObjectLink).where(ObjectLink.id == link_id, ObjectLink.project_id == project.id)
+        )
+        if link is None:
+            raise LinkNotFound(link_id)
+
+        spec = version.schema_json.get("spec")
+        spec = spec if isinstance(spec, dict) else {}
+        link_types = spec.get("linkTypes") or []
+        link_config = next(
+            (
+                item
+                for item in link_types
+                if isinstance(item, dict) and item.get("apiName") == link.link_type
+            ),
+            None,
+        )
+        link_properties = link_config.get("properties") if link_config else None
+        if isinstance(link_properties, list) and link_properties:
+            validated, issues = build_object_data(
+                {"properties": link_properties}, {}, data, allow_form_hidden=True
+            )
+            if issues:
+                raise ObjectValidationFailed(issues)
+        else:
+            # Link types without declared properties accept free-form data.
+            validated = dict(data)
+
+        link.data = validated
+        self.session.add(
+            AuditEvent(
+                tenant_id=project.tenant_id,
+                project_id=project.id,
+                actor_type=principal.actor_type.value,
+                actor_id=principal.actor_id,
+                event_type="link.updated",
+                resource_type="link",
+                resource_id=str(link.id),
+                after=validated,
+                event_metadata={
+                    "linkType": link.link_type,
+                    "idempotencyKey": idempotency_key,
+                },
+            )
+        )
+        self.session.commit()
+        return ObjectLinkView(
+            link_id=link.id,
+            link_type=link.link_type,
+            direction="outgoing",
+            object=ObjectSummary.from_record(link.to_object),
+            data=dict(link.data),
+        )
+
     def _link_rows(
         self,
         project_id: uuid.UUID,
@@ -2983,6 +3063,7 @@ class ObjectService:
                 link_type=link.link_type,
                 direction=direction,
                 object=ObjectSummary.from_record(record),
+                data=dict(link.data),
             )
             for link, record in rows
         ]

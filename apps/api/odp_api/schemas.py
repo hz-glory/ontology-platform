@@ -529,6 +529,7 @@ class ObjectLinkResponse(ApiModel):
     link_type: str
     direction: Literal["outgoing", "incoming"]
     object: ObjectSummaryResponse
+    data: dict[str, Any] = Field(default_factory=dict)
 
 
 class ObjectLinkListResponse(ApiModel):
@@ -536,6 +537,10 @@ class ObjectLinkListResponse(ApiModel):
     total: int
     limit: int
     offset: int
+
+
+class ObjectLinkUpdateRequest(ApiModel):
+    data: dict[str, Any]
 
 
 class ObjectAuditEventResponse(ApiModel):

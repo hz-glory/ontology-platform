@@ -191,6 +191,33 @@ def _with_value_type(pack: dict, **overrides: object) -> dict:
     return pack
 
 
+def test_link_properties_validate() -> None:
+    pack = load_pack()
+    link = next(item for item in pack["spec"]["linkTypes"] if item["apiName"] == "OrderSupplier")
+    link["properties"] = [
+        {
+            "apiName": "allocation",
+            "displayName": "份额",
+            "dataType": {"type": "double"},
+            "required": True,
+        }
+    ]
+    assert validate_pack_document(pack).ok
+
+    invalid = copy.deepcopy(pack)
+    invalid_link = next(
+        item for item in invalid["spec"]["linkTypes"] if item["apiName"] == "OrderSupplier"
+    )
+    invalid_link["properties"].append(
+        {
+            "apiName": "allocation",
+            "displayName": "份额",
+            "dataType": {"type": "double"},
+        }
+    )
+    assert "DUPLICATE_LINK_PROPERTY" in issue_codes(validate_pack_document(invalid))
+
+
 def test_type_groups_validate_members() -> None:
     pack = load_pack()
     pack["spec"]["typeGroups"] = [

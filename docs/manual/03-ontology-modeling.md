@@ -147,6 +147,24 @@ derived:
 
 **API**：值类型随 `GET/PUT .../ontology/draft`、`GET .../ontology/export` 与发布版本一起读写，不单独占端点。
 
+## 关系实例属性（FDE）
+
+关系类型可以声明自己的属性，用来描述"这条关系本身的业务含义"（如采购关系上的份额、交付窗口）：
+
+```yaml
+linkTypes:
+  - apiName: OrderSupplier
+    from: Order
+    to: Supplier
+    properties:
+      - apiName: allocation
+        displayName: 份额
+        dataType: { type: double }
+        required: true
+```
+
+关系属性与对象属性遵循同一套类型/校验规则；发布时检查重复与未知类型。FDE 可用 `PATCH /api/v1/projects/{projectId}/links/{linkId}`（带 `Idempotency-Key`）写入关系属性，operator+ 可操作，写入会记录 `link.updated` 审计。对象详情的关系面板与 `GET .../links/{linkType}` 返回 `data` 字段。未声明属性的关系类型仍接受自由数据，兼容既有本体。
+
 ## 类型分组（FDE）
 
 对象类型较多时，可在 pack 的 `spec.typeGroups` 声明业务域分组，便于 FDE 组织本体与导出交付：

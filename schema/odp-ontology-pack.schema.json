@@ -391,6 +391,10 @@
         },
         "foreignKey": { "$ref": "#/$defs/foreignKey" },
         "join": { "$ref": "#/$defs/join" },
+        "properties": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/property" }
+        },
         "projections": { "$ref": "#/$defs/objectProjections" }
       },
       "additionalProperties": false,

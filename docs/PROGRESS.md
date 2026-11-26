@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **R1-3b 关系实例属性（2026-11-26，§5.17.1；R1 语义深度收口）**：
+  - **迁移**：新增 **0035_link_properties**（`object_links.data` JSONB，默认 `{}`），刷新快照到 `0035`。
+  - **Schema/校验**：`linkTypes[].properties` 复用属性定义；重复属性与非法类型在发布时拒绝。
+  - **服务/API**：`ObjectLinkView` / `ObjectLinkResponse` 带 `data`；新增 `PATCH /api/v1/projects/{id}/links/{linkId}`（需 `Idempotency-Key`，operator+），`ObjectService.update_link_data()` 校验并写入审计 `link.updated`；未声明属性的链接类型接受自由数据（向后兼容）。
+  - **验证**：新增 1 项内核校验测试 + 1 项 PG 服务测试（写入/读取/审计）；全量 **753 passed**；ruff/mypy 全绿。
+
 - **R1-3a 类型分组（2026-11-26，§5.17.1）**：
   - `spec.typeGroups`（apiName/displayName/description/objectTypes）纳入 pack schema；语义校验重复名称与成员对象类型存在（`TYPE_GROUP_UNKNOWN_OBJECT`）；`typeGroups` 纳入模板合并、diff 与 pack 统计。
   - 供 FDE 在 20+ 对象类型的客户域中按业务域组织本体；Web 导航分组展示留待后续，当前通过 schema/导出消费。
@@ -2684,9 +2690,9 @@ npm run build
 - [ ] R1 语义深度（§5.17.1）
   - [x] R1-1 Value Type 与属性元数据（2026-11-26：schema/内核校验/发布索引/运行时执行，全量 742 passed）
   - [x] R1-2 派生属性 v2（筛选/排序/导出/分面/聚合 + 跨 link 聚合；全量 750 passed）
-  - [ ] R1-3 link properties 与 type group
+  - [x] R1-3 link properties 与 type group（R1 批次完成）
     - [x] R1-3a type group（schema/校验/diff/模板，全量 751 passed）
-    - [ ] R1-3b link properties（关系实例属性，需迁移）
+    - [x] R1-3b link properties（迁移 0035 + 写入/读取/审计 + API，全量 753 passed）
 - [ ] R2 业务逻辑：受限函数层 / function-backed actions / staged writes / 自定义聚合（§5.17.2）
 - [ ] R3 FDE 视图与自动化交付：配置即代码的 Object View/Inbox 模板 / 组件与事件 / FDE 定义的自动化 / 最小 scenario（§5.17.3）
 - [ ] R4 信任与规模：对象级策略与 markings / 分支与影响分析 / OSDK / 数据质量与实体解析 / 时序事件 / Overlay（§5.17.4）
