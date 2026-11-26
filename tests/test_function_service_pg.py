@@ -17,6 +17,7 @@ from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
 from odp_db.function_service import FunctionCallFailed, FunctionService
 from odp_db.models import AuditEvent, Project, Tenant
+from odp_db.object_service import ObjectService
 from odp_db.ontology_service import OntologyService
 
 DATABASE_URL = os.environ.get("ODP_TEST_DATABASE_URL")
@@ -121,3 +122,34 @@ def test_list_and_call_function(context: Context) -> None:
             )
         )
         assert audit is not None
+
+
+def test_function_aggregate_reduces_per_object_values(context: Context) -> None:
+    with _session() as session:
+        service = ObjectService(session)
+        for primary_key, days in (("S-1", 14), ("S-2", 28)):
+            service.create_object(
+                context.project_id,
+                "Supplier",
+                {
+                    "supplierId": primary_key,
+                    "name": f"Supplier {primary_key}",
+                    "status": "active",
+                    "riskTier": "low",
+                    "leadTimeDays": days,
+                },
+                context.principal,
+                idempotency_key=f"fn-agg-{primary_key}",
+            )
+
+    with _session() as session:
+        result = FunctionService(session).aggregate(
+            context.project_id,
+            "doubleValue",
+            {"amount": "leadTimeDays"},
+            context.principal,
+            object_type="Supplier",
+            reducer="sum",
+        )
+        assert result["samples"] == 2
+        assert result["value"] == 84

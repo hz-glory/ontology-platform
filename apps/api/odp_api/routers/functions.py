@@ -9,6 +9,8 @@ from fastapi import APIRouter
 from odp_api.dependencies import FunctionServiceDep, PrincipalDep
 from odp_api.errors import ERROR_RESPONSES
 from odp_api.function_schemas import (
+    FunctionAggregateRequest,
+    FunctionAggregateResponse,
     FunctionCallRequest,
     FunctionCallResponse,
     FunctionContractResponse,
@@ -64,4 +66,34 @@ def call_function_endpoint(
         version=int(result["version"]),
         value=result["value"],
         duration_ms=int(result["durationMs"]),
+    )
+
+
+@router.post(
+    "/projects/{project_id}/functions/{name}/aggregate",
+    response_model=FunctionAggregateResponse,
+)
+def aggregate_function(
+    project_id: UUID,
+    name: str,
+    body: FunctionAggregateRequest,
+    principal: PrincipalDep,
+    service: FunctionServiceDep,
+) -> FunctionAggregateResponse:
+    result = service.aggregate(
+        project_id,
+        name,
+        body.inputs,
+        principal,
+        object_type=body.object_type,
+        reducer=body.reduce,
+        limit=body.limit,
+    )
+    return FunctionAggregateResponse(
+        function=str(result["function"]),
+        version=int(result["version"]),
+        object_type=str(result["objectType"]),
+        reduce=str(result["reduce"]),
+        value=result["value"],
+        samples=int(result["samples"]),
     )

@@ -31,3 +31,19 @@ class FunctionCallResponse(ApiModel):
     version: int
     value: Any
     duration_ms: int
+
+
+class FunctionAggregateRequest(ApiModel):
+    object_type: str
+    inputs: dict[str, str]
+    reduce: str = "sum"
+    limit: int = 50_000
+
+
+class FunctionAggregateResponse(ApiModel):
+    function: str
+    version: int
+    object_type: str
+    reduce: str
+    value: Any
+    samples: int

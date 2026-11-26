@@ -53,6 +53,26 @@ class FakeService:
             "durationMs": 1,
         }
 
+    def aggregate(
+        self,
+        project_id: uuid.UUID,
+        name: str,
+        inputs: dict[str, str],
+        principal: Principal,
+        *,
+        object_type: str,
+        reducer: str = "sum",
+        limit: int = 50_000,
+    ) -> dict[str, Any]:
+        return {
+            "function": name,
+            "version": 1,
+            "objectType": object_type,
+            "reduce": reducer,
+            "value": 84,
+            "samples": 2,
+        }
+
 
 def test_list_and_call_function_endpoints(client: TestClient) -> None:
     app.dependency_overrides[get_principal] = lambda: Principal(
@@ -79,3 +99,14 @@ def test_list_and_call_function_endpoints(client: TestClient) -> None:
     )
     assert missing.status_code == 422
     assert missing.json()["error"]["code"] == "FUNCTION_CALL_FAILED"
+
+    aggregated = client.post(
+        f"/api/v1/projects/{PROJECT_ID}/functions/doubleValue/aggregate",
+        json={
+            "objectType": "Supplier",
+            "inputs": {"amount": "leadTimeDays"},
+            "reduce": "sum",
+        },
+    )
+    assert aggregated.status_code == 200
+    assert aggregated.json()["value"] == 84

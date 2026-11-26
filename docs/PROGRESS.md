@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **R2-3 函数自定义聚合（2026-11-26，§5.17.2；R2 业务逻辑收口）**：
+  - `FunctionService.aggregate()` 按对象类型逐行绑定函数参数并求值，再以 sum/avg/min/max/count 归约；限定 1–50,000 行、参数与源属性存在性校验，写 `function.called` 审计。
+  - 新增 `POST /api/v1/projects/{id}/functions/{name}/aggregate`（body：objectType/inputs/reduce/limit）。
+  - **验证**：新增 1 项 PG 端到端（两对象逐行求值后求和）+ 1 项 API 测试；全量 **758 passed**；ruff/mypy 全绿。OpenAPI **164 paths / 199 operations**。无迁移。
+
 - **R2-2 函数驱动动作与 staged writes（2026-11-26，§5.17.2）**：
   - `ActionService._expand_function_rules()` 在**执行**与**影响预览**两条路径把 `function` 规则展开为既有六种原始规则；函数输入支持 `$` 令牌解析，输出可为单个编辑、编辑数组或 `{edits:[...]}`；非支持形状返回 `INVALID_RULE`。
   - 展开后的编辑共用同一套 `build_object_data` 校验、唯一性检查、审计、outbox 与**单事务提交**；执行时写 `function.called` 审计（含版本与 via=action）。
@@ -2707,7 +2712,7 @@ npm run build
 - [ ] R2 业务逻辑（§5.17.2）
   - [x] R2-1 命名函数注册表与沙箱调用（2026-11-26：schema/校验/服务/API，全量 756 passed）
   - [x] R2-2 function-backed actions 与 staged writes（2026-11-26：预览/执行双路径展开，全量 757 passed）
-  - [ ] R2-3 自定义聚合函数
+  - [x] R2-3 自定义聚合函数（2026-11-26：逐行求值 + 归约 + API，全量 758 passed）
 - [ ] R3 FDE 视图与自动化交付：配置即代码的 Object View/Inbox 模板 / 组件与事件 / FDE 定义的自动化 / 最小 scenario（§5.17.3）
 - [ ] R4 信任与规模：对象级策略与 markings / 分支与影响分析 / OSDK / 数据质量与实体解析 / 时序事件 / Overlay（§5.17.4）
 

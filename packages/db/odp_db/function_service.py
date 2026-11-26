@@ -6,7 +6,8 @@ import hashlib
 import json
 import time
 import uuid
-from typing import Any
+from collections.abc import Iterator
+from typing import Any, cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -20,7 +21,8 @@ from odp_core.functions import (
     functions_for,
 )
 from odp_core.ids import uuid7
-from odp_db.models import AuditEvent, OntologyVersion, Project
+from odp_db.models import AuditEvent, ObjectRecord, ObjectTypeIndex, OntologyVersion, Project
+from odp_db.object_service import property_map
 from odp_db.ontology_service import OntologyServiceError, ProjectNotFound
 
 
@@ -94,6 +96,96 @@ class FunctionService:
             "version": contract.version,
             "value": value,
             "durationMs": duration_ms,
+        }
+
+    def aggregate(
+        self,
+        project_id: uuid.UUID,
+        name: str,
+        inputs: dict[str, str],
+        principal: Principal,
+        *,
+        object_type: str,
+        reducer: str = "sum",
+        limit: int = 50_000,
+    ) -> dict[str, Any]:
+        """Reduce a function's per-object value across an object type (R2-3)."""
+
+        contract = self.get_function(project_id, name, principal)
+        project = self._project(project_id, principal)
+        version = self._published(project_id, principal)
+        if reducer not in {"sum", "avg", "min", "max", "count"}:
+            raise FunctionCallFailed(f"unsupported reducer: {reducer}")
+        if limit < 1 or limit > 50_000:
+            raise FunctionCallFailed("limit must be between 1 and 50000")
+        if set(inputs) != set(contract.parameters):
+            raise FunctionCallFailed("inputs must match the function parameters")
+
+        type_index = self.session.scalar(
+            select(ObjectTypeIndex).where(
+                ObjectTypeIndex.version_id == version.id,
+                ObjectTypeIndex.api_name == object_type,
+            )
+        )
+        if type_index is None:
+            raise FunctionCallFailed(f"unknown object type: {object_type}")
+        properties = property_map(type_index.config_json)
+        unknown = [name for name in inputs.values() if name not in properties]
+        if unknown:
+            raise FunctionCallFailed("unknown source properties: " + ", ".join(unknown))
+
+        statement = (
+            select(ObjectRecord.data)
+            .where(
+                ObjectRecord.project_id == project.id,
+                ObjectRecord.object_type == object_type,
+                ObjectRecord.deleted_at.is_(None),
+            )
+            .order_by(ObjectRecord.id)
+            .limit(limit)
+            .execution_options(yield_per=500)
+        )
+        values: list[Any] = []
+        for data in cast(
+            Iterator[dict[str, Any]], self.session.execute(statement).scalars()
+        ):
+            try:
+                value = call_function(contract, {key: data.get(prop) for key, prop in inputs.items()})
+            except FunctionError as exc:
+                raise FunctionCallFailed(str(exc)) from exc
+            if value is not None:
+                values.append(value)
+
+        if reducer == "count":
+            result: Any = len(values)
+        elif not values:
+            result = None
+        elif reducer == "sum":
+            result = sum(values)
+        elif reducer == "avg":
+            result = sum(values) / len(values)
+        elif reducer == "min":
+            result = min(values)
+        else:
+            result = max(values)
+
+        self._audit(
+            project,
+            principal,
+            contract,
+            {"objectType": object_type, "inputs": inputs, "reduce": reducer},
+            0,
+            "succeeded",
+            None,
+        )
+        self.session.commit()
+        return {
+            "function": contract.api_name,
+            "version": contract.version,
+            "objectType": object_type,
+            "reduce": reducer,
+            "value": result,
+            "samples": len(values),
         }
 
     def _audit(
