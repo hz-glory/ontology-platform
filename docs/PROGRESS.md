@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **R4-2 对象级策略与行级授权（2026-11-26，§5.17.4）**：
+  - `spec.objectPolicies`（objectType/roles/condition）纳入 pack schema、校验（对象类型/属性存在）、模板合并、diff 与统计。
+  - 运行时在 `_object_query_filters` 注入策略谓词，列表/搜索/分面/聚合/导出全部按策略过滤；`get_object` 用 Python 侧等价判定，越权返回 404。未声明策略的对象类型保持原行为。
+  - **验证**：新增 1 项内核校验 + 1 项 PG 端到端（草稿订单可见/取消订单 404）；全量 **769 passed**；ruff/mypy/schema 全绿。无迁移/端点变更。
+
 - **R4-1 发布前影响分析（2026-11-26，§5.17.4）**：
   - `ImpactService.analyze()` 对比 draft 与最新已发布版本，给出变更的对象类型/属性，并列出受影响的下游资产：动作（参数 objectRef）、对象视图（列）、自动化（条件属性）、同步映射（object_type）。
   - 新增 `GET /api/v1/projects/{id}/ontology/impact`，纯读取、不改本体。
@@ -2746,7 +2751,7 @@ npm run build
   - [x] R3-3 最小 scenario what-if（2026-11-26：批量只读预览 + API，全量 765 passed）
 - [ ] R4 信任与规模（§5.17.4）
   - [x] R4-1 发布前影响分析（2026-11-26：blast radius API，全量 767 passed）
-  - [ ] R4-2 对象级策略与 markings
+  - [x] R4-2 对象级策略与行级授权（2026-11-26：schema/校验/读取路径执行，全量 769 passed；markings 展示层仍待）
   - [ ] R4-3 OSDK 类型化 SDK
   - [ ] R4-4 数据质量与实体解析
   - [ ] R4-5 时序/事件

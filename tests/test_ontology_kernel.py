@@ -191,6 +191,24 @@ def _with_value_type(pack: dict, **overrides: object) -> dict:
     return pack
 
 
+def test_object_policies_validate_references() -> None:
+    pack = load_pack()
+    pack["spec"]["objectPolicies"] = [
+        {
+            "apiName": "ownOrders",
+            "displayName": "只看自己的订单",
+            "objectType": "Order",
+            "roles": ["owner"],
+            "condition": {"property": "status", "operator": "eq", "value": "draft"},
+        }
+    ]
+    assert validate_pack_document(pack).ok
+
+    invalid = copy.deepcopy(pack)
+    invalid["spec"]["objectPolicies"][0]["condition"]["property"] = "missing"
+    assert "OBJECT_POLICY_PROPERTY_NOT_FOUND" in issue_codes(validate_pack_document(invalid))
+
+
 def test_automations_validate_references() -> None:
     pack = load_pack()
     pack["spec"]["automations"] = [

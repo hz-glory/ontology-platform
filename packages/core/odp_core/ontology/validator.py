@@ -8,7 +8,7 @@ express on its own.
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any
+from typing import Any, cast
 
 from odp_core.cel import CelError, cel_identifiers
 from odp_core.functions import FunctionContract, validate_function
@@ -94,6 +94,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     functions = _dict_items(spec.get("functions"))
     object_views = _dict_items(spec.get("objectViews"))
     automations = _dict_items(spec.get("automations"))
+    object_policies = _dict_items(spec.get("objectPolicies"))
 
     object_names = _api_names(objects)
     link_names = _api_names(links)
@@ -112,6 +113,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         ("functions", _api_names(functions)),
         ("objectViews", _api_names(object_views)),
         ("automations", _api_names(automations)),
+        ("objectPolicies", _api_names(object_policies)),
     ]:
         for name in _duplicates(names):
             issues.append(
@@ -222,6 +224,41 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                     )
                 )
 
+    for policy in object_policies:
+        policy_name = policy.get("apiName")
+        if not isinstance(policy_name, str):
+            continue
+        object_type = policy.get("objectType")
+        if object_type not in object_names:
+            issues.append(
+                _issue(
+                    stage,
+                    "OBJECT_POLICY_OBJECT_NOT_FOUND",
+                    f"objectPolicy {policy_name}: object type {object_type!r} not found",
+                    path="spec.objectPolicies",
+                )
+            )
+        condition = cast(dict[str, Any], policy.get("condition") or {})
+        target = object_map.get(object_type) if isinstance(object_type, str) else None
+        allowed = (
+            {
+                item["apiName"]
+                for item in _dict_items(target.get("properties"))
+                if isinstance(item.get("apiName"), str)
+            }
+            if target is not None
+            else set()
+        )
+        if isinstance(condition.get("property"), str) and condition["property"] not in allowed:
+            issues.append(
+                _issue(
+                    stage,
+                    "OBJECT_POLICY_PROPERTY_NOT_FOUND",
+                    f"objectPolicy {policy_name}: property {condition['property']!r} not found",
+                    path="spec.objectPolicies",
+                )
+            )
+
     for automation in automations:
         automation_name = automation.get("apiName")
         if not isinstance(automation_name, str):
@@ -236,8 +273,8 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                     path="spec.automations",
                 )
             )
-        condition = automation.get("condition")
-        if isinstance(condition, dict) and condition.get("kind") == "threshold":
+        condition = cast(dict[str, Any], automation.get("condition") or {})
+        if condition.get("kind") == "threshold":
             target = object_map.get(object_type) if isinstance(object_type, str) else None
             property_name = condition.get("property")
             available_properties = (

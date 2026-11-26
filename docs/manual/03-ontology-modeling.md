@@ -272,6 +272,25 @@ spec:
 
 **Ontology · 关系** 列出已发布的关系类型及其起止对象类型与基数，是只读目录；要编辑关系请到「设计」页的关系类型页签。它让「对象之间能怎么连」在建模阶段有明确答案，也让新成员快速理解本体结构。
 
+## 对象级策略（行级授权）
+
+FDE 可在 pack 的 `spec.objectPolicies` 声明"哪些角色能看到哪些对象"，随本体版本发布：
+
+```yaml
+spec:
+  objectPolicies:
+    - apiName: draftOrders
+      displayName: 只看草稿订单
+      objectType: Order
+      roles: [owner]
+      condition:
+        property: status
+        operator: eq
+        value: draft
+```
+
+命中任一当前角色对应策略的对象才会出现在列表、搜索、分面、聚合与导出中；对象详情对越权对象返回 404（不泄露存在性）。未声明策略的对象类型保持原有可见性。这是**行级**授权，与对象属性的 `sensitive` / `classification` **字段级脱敏**互补。条件支持 `eq/neq/gt/gte/lt/lte/contains`，属性与对象类型在发布时校验。
+
 ## 发布前影响分析
 
 发布前可调用 `GET /api/v1/projects/{id}/ontology/impact`，对比当前 draft 与最新已发布版本，得到：

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
+from typing import cast as py_cast
 
 from sqlalchemy import (
     Boolean,
@@ -27,6 +28,7 @@ from sqlalchemy import (
     bindparam,
     case,
     cast,
+    false,
     func,
     or_,
     select,
@@ -895,6 +897,41 @@ def _search_rank(query: str) -> Any:
     )
 
 
+def _object_policy_sql(
+    policies: Sequence[dict[str, Any]],
+    properties: dict[str, dict[str, Any]],
+    shared_types: dict[str, dict[str, Any]],
+    principal: Principal | None,
+) -> Any | None:
+    """Build a row-level allow predicate from object policies."""
+
+    if not policies or principal is None:
+        return None
+    roles = {role.value for role in principal.roles}
+    eligible = [policy for policy in policies if roles.intersection(policy.get("roles") or [])]
+    if not eligible:
+        return false()
+    conditions: list[Any] = []
+    for policy in eligible:
+        condition = py_cast(dict[str, Any], policy.get("condition") or {})
+        name = condition.get("property")
+        if not isinstance(name, str) or name not in properties:
+            continue
+        data_type = resolve_data_type(properties[name].get("dataType"), shared_types)
+        try:
+            conditions.append(
+                _filter_expression(
+                    data_type,
+                    str(condition.get("operator")),
+                    str(condition.get("value")),
+                    name,
+                )
+            )
+        except InvalidObjectQuery:
+            continue
+    return or_(*conditions) if conditions else false()
+
+
 def _object_query_filters(
     project_id: uuid.UUID,
     object_type: str,
@@ -904,6 +941,8 @@ def _object_query_filters(
     *,
     query: str | None = None,
     include_archived: bool = False,
+    policies: Sequence[dict[str, Any]] = (),
+    principal: Principal | None = None,
 ) -> list[Any]:
     query_filters: list[Any] = [
         ObjectRecord.project_id == project_id,
@@ -961,6 +1000,9 @@ def _object_query_filters(
                 text_expression=derived_expression,
             )
         )
+    policy_sql = _object_policy_sql(policies, properties, shared_types, principal)
+    if policy_sql is not None:
+        query_filters.append(policy_sql)
     return query_filters
 
 
@@ -1456,6 +1498,67 @@ def shared_types_for(version: OntologyVersion) -> dict[str, dict[str, Any]]:
         for item in items
         if isinstance(item, dict) and isinstance(item.get("apiName"), str)
     }
+
+
+def _policy_allows_record(
+    policies: Sequence[dict[str, Any]],
+    principal: Principal,
+    data: dict[str, Any],
+) -> bool:
+    """Python-side equivalent of object policy evaluation for single reads."""
+
+    if not policies:
+        return True
+    roles = {role.value for role in principal.roles}
+    eligible = [policy for policy in policies if roles.intersection(policy.get("roles") or [])]
+    if not eligible:
+        return False
+    for policy in eligible:
+        condition = py_cast(dict[str, Any], policy.get("condition") or {})
+        name = condition.get("property")
+        operator = condition.get("operator")
+        expected = condition.get("value")
+        if not isinstance(name, str) or not isinstance(expected, str):
+            continue
+        actual = data.get(name)
+        if actual is None:
+            continue
+        try:
+            if operator == "eq" and str(actual) == expected:
+                return True
+            if operator == "neq" and str(actual) != expected:
+                return True
+            if operator == "contains" and expected in str(actual):
+                return True
+            if operator in {"gt", "gte", "lt", "lte"}:
+                left = Decimal(str(actual))
+                right = Decimal(expected)
+                if (
+                    (operator == "gt" and left > right)
+                    or (operator == "gte" and left >= right)
+                    or (operator == "lt" and left < right)
+                    or (operator == "lte" and left <= right)
+                ):
+                    return True
+        except (InvalidOperation, ValueError, TypeError):
+            continue
+    return False
+
+
+def policies_for_version(
+    version: OntologyVersion, object_type: str
+) -> list[dict[str, Any]]:
+    """Object-level policies declared for one object type."""
+
+    spec = version.schema_json.get("spec")
+    if not isinstance(spec, dict):
+        return []
+    items = spec.get("objectPolicies") or []
+    return [
+        item
+        for item in items
+        if isinstance(item, dict) and item.get("objectType") == object_type
+    ]
 
 
 def title_for(config: dict[str, Any], data: dict[str, Any], primary_key: str) -> str:
@@ -1990,6 +2093,7 @@ class ObjectService:
         type_index = self._object_type_index(version, object_type)
         shared_types = self._shared_types(version)
         properties = _property_map(type_index.config_json)
+        policies = policies_for_version(version, object_type)
 
         if len(filters) > _MAX_FILTERS:
             raise InvalidObjectQuery(
@@ -2010,6 +2114,8 @@ class ObjectService:
             filters,
             query=query,
             include_archived=include_archived,
+            policies=policies,
+            principal=principal,
         )
 
         order_by: list[Any] = []
@@ -2102,6 +2208,7 @@ class ObjectService:
         type_index = self._object_type_index(version, object_type)
         shared_types = self._shared_types(version)
         properties = _property_map(type_index.config_json)
+        policies = policies_for_version(version, object_type)
 
         if len(filters) > _MAX_FILTERS:
             raise InvalidAggregateQuery(
@@ -2141,6 +2248,8 @@ class ObjectService:
             properties,
             shared_types,
             filters,
+            policies=policies,
+            principal=principal,
         )
         total = self.session.scalar(
             select(func.count()).select_from(ObjectRecord).where(*query_filters)
@@ -2210,6 +2319,7 @@ class ObjectService:
         type_index = self._object_type_index(version, object_type)
         shared_types = self._shared_types(version)
         properties = _property_map(type_index.config_json)
+        policies = policies_for_version(version, object_type)
 
         if len(filters) > _MAX_FILTERS:
             raise InvalidFacetQuery(
@@ -2224,6 +2334,8 @@ class ObjectService:
             shared_types,
             filters,
             query=query,
+            policies=policies,
+            principal=principal,
         )
         total = self.session.scalar(
             select(func.count()).select_from(ObjectRecord).where(*query_filters)
@@ -2393,6 +2505,9 @@ class ObjectService:
         version = self._require_published(project)
         type_index = self._object_type_index(version, object_type)
         record = self._active_record(project.id, object_type, primary_key)
+        policies = policies_for_version(version, object_type)
+        if not _policy_allows_record(policies, principal, record.data):
+            raise ObjectNotFound(object_type, primary_key)
         grouped = self._link_aggregate_values(project.id, (record,), type_index)
         link_values = {key: values.get(record.id, []) for key, values in grouped.items()}
         return apply_field_masking(
