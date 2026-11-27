@@ -4,7 +4,7 @@
 
 ## OpenAPI 文档与交互式调试
 
-API 遵循 **OpenAPI 3.1** 规范，当前 **169 个路径 / 204 个操作**全部自动生成文档（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
+API 遵循 **OpenAPI 3.1** 规范，当前 **170 个路径 / 205 个操作**全部自动生成文档（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
 
 - **Swagger UI**：<http://localhost:8000/docs> —— 按功能分组浏览、在线调试、查看请求/响应 schema：
 
@@ -47,6 +47,7 @@ API 遵循 **OpenAPI 3.1** 规范，当前 **169 个路径 / 204 个操作**全�
 | **命名函数（沙箱）** | `GET /api/v1/projects/{id}/functions`、`POST .../functions/{name}/call`、`POST .../functions/{name}/aggregate` | [03](./03-ontology-modeling.md) |
 | **对象视图定义** | `GET /api/v1/projects/{id}/object-views`、`GET .../{name}` | [03](./03-ontology-modeling.md) |
 | **发布影响分析** | `GET /api/v1/projects/{id}/ontology/impact` | [03](./03-ontology-modeling.md) |
+| **类型化 SDK** | `GET /api/v1/projects/{id}/sdk?language=typescript\|python` | [09](./09-api-and-mcp.md) |
 | **业务自动化定义** | `GET /api/v1/projects/{id}/automations` | [03](./03-ontology-modeling.md) |
 | **场景推演（只读）** | `POST /api/v1/projects/{id}/scenarios/preview` | [03](./03-ontology-modeling.md) |
 | **查询类型（SQL/聚合）** | `GET /api/v1/projects/{id}/queries`、`POST .../queries/{type}/run` | 本章下节 |
@@ -127,6 +128,12 @@ curl -X POST "http://localhost:8000/api/v1/projects/{project_id}/objects/Supplie
 ```
 
 错误码：`API_KEY_INVALID`(401) / `API_KEY_EXPIRED`(401) / `API_KEY_REVOKED`(401) / `API_KEY_ERROR`(400)。**安全提示**：同一请求同时带 `Authorization: Bearer` 与 `X-API-Key` 会被拒绝（401 `AUTH_REQUIRED`）——凭证不可混用。
+
+## 类型化 SDK（OSDK）
+
+`GET /api/v1/projects/{id}/sdk?language=typescript|python` 会从**最新已发布本体**生成可直接使用的客户端源码（纯文本响应）：对象类型与动作输入类型、ODP 数据类型到 TS/Python 类型的映射，以及带 list / get / execute 方法的 `OdpClient`。生成代码中的 `{projectId}` 占位符需替换为实际项目 UUID。`language` 非法返回 400 `INVALID_REQUEST`。
+
+这份 SDK 与 REST / MCP 共用同一份本体契约：对象属性、动作参数与权限随版本更新，客户应用不必手写对象结构或请求路径。
 
 ## FDE 支持授权（Support Grant）端点
 

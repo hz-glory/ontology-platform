@@ -41,6 +41,7 @@ from odp_db.outbox_service import OutboxService
 from odp_db.project_service import ProjectService
 from odp_db.query_service import QueryService
 from odp_db.scenario_service import ScenarioService
+from odp_db.sdk_service import SDKService
 from odp_db.search_service import SearchService
 from odp_db.session import get_session
 from odp_db.support_grant_service import SupportGrantService
@@ -184,6 +185,12 @@ def get_impact_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> ImpactService:
     return ImpactService(session)
+
+
+def get_sdk_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> SDKService:
+    return SDKService(session)
 
 
 def get_object_view_service(
@@ -362,6 +369,7 @@ def get_scenario_service(
 
 ScenarioServiceDep = Annotated[ScenarioService, Depends(get_scenario_service)]
 ImpactServiceDep = Annotated[ImpactService, Depends(get_impact_service)]
+SDKServiceDep = Annotated[SDKService, Depends(get_sdk_service)]
 ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]
 AuditRetentionServiceDep = Annotated[
     AuditRetentionService, Depends(get_audit_retention_service)

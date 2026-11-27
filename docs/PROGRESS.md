@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **R4-3 类型化 SDK 生成（2026-11-27，§5.17.4）**：
+  - `SDKService.generate()` 从最新已发布本体生成 TypeScript / Python 客户端：对象类型与动作输入类型、ODP 数据类型映射、`OdpClient`（list/get/execute）与幂等 REST 路径模板。
+  - 新增 `GET /api/v1/projects/{id}/sdk?language=typescript|python`，以纯文本返回（非法 language 返回 400 `INVALID_REQUEST`）。
+  - **验证**：新增 2 项 PG 生成测试 + 1 项 API 测试；全量 **772 passed**；ruff/mypy 全绿。OpenAPI **170 paths / 205 operations**。无迁移。
+
 - **R4-2 对象级策略与行级授权（2026-11-26，§5.17.4）**：
   - `spec.objectPolicies`（objectType/roles/condition）纳入 pack schema、校验（对象类型/属性存在）、模板合并、diff 与统计。
   - 运行时在 `_object_query_filters` 注入策略谓词，列表/搜索/分面/聚合/导出全部按策略过滤；`get_object` 用 Python 侧等价判定，越权返回 404。未声明策略的对象类型保持原行为。
@@ -2752,7 +2757,7 @@ npm run build
 - [ ] R4 信任与规模（§5.17.4）
   - [x] R4-1 发布前影响分析（2026-11-26：blast radius API，全量 767 passed）
   - [x] R4-2 对象级策略与行级授权（2026-11-26：schema/校验/读取路径执行，全量 769 passed；markings 展示层仍待）
-  - [ ] R4-3 OSDK 类型化 SDK
+  - [x] R4-3 OSDK 类型化 SDK（2026-11-27：TS/Python 生成 + API，全量 772 passed）
   - [ ] R4-4 数据质量与实体解析
   - [ ] R4-5 时序/事件
   - [ ] R4-6 Overlay 与另存模板
