@@ -6,10 +6,10 @@
 
 | 你是谁 | 平台角色 | 你的核心动作 | 去哪 |
 | --- | --- | --- | --- |
-| 在平台上干活的人 | operator | 浏览数据、执行动作、盯审批 | [§ 业务操作员](#业务操作员-operator) |
-| 把业务装进本体的人 | builder | 建模型、导数据、调映射 | [§ 建模者与数据团队](#建模者与数据团队-builder) |
-| 管组织的人 | owner / admin | 成员、组、项目、授权、API Key | [§ 管理员](#管理员-owneradmin) |
-| 只看不动的人 | viewer / auditor | 浏览、审计、导出报告 | [§ 只读观察者](#只读观察者-viewerauditor) |
+| 在平台上干活的人 | operator | 浏览数据、执行动作、盯审批 | [§ 业务操作员](#业务操作员operator) |
+| 把业务装进本体的人 | builder | 建模型、导数据、调映射 | [§ 建模者与数据团队](#建模者与数据团队builder) |
+| 管组织的人 | owner / admin | 成员、组、项目、授权、API Key | [§ 管理员](#管理员owneradmin) |
+| 只看不动的人 | viewer / auditor | 浏览、审计、导出报告 | [§ 只读观察者](#只读观察者viewerauditor) |
 | 外部驻场工程师 | fde_support（授权） | 限时限权的项目支持 | [§ 外部 FDE 工程师](#外部-fde-工程师fde_support) |
 | 写程序对接的人 | API Key / MCP | 程序化读写、Agent 集成 | [§ API 与集成开发者](#api-与集成开发者) |
 
@@ -40,6 +40,10 @@
 - **建模**：YAML 编辑器与可视化表单设计器双轨（[03](./03-ontology-modeling.md)）。你可以在草稿里随意试错——只有**发布**才影响运行时，而发布是 owner/admin 的按钮。
 - **导数据**：CSV 导入向导（上传 → 对象类型 → 字段映射 → 预览 → 异步任务 → 进度/错误 CSV）已在 Web 交付，入口在项目「导入」；导出的对象 CSV 与错误 CSV 共用同一套下载通道（[04](./04-object-data.md)）。
 - **接外部系统**：集成中心连接 ERP/MES/CRM/HRM → 数据集映射到对象类型 → 调度同步 → 血缘可查（[07](./07-integrations.md)）。
+- **表达业务规则**：值类型、派生属性（可筛选/排序/分面/聚合）、跨关系聚合、命名函数与函数驱动动作，都在同一份本体包里定义，不需要改运行时代码（[03](./03-ontology-modeling.md)）。
+- **交付客户界面**：用 `spec.objectViews` 定义收件箱/台账，发布后客户在 Ontology「视图」页签直接使用；阈值/筛选触发的自动化与场景推演也在本体包里配置（[03](./03-ontology-modeling.md)）。
+- **应用客户差异**：L2/L3 Overlay 用语义补丁表达客户扩展，先 `plan` 看影响再 `apply` 到草稿，模板升级不必分叉（[03](./03-ontology-modeling.md)）。
+- **验证数据**：质量规则与实体解析（重复检测 + 归档合并）用于导入后的数据治理（[07](./07-integrations.md)）；发布前用影响分析确认改动波及哪些动作/视图/自动化/同步（[03](./03-ontology-modeling.md)）。
 
 **你会遇到的拦截**：
 
@@ -75,7 +79,7 @@
 1. **收到邀请**：客户管理员在 Settings → 支持授权里为你创建授权；你还没有账号时，管理员会拿到一条邀请令牌发给你。
 2. **接受邀请**：打开注册链接（或 `/invite` 页）→ 设置密码 → 自动进入客户租户（viewer 角色）并绑定授权。已有账号时，管理员直接创建授权，你登录即生效。
 3. **登录后**：工作台与设置页顶部有一条持续显示的**支持授权模式**横幅——你的身份（fde_support）、授权范围、到期时间一目了然。
-4. **你能做的**（取决于授权作用域）：`project:read` 浏览项目数据与对象审计时间线；`ontology:write_draft` 改本体**草稿**，并在设计器/YAML 编辑器点「提交待客户发布」把草稿快照与变更摘要送审；`data:import` 跑 CSV 导入（当前走 REST）；`actions:execute` 执行/补偿动作。
+4. **你能做的**（取决于授权作用域）：`project:read` 浏览项目数据与对象审计时间线；`ontology:write_draft` 改本体**草稿**，并在设计器/YAML 编辑器点「提交待客户发布」把草稿快照与变更摘要送审；`data:import` 跑 CSV 导入；`actions:execute` 执行/补偿动作。在草稿里还可定义值类型/派生属性/命名函数/对象视图/自动化/Overlay 补丁，并用 `GET .../ontology/impact` 看变更影响——这些都随提案一起送客户审阅。
 5. **你不能做的**（无论授权怎么开）：发布本体、创建/修改对象数据、邀请成员、创建 API Key、管理组——这些永远需要正式角色。提交提案后由客户 owner/admin 在「待发布提案」页批准并发布或驳回。
 6. **你的留痕**：每一步操作在审计里以 `fde_support` 身份 + `grantId` 记录，客户随时可查。
 7. **到期或撤销**：授权到期由后台任务自动过期（惰性校验保证即时拒绝）；客户点撤销时你的会话**当场失效**（下一个请求 401 `SESSION_REVOKED`），成员资格停用。需要继续支持就请管理员再开一张。
@@ -86,6 +90,9 @@
 - **开发者控制台**：Settings · 开发者（`/w/{tenant}/settings/developer`）——创建/撤销 API Key、复制 MCP 配置、导出 OpenAPI/本体 schema，并在线调用 `query_objects` 等工具验证权限（[09](./09-api-and-mcp.md)）。
 - **认证**：用户走 Bearer JWT；机器对机器走 `X-API-Key`（owner/admin 在开发者控制台签发，scope 限权）。**两种凭证不可混用**（同请求都带会 401）。三种 scope：`read`（只读）、`write`（写 + 动作）、`data:write`（Agent 数据录入：只写对象、不能执行动作）。scope 不足返回 403 `SCOPE_REQUIRED`。
 - **MCP**：Agent / LLM 客户端通过 MCP 工具服务（端口 8001）调用平台能力，走同一套动作契约与权限门（[09](./09-api-and-mcp.md)）。`create_object` / `update_object` 两个写工具带幂等键和乐观锁，适合 Agent 把数据录进本体。
+- **类型化 SDK**：`GET /projects/{id}/sdk?language=typescript|python` 从已发布本体生成客户端源码，包含对象/动作输入类型与 list/get/execute 方法（[09](./09-api-and-mcp.md)）。
+- **函数与治理 API**：`GET/POST .../functions` 列出并只读调用命名函数，`POST .../functions/{name}/aggregate` 做自定义聚合；`POST .../scenarios/preview` 批量只读推演动作影响（[03](./03-ontology-modeling.md)）。
+- **数据治理 API**：质量评估、实体解析、时序点与事件时间线分别见 [07](./07-integrations.md) 与 [04](./04-object-data.md)，均沿用会话/API Key 凭证与租户隔离。
 - **约定**：camelCase JSON、稳定错误码、`Idempotency-Key` 幂等、`X-Request-Id` 追踪——写客户端前先读 [09](./09-api-and-mcp.md) 的约定表。
 
 ## 通知中心（全员）
