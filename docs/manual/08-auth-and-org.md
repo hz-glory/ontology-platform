@@ -145,7 +145,9 @@ curl -X POST "http://localhost:8000/api/v1/tenants/{tenant_id}/support-grants/{g
 
 **API**：`GET/POST /api/v1/tenants/{tenant_id}/approval-delegations`、`DELETE /api/v1/tenants/{tenant_id}/approval-delegations/{id}`。开发模式没有真实用户，接口返回 `APPROVAL_DELEGATION_REAL_USER_REQUIRED`。
 
-## 字段级脱敏
+## 字段级脱敏与标记展示
+
+对象详情会把 schema 里的「敏感」标记与实际发生的「已隐藏」标记分开显示：前者是定义，后者说明当前主体确实看不到原值；对象 API 响应带 `maskedFields` 列出被掩码的属性，便于客户应用做同样的提示。
 
 本体属性可声明 `sensitive: true` 或 `classification: confidential|restricted`。对象列表、详情与 CSV 导出在返回给非特权角色（operator/builder/viewer）时会把这些字段替换为 `••••`；owner/admin 与 auditor 仍可读原值。搜索与分面早已排除敏感属性，因此脱敏后不会被绕过。脱敏在 service 层完成，REST、导出与调用同一 service 的入口行为一致。
 

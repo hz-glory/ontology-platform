@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **R4-7 敏感字段标记展示（2026-11-27，§5.17.4；R4 批次收口）**：
+  - `ObjectResponse.masked_fields` 显式暴露当前主体被掩码的属性；对象详情头部显示「N 个敏感字段已隐藏」，逐字段显示「已隐藏」标记，与 schema 的「敏感」标记区分。
+  - CSV 导出继续复用同一掩码结果；API 与 Web 类型同步。
+  - **验证**：新增 1 项 API 契约测试；全量 **789 passed**；ruff/mypy/web typecheck/build 全绿。无迁移/端点变更。
+
 - **R4-6 Overlay plan/apply（2026-11-27，§5.17.4）**：
   - `odp_core.ontology.overlay` 实现 `plan_overlay`（校验引用后列出补丁步骤）与 `apply_overlay`：支持整资源 add/replace/remove、列表字段与点分路径字段补丁，基于已发布本体生成合并后的 pack 并写入 draft（builder+）。
   - 新增 `POST /api/v1/projects/{id}/ontology/overlay/plan` 与 `/apply`；示例 overlay `acme-retail.overlay.yaml` 已通过端到端合并与发布校验。
@@ -2791,6 +2796,7 @@ npm run build
     - [x] R4-5a 时序属性与范围查询（2026-11-27：schema/写入校验/API，全量 782 passed）
     - [x] R4-5b 事件时间线（2026-11-27：关联对象按时间排序 + API，全量 784 passed）
   - [x] R4-6 Overlay plan/apply（2026-11-27：L2/L3 补丁校验与合并，全量 788 passed；另存模板走既有本体导出）
+  - [x] R4-7 敏感字段标记展示（2026-11-27：maskedFields API + Web 标记，全量 789 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

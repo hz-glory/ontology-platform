@@ -124,6 +124,9 @@ export default async function ObjectDetailPage({ params }: ObjectDetailPageProps
         actions={
           <>
             <Badge tone="accent">revision {object.revision}</Badge>
+            {object.maskedFields && object.maskedFields.length > 0 ? (
+              <Badge tone="warning">{object.maskedFields.length} 个敏感字段已隐藏</Badge>
+            ) : null}
             <Badge tone={["high", "critical"].includes(riskTier(objectType)) ? "warning" : "neutral"}>
               risk {riskTier(objectType)}
             </Badge>
@@ -192,6 +195,9 @@ export default async function ObjectDetailPage({ params }: ObjectDetailPageProps
                         {field.apiName}
                       </span>
                       {field.sensitive ? <Badge tone="warning">敏感</Badge> : null}
+                      {object.maskedFields?.includes(field.apiName) ? (
+                        <Badge tone="danger">已隐藏</Badge>
+                      ) : null}
                     </dt>
                     <dd className="mt-1.5 break-words text-sm text-ink/80">
                       {formatObjectValue(object.data[field.apiName])}

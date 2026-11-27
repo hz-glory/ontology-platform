@@ -511,6 +511,7 @@ export type ObjectEntry = {
   deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  maskedFields?: string[];
 };
 
 export type ObjectSummary = {

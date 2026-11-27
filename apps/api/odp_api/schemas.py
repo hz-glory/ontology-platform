@@ -415,6 +415,7 @@ class ObjectResponse(ApiModel):
     deleted_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    masked_fields: list[str] = Field(default_factory=list)
 
 
 class ObjectSummaryResponse(ApiModel):

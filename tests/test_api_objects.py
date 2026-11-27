@@ -60,6 +60,20 @@ def _view(**overrides: Any) -> ObjectView:
     return ObjectView(**values)
 
 
+def test_object_response_exposes_masked_fields(client: TestClient) -> None:
+    class FakeService:
+        def get_object(self, *args: Any, **kwargs: Any) -> ObjectView:
+            return _view(masked_fields=("totalAmount",))
+
+    app.dependency_overrides[get_principal] = lambda: _principal(Role.VIEWER)
+    app.dependency_overrides[get_object_service] = lambda: FakeService()
+
+    response = client.get(f"/api/v1/projects/{uuid.uuid4()}/objects/Order/O-1")
+
+    assert response.status_code == 200
+    assert response.json()["maskedFields"] == ["totalAmount"]
+
+
 def test_create_requires_idempotency_key(client: TestClient) -> None:
     app.dependency_overrides[get_principal] = lambda: _principal(Role.OWNER)
 

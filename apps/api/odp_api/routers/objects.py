@@ -386,6 +386,7 @@ def _object_response(view: ObjectView) -> ObjectResponse:
         deleted_at=view.deleted_at,
         created_at=view.created_at,
         updated_at=view.updated_at,
+        masked_fields=list(view.masked_fields),
     )
 
 
