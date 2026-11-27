@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **R4-5b 事件时间线（2026-11-27，§5.17.4）**：
+  - `EventService.timeline()` 从锚点对象沿 ObjectLink 一跳读取关联对象，筛选带时间戳字段（`at`/`timestamp`/`createdAt`/`requestedAt`/`decidedAt`/`closedAt`）者，按时间倒序返回 linkType/方向/对象引用；支持 `from`/`to`/`limit`。
+  - 新增 `GET /api/v1/projects/{id}/objects/{type}/{pk}/timeline`。无迁移。
+  - **验证**：新增 1 项 PG 端到端（Order→Refund 时间线）+ 1 项 API 测试；全量 **784 passed**；ruff/mypy 全绿。OpenAPI **176 paths / 211 operations**。
+
 - **R4-5a 时序属性（2026-11-27，§5.17.4）**：
   - `dataType.type: timeseries`（需 `itemType`）纳入 pack schema；写入校验点结构（`at` ISO 时间戳 + 数值 `value`），不参与普通筛选/分面/派生。
   - `TimeSeriesService.points()` 按对象/属性返回时序点，支持 `from` / `to` 范围与 limit，按时间排序；新增 `GET /api/v1/projects/{id}/objects/{type}/{pk}/timeseries/{property}`。
@@ -2779,7 +2784,7 @@ npm run build
     - [x] R4-4b 实体解析（2026-11-27：matchKeys 重复检测 + owner/admin 归档合并 + 审计，全量 778 passed）
   - [ ] R4-5 时序/事件
     - [x] R4-5a 时序属性与范围查询（2026-11-27：schema/写入校验/API，全量 782 passed）
-    - [ ] R4-5b 事件时间线（关联对象按时间排序）
+    - [x] R4-5b 事件时间线（2026-11-27：关联对象按时间排序 + API，全量 784 passed）
   - [ ] R4-6 Overlay 与另存模板
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**

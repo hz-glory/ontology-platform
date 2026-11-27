@@ -25,6 +25,7 @@ from odp_db.auth_service import AuthService
 from odp_db.automation_service import AutomationService
 from odp_db.embedding_service import SemanticSearchService
 from odp_db.entity_resolution_service import EntityResolutionService
+from odp_db.event_service import EventService
 from odp_db.export_service import ExportService
 from odp_db.function_service import FunctionService
 from odp_db.impact_service import ImpactService
@@ -214,6 +215,12 @@ def get_timeseries_service(
     return TimeSeriesService(session)
 
 
+def get_event_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> EventService:
+    return EventService(session)
+
+
 def get_object_view_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> ObjectViewService:
@@ -396,6 +403,7 @@ EntityResolutionServiceDep = Annotated[
     EntityResolutionService, Depends(get_entity_resolution_service)
 ]
 TimeSeriesServiceDep = Annotated[TimeSeriesService, Depends(get_timeseries_service)]
+EventServiceDep = Annotated[EventService, Depends(get_event_service)]
 ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]
 AuditRetentionServiceDep = Annotated[
     AuditRetentionService, Depends(get_audit_retention_service)

@@ -22,6 +22,7 @@ from odp_api.routers import (
     delegations,
     dev,
     entity_resolution,
+    events,
     executions,
     exports,
     functions,
@@ -119,6 +120,7 @@ OPENAPI_TAGS = [
     {"name": "quality", "description": "Read-only data-quality assessment against declared rules."},
     {"name": "entity-resolution", "description": "Duplicate detection and governed merges."},
     {"name": "timeseries", "description": "Range-filtered time-series points on object properties."},
+    {"name": "events", "description": "Time-ordered timelines of linked, timestamped objects."},
     {"name": "development", "description": "Development-only helpers (seed web context). Disabled outside AUTH_MODE=dev."},
 ]
 
@@ -170,6 +172,7 @@ def create_app() -> FastAPI:
     app.include_router(publish_proposals.router)
     app.include_router(objects.router)
     app.include_router(object_sets.router)
+    app.include_router(events.router)
     app.include_router(timeseries.router)
     app.include_router(entity_resolution.router)
     app.include_router(quality.router)

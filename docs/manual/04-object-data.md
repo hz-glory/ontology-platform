@@ -23,6 +23,10 @@
 
 ![多值分面](./images/26-facet-array.png)
 
+## 事件时间线
+
+对象详情页的时间线由 `GET /api/v1/projects/{id}/objects/{type}/{primaryKey}/timeline` 提供：沿关系一跳读取关联对象，挑出带时间戳字段者（如 `requestedAt`、`decidedAt`、`createdAt`），按时间倒序展示关系类型、方向与对象引用。支持 `from` / `to` 范围与 `limit`。它回答"这个订单/批次发生过什么"，与审计中心（谁改了记录）互补。
+
 ## 对象详情
 
 点击任一对象进入详情页，右侧（或下方）展示**关联关系**（出入边）：采购单关联的供应商、产品、生产订单等一跳可达：
