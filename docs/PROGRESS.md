@@ -21,6 +21,12 @@
 
 ### 本轮已完成
 
+- **R4-4b 实体解析（2026-11-27，§5.17.4）**：
+  - `spec.entityResolutions`（objectType/matchKeys/sourceProperty/strategy）纳入 pack schema、校验（对象/键/来源属性存在）、模板合并、diff 与统计。
+  - `EntityResolutionService` 按 matchKeys 对活动对象分组检测重复；`merge()` 由 owner/admin 选择幸存对象，其余经 `archive_object` 归档（沿用幂等/软删/审计），并写 `entity.resolved` 审计。未引入新表或迁移。
+  - 新增 `GET /entity-resolution`、`GET .../{name}/duplicates`、`POST .../{name}/merge`。
+  - **验证**：新增 1 项内核校验 + 1 项 PG 端到端（重复检测 + 归档合并 + 审计）+ 1 项 API 测试；全量 **778 passed**；ruff/mypy 全绿。OpenAPI **174 paths / 209 operations**。
+
 - **R4-4a 数据质量规则与评估（2026-11-27，§5.17.4）**：
   - `spec.qualityRules`（objectType/property/kind ∈ required|enum|regex|range|unique/severity）纳入 pack schema、校验（对象/属性存在、regex/range 参数）、模板合并、diff 与统计。
   - `QualityService.assess()` 只读扫描活动对象，按规则返回违规数、样例主键与严重级别；新增 `GET /api/v1/projects/{id}/quality?limit=...`。无迁移。
@@ -2765,7 +2771,7 @@ npm run build
   - [x] R4-3 OSDK 类型化 SDK（2026-11-27：TS/Python 生成 + API，全量 772 passed）
   - [ ] R4-4 数据质量与实体解析
     - [x] R4-4a 质量规则与只读评估（2026-11-27：schema/校验/服务/API，全量 775 passed）
-    - [ ] R4-4b 实体解析（多源匹配/黄金记录/人工裁决）
+    - [x] R4-4b 实体解析（2026-11-27：matchKeys 重复检测 + owner/admin 归档合并 + 审计，全量 778 passed）
   - [ ] R4-5 时序/事件
   - [ ] R4-6 Overlay 与另存模板
 

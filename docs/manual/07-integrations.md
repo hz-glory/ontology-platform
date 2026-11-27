@@ -56,6 +56,24 @@
 
 凭据用 `secretRef` 引用，不明文回显；连接创建后先测试再剖析数据集，映射校验/预览通过后才同步。
 
+## 实体解析与合并
+
+多源同步容易产生"同一个供应商两条记录"。FDE 可在 pack 的 `spec.entityResolutions` 声明按哪些属性判定重复：
+
+```yaml
+spec:
+  entityResolutions:
+    - apiName: supplierDedupe
+      displayName: 供应商去重
+      objectType: Supplier
+      matchKeys: [name]
+      sourceProperty: sourceSystem
+      strategy: manual
+```
+
+- `GET /api/v1/projects/{id}/entity-resolution` 列出规则；`GET .../{name}/duplicates` 返回按 matchKeys 分组的重复对象（含 revision 与来源值）。
+- `POST .../{name}/merge` 由 owner/admin 指定 `survivor` 与 `duplicates`：其余对象走既有软归档路径（幂等键 `merge:<rule>:<survivor>:<pk>`），并写 `entity.resolved` 审计。合并不物理删除，误合可通过归档恢复撤销。
+
 ## 数据质量评估
 
 FDE 可在 pack 的 `spec.qualityRules` 声明规则（必填、枚举、正则、区间、唯一，带 error/warning 严重级别），发布后调用 `GET /api/v1/projects/{id}/quality?limit=...` 对活动对象做只读扫描，得到每条规则的违规数与样例主键。这套检查与对象写入时的基础类型校验互补：写入拦截非法值，质量评估发现**已经进入系统的脏数据**（例如历史 CSV 导入的遗留值），便于在实施阶段清理。

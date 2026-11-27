@@ -24,6 +24,7 @@ from odp_db.audit_service import AuditService
 from odp_db.auth_service import AuthService
 from odp_db.automation_service import AutomationService
 from odp_db.embedding_service import SemanticSearchService
+from odp_db.entity_resolution_service import EntityResolutionService
 from odp_db.export_service import ExportService
 from odp_db.function_service import FunctionService
 from odp_db.impact_service import ImpactService
@@ -198,6 +199,12 @@ def get_quality_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> QualityService:
     return QualityService(session)
+
+
+def get_entity_resolution_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> EntityResolutionService:
+    return EntityResolutionService(session)
 
 
 def get_object_view_service(
@@ -378,6 +385,9 @@ ScenarioServiceDep = Annotated[ScenarioService, Depends(get_scenario_service)]
 ImpactServiceDep = Annotated[ImpactService, Depends(get_impact_service)]
 SDKServiceDep = Annotated[SDKService, Depends(get_sdk_service)]
 QualityServiceDep = Annotated[QualityService, Depends(get_quality_service)]
+EntityResolutionServiceDep = Annotated[
+    EntityResolutionService, Depends(get_entity_resolution_service)
+]
 ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]
 AuditRetentionServiceDep = Annotated[
     AuditRetentionService, Depends(get_audit_retention_service)

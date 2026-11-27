@@ -191,6 +191,24 @@ def _with_value_type(pack: dict, **overrides: object) -> dict:
     return pack
 
 
+def test_entity_resolutions_validate_references() -> None:
+    pack = load_pack()
+    pack["spec"]["entityResolutions"] = [
+        {
+            "apiName": "supplierDedupe",
+            "displayName": "供应商去重",
+            "objectType": "Supplier",
+            "matchKeys": ["name"],
+            "strategy": "manual",
+        }
+    ]
+    assert validate_pack_document(pack).ok
+
+    invalid = copy.deepcopy(pack)
+    invalid["spec"]["entityResolutions"][0]["matchKeys"] = ["missing"]
+    assert "ENTITY_RESOLUTION_KEY_NOT_FOUND" in issue_codes(validate_pack_document(invalid))
+
+
 def test_quality_rules_validate_references() -> None:
     pack = load_pack()
     pack["spec"]["qualityRules"] = [

@@ -21,6 +21,7 @@ from odp_api.routers import (
     automations,
     delegations,
     dev,
+    entity_resolution,
     executions,
     exports,
     functions,
@@ -115,6 +116,7 @@ OPENAPI_TAGS = [
     {"name": "impact", "description": "Publish-time blast-radius analysis for ontology changes."},
     {"name": "sdk", "description": "Generated typed TS/Python clients from the published ontology."},
     {"name": "quality", "description": "Read-only data-quality assessment against declared rules."},
+    {"name": "entity-resolution", "description": "Duplicate detection and governed merges."},
     {"name": "development", "description": "Development-only helpers (seed web context). Disabled outside AUTH_MODE=dev."},
 ]
 
@@ -166,6 +168,7 @@ def create_app() -> FastAPI:
     app.include_router(publish_proposals.router)
     app.include_router(objects.router)
     app.include_router(object_sets.router)
+    app.include_router(entity_resolution.router)
     app.include_router(quality.router)
     app.include_router(sdk.router)
     app.include_router(impact.router)

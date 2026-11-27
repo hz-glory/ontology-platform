@@ -96,6 +96,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     automations = _dict_items(spec.get("automations"))
     object_policies = _dict_items(spec.get("objectPolicies"))
     quality_rules = _dict_items(spec.get("qualityRules"))
+    entity_resolutions = _dict_items(spec.get("entityResolutions"))
 
     object_names = _api_names(objects)
     link_names = _api_names(links)
@@ -116,6 +117,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         ("automations", _api_names(automations)),
         ("objectPolicies", _api_names(object_policies)),
         ("qualityRules", _api_names(quality_rules)),
+        ("entityResolutions", _api_names(entity_resolutions)),
     ]:
         for name in _duplicates(names):
             issues.append(
@@ -225,6 +227,52 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                         path="spec.objectViews",
                     )
                 )
+
+    for resolution in entity_resolutions:
+        resolution_name = resolution.get("apiName")
+        if not isinstance(resolution_name, str):
+            continue
+        object_type = resolution.get("objectType")
+        if object_type not in object_names:
+            issues.append(
+                _issue(
+                    stage,
+                    "ENTITY_RESOLUTION_OBJECT_NOT_FOUND",
+                    f"entityResolution {resolution_name}: object type {object_type!r} not found",
+                    path="spec.entityResolutions",
+                )
+            )
+        target = object_map.get(object_type) if isinstance(object_type, str) else None
+        allowed = (
+            {
+                item["apiName"]
+                for item in _dict_items(target.get("properties"))
+                if isinstance(item.get("apiName"), str)
+            }
+            if target is not None
+            else set()
+        )
+        keys = resolution.get("matchKeys") or []
+        for key in keys:
+            if isinstance(key, str) and key not in allowed:
+                issues.append(
+                    _issue(
+                        stage,
+                        "ENTITY_RESOLUTION_KEY_NOT_FOUND",
+                        f"entityResolution {resolution_name}: match key {key!r} not found",
+                        path="spec.entityResolutions",
+                    )
+                )
+        source = resolution.get("sourceProperty")
+        if isinstance(source, str) and source not in allowed:
+            issues.append(
+                _issue(
+                    stage,
+                    "ENTITY_RESOLUTION_SOURCE_NOT_FOUND",
+                    f"entityResolution {resolution_name}: source property {source!r} not found",
+                    path="spec.entityResolutions",
+                )
+            )
 
     for rule in quality_rules:
         rule_name = rule.get("apiName")
