@@ -39,6 +39,7 @@ from odp_api.routers import (
     outbox,
     projects,
     publish_proposals,
+    quality,
     queries,
     saml,
     scenarios,
@@ -113,6 +114,7 @@ OPENAPI_TAGS = [
     {"name": "scenarios", "description": "Read-only what-if previews across a filtered object set."},
     {"name": "impact", "description": "Publish-time blast-radius analysis for ontology changes."},
     {"name": "sdk", "description": "Generated typed TS/Python clients from the published ontology."},
+    {"name": "quality", "description": "Read-only data-quality assessment against declared rules."},
     {"name": "development", "description": "Development-only helpers (seed web context). Disabled outside AUTH_MODE=dev."},
 ]
 
@@ -164,6 +166,7 @@ def create_app() -> FastAPI:
     app.include_router(publish_proposals.router)
     app.include_router(objects.router)
     app.include_router(object_sets.router)
+    app.include_router(quality.router)
     app.include_router(sdk.router)
     app.include_router(impact.router)
     app.include_router(scenarios.router)

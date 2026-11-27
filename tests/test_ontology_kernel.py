@@ -191,6 +191,25 @@ def _with_value_type(pack: dict, **overrides: object) -> dict:
     return pack
 
 
+def test_quality_rules_validate_references() -> None:
+    pack = load_pack()
+    pack["spec"]["qualityRules"] = [
+        {
+            "apiName": "validStatus",
+            "displayName": "合法状态",
+            "objectType": "Order",
+            "property": "status",
+            "kind": "enum",
+            "value": "draft,submitted",
+        }
+    ]
+    assert validate_pack_document(pack).ok
+
+    invalid = copy.deepcopy(pack)
+    invalid["spec"]["qualityRules"][0]["property"] = "missing"
+    assert "QUALITY_RULE_PROPERTY_NOT_FOUND" in issue_codes(validate_pack_document(invalid))
+
+
 def test_object_policies_validate_references() -> None:
     pack = load_pack()
     pack["spec"]["objectPolicies"] = [

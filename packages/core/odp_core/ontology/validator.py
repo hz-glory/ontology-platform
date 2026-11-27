@@ -95,6 +95,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     object_views = _dict_items(spec.get("objectViews"))
     automations = _dict_items(spec.get("automations"))
     object_policies = _dict_items(spec.get("objectPolicies"))
+    quality_rules = _dict_items(spec.get("qualityRules"))
 
     object_names = _api_names(objects)
     link_names = _api_names(links)
@@ -114,6 +115,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         ("objectViews", _api_names(object_views)),
         ("automations", _api_names(automations)),
         ("objectPolicies", _api_names(object_policies)),
+        ("qualityRules", _api_names(quality_rules)),
     ]:
         for name in _duplicates(names):
             issues.append(
@@ -223,6 +225,62 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                         path="spec.objectViews",
                     )
                 )
+
+    for rule in quality_rules:
+        rule_name = rule.get("apiName")
+        if not isinstance(rule_name, str):
+            continue
+        object_type = rule.get("objectType")
+        if object_type not in object_names:
+            issues.append(
+                _issue(
+                    stage,
+                    "QUALITY_RULE_OBJECT_NOT_FOUND",
+                    f"qualityRule {rule_name}: object type {object_type!r} not found",
+                    path="spec.qualityRules",
+                )
+            )
+        target = object_map.get(object_type) if isinstance(object_type, str) else None
+        allowed = (
+            {
+                item["apiName"]
+                for item in _dict_items(target.get("properties"))
+                if isinstance(item.get("apiName"), str)
+            }
+            if target is not None
+            else set()
+        )
+        if isinstance(rule.get("property"), str) and rule["property"] not in allowed:
+            issues.append(
+                _issue(
+                    stage,
+                    "QUALITY_RULE_PROPERTY_NOT_FOUND",
+                    f"qualityRule {rule_name}: property {rule['property']!r} not found",
+                    path="spec.qualityRules",
+                )
+            )
+        kind = rule.get("kind")
+        if kind == "regex" and not isinstance(rule.get("value"), str):
+            issues.append(
+                _issue(
+                    stage,
+                    "QUALITY_RULE_VALUE_REQUIRED",
+                    f"qualityRule {rule_name}: regex requires value",
+                    path="spec.qualityRules",
+                )
+            )
+        if kind == "range" and not (
+            isinstance(rule.get("minimum"), (int, float))
+            or isinstance(rule.get("maximum"), (int, float))
+        ):
+            issues.append(
+                _issue(
+                    stage,
+                    "QUALITY_RULE_RANGE_REQUIRED",
+                    f"qualityRule {rule_name}: range requires minimum or maximum",
+                    path="spec.qualityRules",
+                )
+            )
 
     for policy in object_policies:
         policy_name = policy.get("apiName")

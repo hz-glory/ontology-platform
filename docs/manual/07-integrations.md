@@ -56,6 +56,10 @@
 
 凭据用 `secretRef` 引用，不明文回显；连接创建后先测试再剖析数据集，映射校验/预览通过后才同步。
 
+## 数据质量评估
+
+FDE 可在 pack 的 `spec.qualityRules` 声明规则（必填、枚举、正则、区间、唯一，带 error/warning 严重级别），发布后调用 `GET /api/v1/projects/{id}/quality?limit=...` 对活动对象做只读扫描，得到每条规则的违规数与样例主键。这套检查与对象写入时的基础类型校验互补：写入拦截非法值，质量评估发现**已经进入系统的脏数据**（例如历史 CSV 导入的遗留值），便于在实施阶段清理。
+
 ## 数据血缘（Lineage）
 
 血缘视图回答「这个对象类型的字段是从哪来的」：connection → dataset → object type → action 的完整链路，Web 可查。

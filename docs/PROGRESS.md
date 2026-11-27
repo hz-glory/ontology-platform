@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **R4-4a 数据质量规则与评估（2026-11-27，§5.17.4）**：
+  - `spec.qualityRules`（objectType/property/kind ∈ required|enum|regex|range|unique/severity）纳入 pack schema、校验（对象/属性存在、regex/range 参数）、模板合并、diff 与统计。
+  - `QualityService.assess()` 只读扫描活动对象，按规则返回违规数、样例主键与严重级别；新增 `GET /api/v1/projects/{id}/quality?limit=...`。无迁移。
+  - **验证**：新增 1 项内核校验 + 1 项 PG 评估 + 1 项 API 测试；全量 **775 passed**；ruff/mypy 全绿。OpenAPI **171 paths / 206 operations**。
+
 - **R4-3 类型化 SDK 生成（2026-11-27，§5.17.4）**：
   - `SDKService.generate()` 从最新已发布本体生成 TypeScript / Python 客户端：对象类型与动作输入类型、ODP 数据类型映射、`OdpClient`（list/get/execute）与幂等 REST 路径模板。
   - 新增 `GET /api/v1/projects/{id}/sdk?language=typescript|python`，以纯文本返回（非法 language 返回 400 `INVALID_REQUEST`）。
@@ -2759,6 +2764,8 @@ npm run build
   - [x] R4-2 对象级策略与行级授权（2026-11-26：schema/校验/读取路径执行，全量 769 passed；markings 展示层仍待）
   - [x] R4-3 OSDK 类型化 SDK（2026-11-27：TS/Python 生成 + API，全量 772 passed）
   - [ ] R4-4 数据质量与实体解析
+    - [x] R4-4a 质量规则与只读评估（2026-11-27：schema/校验/服务/API，全量 775 passed）
+    - [ ] R4-4b 实体解析（多源匹配/黄金记录/人工裁决）
   - [ ] R4-5 时序/事件
   - [ ] R4-6 Overlay 与另存模板
 
