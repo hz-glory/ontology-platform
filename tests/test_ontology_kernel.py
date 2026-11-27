@@ -191,6 +191,26 @@ def _with_value_type(pack: dict, **overrides: object) -> dict:
     return pack
 
 
+def test_timeseries_property_is_valid() -> None:
+    pack = load_pack()
+    order = next(item for item in pack["spec"]["objectTypes"] if item["apiName"] == "Order")
+    order["properties"].append(
+        {
+            "apiName": "throughput",
+            "displayName": "产量时序",
+            "dataType": {"type": "timeseries", "itemType": {"type": "double"}},
+        }
+    )
+    assert validate_pack_document(pack).ok
+
+    invalid = copy.deepcopy(pack)
+    invalid["spec"]["objectTypes"][0]["properties"][-1]["derived"] = {
+        "language": "cel",
+        "expression": "1",
+    }
+    assert "DERIVED_TYPE_UNSUPPORTED" in issue_codes(validate_pack_document(invalid))
+
+
 def test_entity_resolutions_validate_references() -> None:
     pack = load_pack()
     pack["spec"]["entityResolutions"] = [

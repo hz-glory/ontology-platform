@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **R4-5a 时序属性（2026-11-27，§5.17.4）**：
+  - `dataType.type: timeseries`（需 `itemType`）纳入 pack schema；写入校验点结构（`at` ISO 时间戳 + 数值 `value`），不参与普通筛选/分面/派生。
+  - `TimeSeriesService.points()` 按对象/属性返回时序点，支持 `from` / `to` 范围与 limit，按时间排序；新增 `GET /api/v1/projects/{id}/objects/{type}/{pk}/timeseries/{property}`。
+  - **验证**：新增 1 项 schema/派生校验 + 1 项写入校验 + 1 项 PG 范围查询 + 1 项 API 测试；全量 **782 passed**；ruff/mypy 全绿。OpenAPI **175 paths / 210 operations**。无迁移。
+
 - **R4-4b 实体解析（2026-11-27，§5.17.4）**：
   - `spec.entityResolutions`（objectType/matchKeys/sourceProperty/strategy）纳入 pack schema、校验（对象/键/来源属性存在）、模板合并、diff 与统计。
   - `EntityResolutionService` 按 matchKeys 对活动对象分组检测重复；`merge()` 由 owner/admin 选择幸存对象，其余经 `archive_object` 归档（沿用幂等/软删/审计），并写 `entity.resolved` 审计。未引入新表或迁移。
@@ -2773,6 +2778,8 @@ npm run build
     - [x] R4-4a 质量规则与只读评估（2026-11-27：schema/校验/服务/API，全量 775 passed）
     - [x] R4-4b 实体解析（2026-11-27：matchKeys 重复检测 + owner/admin 归档合并 + 审计，全量 778 passed）
   - [ ] R4-5 时序/事件
+    - [x] R4-5a 时序属性与范围查询（2026-11-27：schema/写入校验/API，全量 782 passed）
+    - [ ] R4-5b 事件时间线（关联对象按时间排序）
   - [ ] R4-6 Overlay 与另存模板
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**

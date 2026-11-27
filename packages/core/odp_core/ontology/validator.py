@@ -665,6 +665,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                 "objectSet",
                 "attachment",
                 "geopoint",
+                "timeseries",
                 "shared",
             }:
                 issues.append(

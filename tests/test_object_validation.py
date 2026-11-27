@@ -165,6 +165,30 @@ def test_update_merges_partial_data_and_rejects_primary_key_change() -> None:
     assert _codes(issues) == {"PRIMARY_KEY_IMMUTABLE"}
 
 
+def test_timeseries_points_are_validated() -> None:
+    config = {
+        "primaryKey": "seriesId",
+        "properties": [
+            {"apiName": "seriesId", "dataType": {"type": "string"}, "required": True},
+            {
+                "apiName": "reading",
+                "dataType": {"type": "timeseries", "itemType": {"type": "double"}},
+            },
+        ],
+    }
+    good = [
+        {"at": "2026-01-01T00:00:00Z", "value": 1.5},
+        {"at": "2026-01-02T00:00:00Z", "value": 2},
+    ]
+    _, issues = build_object_data(config, {}, {"seriesId": "S-1", "reading": good})
+    assert _codes(issues) == set()
+
+    bad = [{"at": "not-a-time", "value": "high"}]
+    _, issues = build_object_data(config, {}, {"seriesId": "S-1", "reading": bad})
+    assert "INVALID_TIMESTAMP" in _codes(issues)
+    assert "INVALID_TYPE" in _codes(issues)
+
+
 def test_title_falls_back_to_primary_key() -> None:
     assert _title_for(OBJECT_TYPE, {"orderId": "O-1"}, "O-1") == "O-1"
 

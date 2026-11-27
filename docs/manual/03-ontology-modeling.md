@@ -272,6 +272,12 @@ spec:
 
 **Ontology · 关系** 列出已发布的关系类型及其起止对象类型与基数，是只读目录；要编辑关系请到「设计」页的关系类型页签。它让「对象之间能怎么连」在建模阶段有明确答案，也让新成员快速理解本体结构。
 
+## 时序属性
+
+对象的属性可声明为 `dataType: {type: timeseries, itemType: {type: double}}`，值是一组 `{"at": "ISO 时间戳", "value": 数值}` 点。写入时校验时间戳与数值类型；时序属性不参与普通筛选、分面或派生计算。
+
+**API**：`GET /api/v1/projects/{id}/objects/{type}/{primaryKey}/timeseries/{property}?from=...&to=...&limit=...` 返回按时间排序的点与总数，用于设备/产线读数类场景。
+
 ## 对象级策略（行级授权）
 
 FDE 可在 pack 的 `spec.objectPolicies` 声明"哪些角色能看到哪些对象"，随本体版本发布：

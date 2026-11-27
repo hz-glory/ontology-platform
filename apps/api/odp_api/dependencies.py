@@ -48,6 +48,7 @@ from odp_db.search_service import SearchService
 from odp_db.session import get_session
 from odp_db.support_grant_service import SupportGrantService
 from odp_db.tenant_service import TenantService
+from odp_db.timeseries_service import TimeSeriesService
 from odp_db.webhook_service import WebhookService
 
 
@@ -205,6 +206,12 @@ def get_entity_resolution_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> EntityResolutionService:
     return EntityResolutionService(session)
+
+
+def get_timeseries_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> TimeSeriesService:
+    return TimeSeriesService(session)
 
 
 def get_object_view_service(
@@ -388,6 +395,7 @@ QualityServiceDep = Annotated[QualityService, Depends(get_quality_service)]
 EntityResolutionServiceDep = Annotated[
     EntityResolutionService, Depends(get_entity_resolution_service)
 ]
+TimeSeriesServiceDep = Annotated[TimeSeriesService, Depends(get_timeseries_service)]
 ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]
 AuditRetentionServiceDep = Annotated[
     AuditRetentionService, Depends(get_audit_retention_service)

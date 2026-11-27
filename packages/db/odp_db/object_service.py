@@ -640,7 +640,9 @@ def resolve_data_type(
     return resolve_data_type(shared_type, shared_types, depth=depth + 1)
 
 
-_COMPLEX_TYPE_NAMES = frozenset({"array", "struct", "json", "objectSet", "attachment", "geopoint"})
+_COMPLEX_TYPE_NAMES = frozenset(
+    {"array", "struct", "json", "objectSet", "attachment", "geopoint", "timeseries"}
+)
 _TEMPORAL_TYPE_NAMES = frozenset({"date", "timestamp", "time"})
 _NUMERIC_TYPE_NAMES = frozenset({"integer", "long", "double", "decimal"})
 _TEXT_TYPE_NAMES = frozenset({"string", "duration", "enum", "objectRef"})
@@ -1753,6 +1755,29 @@ def _validate_value(
                     issues,
                     depth=depth + 1,
                 )
+    elif type_name == "timeseries":
+        if not isinstance(value, list):
+            issues.append(_issue(path, "INVALID_TYPE", "expected a list of time-series points"))
+        else:
+            item_type = data_type.get("itemType")
+            for index, point in enumerate(value):
+                point_path = f"{path}[{index}]"
+                if not isinstance(point, dict):
+                    issues.append(_issue(point_path, "INVALID_TYPE", "expected a point object"))
+                    continue
+                if not _valid_timestamp(point.get("at")):
+                    issues.append(
+                        _issue(point_path, "INVALID_TIMESTAMP", "point needs an ISO timestamp 'at'")
+                    )
+                if isinstance(item_type, dict):
+                    _validate_value(
+                        item_type,
+                        point.get("value"),
+                        shared_types,
+                        f"{point_path}.value",
+                        issues,
+                        depth=depth + 1,
+                    )
     elif type_name == "struct":
         fields = data_type.get("fields")
         if not isinstance(value, dict):

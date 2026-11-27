@@ -109,6 +109,7 @@
             "enum",
             "array",
             "struct",
+            "timeseries",
             "shared"
           ]
         },
@@ -150,6 +151,10 @@
         },
         {
           "if": { "properties": { "type": { "const": "array" } }, "required": ["type"] },
+          "then": { "required": ["itemType"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "timeseries" } }, "required": ["type"] },
           "then": { "required": ["itemType"] }
         },
         {

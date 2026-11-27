@@ -49,6 +49,7 @@ from odp_api.routers import (
     search,
     semantic,
     tenants,
+    timeseries,
 )
 from odp_core.logging import configure_logging
 from odp_core.settings import get_settings
@@ -117,6 +118,7 @@ OPENAPI_TAGS = [
     {"name": "sdk", "description": "Generated typed TS/Python clients from the published ontology."},
     {"name": "quality", "description": "Read-only data-quality assessment against declared rules."},
     {"name": "entity-resolution", "description": "Duplicate detection and governed merges."},
+    {"name": "timeseries", "description": "Range-filtered time-series points on object properties."},
     {"name": "development", "description": "Development-only helpers (seed web context). Disabled outside AUTH_MODE=dev."},
 ]
 
@@ -168,6 +170,7 @@ def create_app() -> FastAPI:
     app.include_router(publish_proposals.router)
     app.include_router(objects.router)
     app.include_router(object_sets.router)
+    app.include_router(timeseries.router)
     app.include_router(entity_resolution.router)
     app.include_router(quality.router)
     app.include_router(sdk.router)
