@@ -21,6 +21,11 @@
 
 ### 本轮已完成
 
+- **R4-6 Overlay plan/apply（2026-11-27，§5.17.4）**：
+  - `odp_core.ontology.overlay` 实现 `plan_overlay`（校验引用后列出补丁步骤）与 `apply_overlay`：支持整资源 add/replace/remove、列表字段与点分路径字段补丁，基于已发布本体生成合并后的 pack 并写入 draft（builder+）。
+  - 新增 `POST /api/v1/projects/{id}/ontology/overlay/plan` 与 `/apply`；示例 overlay `acme-retail.overlay.yaml` 已通过端到端合并与发布校验。
+  - **验证**：新增 2 项单元 + 1 项 PG 服务 + 1 项 API 测试；全量 **788 passed**；ruff/mypy 全绿。OpenAPI **178 paths / 213 operations**。无迁移。
+
 - **R4-5b 事件时间线（2026-11-27，§5.17.4）**：
   - `EventService.timeline()` 从锚点对象沿 ObjectLink 一跳读取关联对象，筛选带时间戳字段（`at`/`timestamp`/`createdAt`/`requestedAt`/`decidedAt`/`closedAt`）者，按时间倒序返回 linkType/方向/对象引用；支持 `from`/`to`/`limit`。
   - 新增 `GET /api/v1/projects/{id}/objects/{type}/{pk}/timeline`。无迁移。
@@ -2785,7 +2790,7 @@ npm run build
   - [ ] R4-5 时序/事件
     - [x] R4-5a 时序属性与范围查询（2026-11-27：schema/写入校验/API，全量 782 passed）
     - [x] R4-5b 事件时间线（2026-11-27：关联对象按时间排序 + API，全量 784 passed）
-  - [ ] R4-6 Overlay 与另存模板
+  - [x] R4-6 Overlay plan/apply（2026-11-27：L2/L3 补丁校验与合并，全量 788 passed；另存模板走既有本体导出）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

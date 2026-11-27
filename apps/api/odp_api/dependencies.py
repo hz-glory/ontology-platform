@@ -40,6 +40,7 @@ from odp_db.object_view_service import ObjectViewService
 from odp_db.oidc_service import OidcService
 from odp_db.ontology_service import OntologyService
 from odp_db.outbox_service import OutboxService
+from odp_db.overlay_service import OverlayService
 from odp_db.project_service import ProjectService
 from odp_db.quality_service import QualityService
 from odp_db.query_service import QueryService
@@ -219,6 +220,12 @@ def get_event_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> EventService:
     return EventService(session)
+
+
+def get_overlay_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> OverlayService:
+    return OverlayService(session)
 
 
 def get_object_view_service(
@@ -404,6 +411,7 @@ EntityResolutionServiceDep = Annotated[
 ]
 TimeSeriesServiceDep = Annotated[TimeSeriesService, Depends(get_timeseries_service)]
 EventServiceDep = Annotated[EventService, Depends(get_event_service)]
+OverlayServiceDep = Annotated[OverlayService, Depends(get_overlay_service)]
 ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]
 AuditRetentionServiceDep = Annotated[
     AuditRetentionService, Depends(get_audit_retention_service)

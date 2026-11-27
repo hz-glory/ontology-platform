@@ -95,6 +95,25 @@
 
 ![本体设计器](./images/75-ontology-designer.png)
 
+## Overlay：客户扩展而不分叉
+
+L1 行业模板发布后，客户差异用 L2/L3 **语义补丁**表达，而不是复制一份完整本体：
+
+```yaml
+spec:
+  patches:
+    - op: add
+      target: { kind: ObjectType, apiName: Order, path: properties }
+      value: { apiName: riskScore, displayName: 风险分, dataType: { type: double } }
+      reason: 客户内部风控字段
+      ticket: ACME-1042
+```
+
+- `POST /api/v1/projects/{id}/ontology/overlay/plan` 先校验补丁目标，返回步骤清单；
+- `POST /api/v1/projects/{id}/ontology/overlay/apply` 把补丁合并到当前 draft（builder+ 可操作），再走正常校验/发布；
+- 支持整资源 add/replace/remove、列表字段（如 properties / sideEffects）追加与点分路径字段（如 `governance.autonomy.maxLevel`）替换；
+- 模板升级时只需重新应用 L2 overlay，无需手工合并。另存模板可直接用本体 YAML/JSON 导出。
+
 ## 值类型与属性元数据（FDE）
 
 FDE 可以在 pack YAML 的 `spec.valueTypes` 声明可复用的值类型，再在属性上以 `valueType` 引用：

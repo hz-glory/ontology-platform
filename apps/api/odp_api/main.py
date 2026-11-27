@@ -39,6 +39,7 @@ from odp_api.routers import (
     objects,
     ontology,
     outbox,
+    overlay,
     projects,
     publish_proposals,
     quality,
@@ -121,6 +122,7 @@ OPENAPI_TAGS = [
     {"name": "entity-resolution", "description": "Duplicate detection and governed merges."},
     {"name": "timeseries", "description": "Range-filtered time-series points on object properties."},
     {"name": "events", "description": "Time-ordered timelines of linked, timestamped objects."},
+    {"name": "overlay", "description": "L2/L3 semantic overlay plan and apply."},
     {"name": "development", "description": "Development-only helpers (seed web context). Disabled outside AUTH_MODE=dev."},
 ]
 
@@ -172,6 +174,7 @@ def create_app() -> FastAPI:
     app.include_router(publish_proposals.router)
     app.include_router(objects.router)
     app.include_router(object_sets.router)
+    app.include_router(overlay.router)
     app.include_router(events.router)
     app.include_router(timeseries.router)
     app.include_router(entity_resolution.router)
