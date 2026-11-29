@@ -132,6 +132,20 @@ flowchart TD
 
 窗口已过、执行未成功或已经发起过补偿时，面板会显示不可补偿原因，按钮不会出现——这些规则同时在服务端强制执行，绕过界面直接调 API 也会得到 `COMPENSATION_WINDOW_EXPIRED` / `COMPENSATION_NOT_AVAILABLE` 等稳定错误码。
 
+## 通用撤销（Revert）
+
+补偿（上一节）要求动作**预先声明**补偿动作；通用撤销则适用于任意成功执行：按审计中的执行前快照，把对象和关系恢复到原执行产生的状态，并生成一条**新的、受审计的** `system:revert` 执行。原执行不被改写，可通过 `revertsExecutionId` / `revertedByExecutionId` 双向追溯。
+
+- **快照来源**：执行产生的 `object.created` / `object.updated` / `object.archived` 审计（含完整 `before` / `after`），以及执行结果中的 `createLink` / `deleteLink` 规则。创建的对象会被归档，被归档的对象会被恢复，被修改的对象恢复原值。
+- **Revision 守卫**：只有当对象当前 revision 仍等于原执行产生的 revision 时才可撤销；若之后又被修改，`revert-plan` 会列出冲突，`revert` 返回 `REVERT_REVISION_CONFLICT`。`force=true` 可强制用原值覆盖。
+- **边界**：已投递的外部副作用（outbox / Webhook）不会自动撤回；这与补偿语义一致。撤销本身会写对象审计、outbox 与 `action.reverted` 审计。
+- **幂等**：`POST .../revert` 需要 `Idempotency-Key`，同键重放返回同一撤销执行；已撤销的执行再次撤销返回 `REVERT_ALREADY_EXISTS`。
+- **API**：`GET /api/v1/projects/{id}/action-executions/{executionId}/revert-plan?force=...`（只读预览）、`POST .../{executionId}/revert`（body：`reason`、`force`）。
+
+执行详情页的「撤销」面板会展示可撤销对象/关系数、冲突详情、原因输入与强制开关；撤销完成后跳转到新生成的撤销执行详情。
+
+![执行详情与通用撤销](./images/82-action-revert.png)
+
 ## 函数驱动动作与自动化触发
 
 动作规则除了声明式赋值，还可以调用**命名函数**（[03](./03-ontology-modeling.md)）：`{"type": "function", "function": "...", "inputs": {...}}`。函数返回的对象编辑会被展开为已有规则，**与人工提交共用同一事务、角色门、审批、幂等与审计**；高风险动作不会因为由函数或自动化触发而绕过人工审批。

@@ -5,6 +5,7 @@ import { Badge, PageHeader, Panel, StatusBadge } from "@/components/ontology/ui"
 import { ApprovalDecisionButtons } from "@/components/ontology/actions/ApprovalDecisionButtons";
 import { CompensateButton } from "@/components/ontology/actions/CompensateButton";
 import { OutboxReplayButton } from "@/components/ontology/actions/OutboxReplayButton";
+import { RevertButton } from "@/components/ontology/actions/RevertButton";
 import {
   ApprovalSlaBadges,
   ApprovalStageList,
@@ -329,6 +330,27 @@ export default async function ExecutionDetailPage({
                 />
               </div>
             ) : null}
+          </Panel>
+
+          <Panel>
+            <h3 className="text-base font-semibold">撤销</h3>
+            {execution.revertsExecutionId ? (
+              <p className="mt-3 text-sm text-ink/50">
+                本执行是一次通用撤销，原执行：
+                <Link
+                  href={`${basePath}/actions/executions/${execution.revertsExecutionId}`}
+                  className="ml-1 font-mono text-[11px] text-accent underline-offset-2 hover:underline"
+                >
+                  {execution.revertsExecutionId}
+                </Link>
+              </p>
+            ) : null}
+            <RevertButton
+              projectId={context.project.id}
+              executionId={execution.id}
+              status={execution.status}
+              revertedByExecutionId={execution.revertedByExecutionId ?? null}
+            />
           </Panel>
 
           <Panel>

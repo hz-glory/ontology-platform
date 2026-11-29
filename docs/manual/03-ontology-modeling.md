@@ -334,6 +334,19 @@ spec:
 
 发布前可查看 **diff 对比**：按对象/关系/动作分组列出新增、删除、变更（属性级展开），破坏性变更（删除被引用的类型、修改主键等）会被实例感知检查拦截。
 
+## 本体分支与 delta 合并（FDE）
+
+FDE 可从任意**已发布版本**拉出工作分支，在分支上独立编辑 draft，而主 draft 继续演进。合并时做三方比较（基线 → 主线、基线 → 分支）：只改一方的字段自动合并；两边改了**同一字段**则记为冲突，必须显式选择策略后才能合并。
+
+- **分支生命周期**：`active` → `merged` / `discarded`；每个分支有独立 revision，写入时用 `If-Match` 防并发覆盖。
+- **冲突策略**：`safe`（有冲突拒绝合并）、`branch-wins`（冲突以分支为准）、`main-wins`（冲突以主线为准）。
+- **API**：`GET/POST /api/v1/projects/{id}/ontology/branches`；`GET /.../branches/{branchId}/draft`、`PUT .../draft`（If-Match）；`POST .../validate`；`GET .../merge-plan?strategy=...`；`POST .../merge`（If-Match 主 draft revision）；`DELETE .../{branchId}`。
+- **合并后仍需发布**：分支合并只更新主 draft，数据兼容性校验、客户确认与 `publish` 走既有发布流程。
+
+分支 draft 通过 API 以配置方式编辑（读取 pack → 修改 → PUT 回写）；Web 的「Ontology · 分支」页提供分支列表、合并分析与冲突处理入口，支持 `?branch=<id>` 深链接。
+
+![本体分支与合并](./images/81-ontology-branches.png)
+
 ## 发布与版本
 
 - **draft → publish**：一键发布生成不可变版本（version 递增），运行时读取的是已发布索引。

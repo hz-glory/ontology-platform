@@ -442,6 +442,8 @@ export type ActionExecution = {
   compensatedByExecutionId: string | null;
   compensationReason: string | null;
   compensation: ActionCompensationEligibility | null;
+  revertsExecutionId: string | null;
+  revertedByExecutionId: string | null;
 };
 
 export type ActionBatchFailure = {

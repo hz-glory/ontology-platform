@@ -32,6 +32,15 @@
 
 ### 本轮已完成
 
+- **N2 本体分支/delta 合并 + 动作通用 revert（2026-11-29，复审后第二批）**：
+  - 迁移 **0037_ontology_branches**（分支快照、基线版本、独立 revision、状态）与 **0038_action_reverts**（执行到 revert 执行的关联）。
+  - 新增 core `ontology/branching.py`：三方 diff 合并引擎，按 `(collection, apiName, fieldPath)` 检测冲突，支持 `safe` / `branch-wins` / `main-wins`；`OntologyBranchService` 提供创建/编辑/校验/合并计划/合并/丢弃，写审计并带 If-Match revision。
+  - 新增 `RevertService`：从执行审计快照重建 before 状态，对对象做恢复/归档/回写并对关系做反向操作，生成新的 `system:revert` 执行（幂等、双向追溯、revision 守卫 + force、副作用不回滚）；执行视图暴露 `revertsExecutionId` / `revertedByExecutionId`。
+  - API 新增 8 个路径 / 11 个操作（分支 7 + revert 2 + 已有执行视图字段），OpenAPI **188 paths / 228 operations**；快照刷新到 `0038`。
+  - Web：Ontology 导航新增「分支」页（`BranchWorkbench`，支持 `?branch=` 深链接）；执行详情页新增撤销面板（`RevertButton`，只读计划 + 原因 + force）。
+  - **手册同步**：03 章新增「本体分支与 delta 合并」+ 截图 **81**；05 章新增「通用撤销」+ 截图 **82**；09 章新增端点行；09/10/README 计数改为 188/228；README 03/05 描述补充。
+  - **验证**：新增 7 core + 5 分支 PG + 3 revert PG + 3 API 测试；全量 **812 passed**；ruff/mypy（153 files）/ schema / alembic check / web typecheck / web build 全绿。实拍截图后临时分支已丢弃、临时对象已通过 revert 恢复。
+
 - **N1 附件 Web 闭环与预览（2026-11-29，复审后第一批）**：
   - 新增 `ObjectAttachmentsPanel` 客户端组件并接入对象详情页右栏：列表、选择即上传、图片缩略图、图片/PDF 模态预览、下载、二次确认删除；按会话角色隐藏上传/删除入口（开发模式保留入口，由 API 执行角色门）。
   - 下载端点新增 `?inline=1`，以 `Content-Disposition: inline` 服务预览；上传非法文件类型由 ValueError 转为 `ATTACHMENT_INVALID` 400；BFF 代理对图片/PDF 改为流式转发。
@@ -2824,7 +2833,8 @@ npm run build
 **复审后批次（2026-11-29；基线见 `docs/ontology-platform-parity-review-2026-11-29.md`）**
 
 - [x] 对象附件后端（迁移 0036 + `AttachmentService` + 4 端点，全量 791 passed，快照 0036）
-- [x] N1 附件 Web 闭环与预览（2026-11-29：上传/缩略图/图片与 PDF 预览/下载/删除 + 角色门 + inline 预览参数 + 400 错误码，全量 794 passed；截图 80 待补拍）
+- [x] N1 附件 Web 闭环与预览（2026-11-29：上传/缩略图/图片与 PDF 预览/下载/删除 + 角色门 + inline 预览参数 + 400 错误码，全量 794 passed；截图 80）
+- [x] N2 本体分支/delta 合并 + 动作通用 revert（2026-11-29：三方合并引擎 + 冲突策略 + FDE 分支工作台 + 执行前快照 revert + revision 守卫/force + 截图 81/82，全量 812 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

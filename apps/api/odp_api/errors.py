@@ -18,6 +18,7 @@ from odp_db.api_key_service import ApiKeyServiceError
 from odp_db.auth_service import AuthServiceError
 from odp_db.notification_service import NotificationServiceError
 from odp_db.ontology_service import OntologyServiceError
+from odp_db.revert_service import RevertServiceError
 from odp_db.saml_service import SamlError
 from odp_db.scim_service import ScimError
 from odp_db.support_grant_service import SupportGrantError
@@ -76,6 +77,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AuthServiceError, auth_service_error_handler)
     app.add_exception_handler(ApiKeyServiceError, auth_service_error_handler)
     app.add_exception_handler(OntologyServiceError, ontology_service_error_handler)
+    app.add_exception_handler(RevertServiceError, revert_service_error_handler)
     app.add_exception_handler(NotificationServiceError, notification_error_handler)
     app.add_exception_handler(SupportGrantError, support_grant_error_handler)
     app.add_exception_handler(WebhookServiceError, webhook_error_handler)
@@ -126,6 +128,17 @@ async def authorization_error_handler(request: Request, exc: Exception) -> JSONR
 
 async def ontology_service_error_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, OntologyServiceError)
+    return _error_response(
+        request,
+        status_code=exc.status_code,
+        code=exc.code,
+        message=exc.message,
+        details=exc.details,
+    )
+
+
+async def revert_service_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RevertServiceError)
     return _error_response(
         request,
         status_code=exc.status_code,

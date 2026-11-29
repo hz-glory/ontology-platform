@@ -733,6 +733,8 @@ class ActionExecutionView:
     compensated_by_execution_id: uuid.UUID | None = None
     compensation_reason: str | None = None
     compensation: dict[str, Any] | None = None
+    reverts_execution_id: uuid.UUID | None = None
+    reverted_by_execution_id: uuid.UUID | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -761,6 +763,16 @@ class ActionExecutionView:
             ),
             "compensationReason": self.compensation_reason,
             "compensation": copy.deepcopy(self.compensation),
+            "revertsExecutionId": (
+                str(self.reverts_execution_id)
+                if self.reverts_execution_id is not None
+                else None
+            ),
+            "revertedByExecutionId": (
+                str(self.reverted_by_execution_id)
+                if self.reverted_by_execution_id is not None
+                else None
+            ),
         }
 
 
@@ -3945,6 +3957,12 @@ class ActionService:
             .order_by(ActionExecution.created_at.desc())
             .limit(1)
         )
+        reverted_by_id = self.session.scalar(
+            select(ActionExecution.id)
+            .where(ActionExecution.reverts_execution_id == execution.id)
+            .order_by(ActionExecution.created_at.desc())
+            .limit(1)
+        )
         return ActionExecutionView(
             id=execution.id,
             action_type=execution.action_type,
@@ -3963,6 +3981,8 @@ class ActionService:
             compensated_by_execution_id=compensated_by_id,
             compensation_reason=execution.compensation_reason,
             compensation=self._compensation_eligibility(execution, compensated_by_id),
+            reverts_execution_id=execution.reverts_execution_id,
+            reverted_by_execution_id=reverted_by_id,
         )
 
     def _requested_audit(

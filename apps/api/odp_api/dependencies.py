@@ -39,12 +39,14 @@ from odp_db.object_service import ObjectService
 from odp_db.object_set_service import ObjectSetService
 from odp_db.object_view_service import ObjectViewService
 from odp_db.oidc_service import OidcService
+from odp_db.ontology_branch_service import OntologyBranchService
 from odp_db.ontology_service import OntologyService
 from odp_db.outbox_service import OutboxService
 from odp_db.overlay_service import OverlayService
 from odp_db.project_service import ProjectService
 from odp_db.quality_service import QualityService
 from odp_db.query_service import QueryService
+from odp_db.revert_service import RevertService
 from odp_db.scenario_service import ScenarioService
 from odp_db.sdk_service import SDKService
 from odp_db.search_service import SearchService
@@ -96,6 +98,12 @@ def get_ontology_service(
     return OntologyService(session)
 
 
+def get_ontology_branch_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> OntologyBranchService:
+    return OntologyBranchService(session)
+
+
 def get_object_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> ObjectService:
@@ -106,6 +114,12 @@ def get_action_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> ActionService:
     return ActionService(session)
+
+
+def get_revert_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> RevertService:
+    return RevertService(session)
 
 
 def get_import_service(
@@ -381,8 +395,12 @@ def parse_if_match(value: str | None, *, minimum: int = 1) -> int | None:
 SessionDep = Annotated[Session, Depends(get_session)]
 PrincipalDep = Annotated[Principal, Depends(get_principal)]
 OntologyServiceDep = Annotated[OntologyService, Depends(get_ontology_service)]
+OntologyBranchServiceDep = Annotated[
+    OntologyBranchService, Depends(get_ontology_branch_service)
+]
 ObjectServiceDep = Annotated[ObjectService, Depends(get_object_service)]
 ActionServiceDep = Annotated[ActionService, Depends(get_action_service)]
+RevertServiceDep = Annotated[RevertService, Depends(get_revert_service)]
 ImportServiceDep = Annotated[ImportService, Depends(get_import_service)]
 IntegrationServiceDep = Annotated[IntegrationService, Depends(get_integration_service)]
 OutboxServiceDep = Annotated[OutboxService, Depends(get_outbox_service)]

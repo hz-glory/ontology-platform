@@ -370,6 +370,8 @@ class ActionExecutionResponse(ApiModel):
     compensated_by_execution_id: uuid.UUID | None = None
     compensation_reason: str | None = None
     compensation: ActionCompensationEligibilityResponse | None = None
+    reverts_execution_id: uuid.UUID | None = None
+    reverted_by_execution_id: uuid.UUID | None = None
 
 
 class ActionBatchFailureResponse(ApiModel):

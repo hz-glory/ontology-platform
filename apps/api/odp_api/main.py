@@ -39,12 +39,14 @@ from odp_api.routers import (
     object_views,
     objects,
     ontology,
+    ontology_branches,
     outbox,
     overlay,
     projects,
     publish_proposals,
     quality,
     queries,
+    reverts,
     saml,
     scenarios,
     scim,
@@ -124,6 +126,11 @@ OPENAPI_TAGS = [
     {"name": "timeseries", "description": "Range-filtered time-series points on object properties."},
     {"name": "events", "description": "Time-ordered timelines of linked, timestamped objects."},
     {"name": "overlay", "description": "L2/L3 semantic overlay plan and apply."},
+    {
+        "name": "ontology-branches",
+        "description": "Ontology branches with three-way delta merge and conflict detection.",
+    },
+    {"name": "action-reverts", "description": "General revert of action submissions."},
     {"name": "attachments", "description": "Object file attachments (media and documents)."},
     {"name": "development", "description": "Development-only helpers (seed web context). Disabled outside AUTH_MODE=dev."},
 ]
@@ -173,6 +180,7 @@ def create_app() -> FastAPI:
     app.include_router(notifications.router)
     app.include_router(delegations.router)
     app.include_router(ontology.router)
+    app.include_router(ontology_branches.router)
     app.include_router(publish_proposals.router)
     app.include_router(objects.router)
     app.include_router(object_sets.router)
@@ -192,6 +200,7 @@ def create_app() -> FastAPI:
     app.include_router(kpis.router)
     app.include_router(actions.router)
     app.include_router(executions.router)
+    app.include_router(reverts.router)
     app.include_router(groups.router)
     app.include_router(imports.router)
     app.include_router(integrations.router)

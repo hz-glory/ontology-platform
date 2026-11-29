@@ -19,6 +19,7 @@ const tabs = [
   { label: "设计", segment: "designer" },
   { label: "编辑", segment: "editor" },
   { label: "版本", segment: "versions" },
+  { label: "分支", segment: "branches" },
   { label: "待发布提案", segment: "proposals" },
   { label: "模型与用量", segment: "model-ops" },
   { label: "评测", segment: "eval" },

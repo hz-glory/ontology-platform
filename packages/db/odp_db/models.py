@@ -228,6 +228,45 @@ class OntologyVersion(TimestampMixin, Base):
     )
 
 
+class OntologyBranch(TimestampMixin, Base):
+    """An FDE working branch of the ontology, based on a published version."""
+
+    __tablename__ = "ontology_branches"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active', 'merged', 'discarded')",
+            name="ck_ontology_branches_status",
+        ),
+        CheckConstraint("base_version >= 1", name="ck_ontology_branches_base_version"),
+        CheckConstraint("revision >= 1", name="ck_ontology_branches_revision"),
+        UniqueConstraint("project_id", "slug", name="uq_ontology_branches_project_slug"),
+        Index("ix_ontology_branches_project_status", "project_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    slug: Mapped[str] = mapped_column(String(100), nullable=False)
+    base_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    schema_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="active", server_default="active"
+    )
+    created_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    updated_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    merged_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
 class OntologyPublishProposal(TimestampMixin, Base):
     """Immutable FDE draft snapshot awaiting customer publish decision."""
 
@@ -767,6 +806,10 @@ class ActionExecution(TimestampMixin, Base):
             "ix_action_executions_compensates",
             "compensates_execution_id",
         ),
+        Index(
+            "ix_action_executions_reverts",
+            "reverts_execution_id",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
@@ -815,6 +858,11 @@ class ActionExecution(TimestampMixin, Base):
         nullable=True,
     )
     compensation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reverts_execution_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("action_executions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
 
 class ActionApproval(TimestampMixin, Base):
