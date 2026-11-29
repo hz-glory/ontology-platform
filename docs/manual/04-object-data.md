@@ -23,6 +23,12 @@
 
 ![多值分面](./images/26-facet-array.png)
 
+## 对象附件（文件与媒体）
+
+对象可挂附件：质检照片、图纸、供应商证书、验收单等。API 提供 `GET/POST /api/v1/projects/{id}/objects/{type}/{primaryKey}/attachments`（列表 / 上传）与 `GET/DELETE /api/v1/projects/{id}/attachments/{attachmentId}`（下载 / 删除）。上传要求 operator+ 角色，下载对所有成员开放；文件存于服务端的 `ODP_ATTACHMENT_DIR`（默认 `var/attachments`，按租户/项目分目录），默认单文件上限 20 MB，仅允许常见图片 / PDF / 文本类型。每次上传写 `attachment.uploaded` 审计（含 SHA-256 摘要），删除即时移除文件与元数据。
+
+附件与对象一起被租户边界与角色门约束；它们不改变对象本体数据，但可作为质量/审计证据在调查时引用。
+
 ## 事件时间线
 
 对象详情页的时间线由 `GET /api/v1/projects/{id}/objects/{type}/{primaryKey}/timeline` 提供：沿关系一跳读取关联对象，挑出带时间戳字段者（如 `requestedAt`、`decidedAt`、`createdAt`），按时间倒序展示关系类型、方向与对象引用。支持 `from` / `to` 范围与 `limit`。它回答"这个订单/批次发生过什么"，与审计中心（谁改了记录）互补。

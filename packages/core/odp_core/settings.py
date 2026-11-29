@@ -88,6 +88,8 @@ class Settings(BaseSettings):
     # CSV imports. Files are written through the storage adapter; the local
     # adapter is used until the S3/MinIO adapter is wired for a deployed stack.
     import_storage_dir: str = "var/imports"
+    attachment_storage_dir: str = "var/attachments"
+    attachment_max_bytes: int = 20 * 1024 * 1024
     import_max_bytes: int = Field(default=100 * 1024 * 1024, gt=0)
     import_max_rows: int = Field(default=100_000, gt=0)
     import_page_size: int = Field(default=1000, ge=1, le=10_000)

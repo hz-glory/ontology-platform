@@ -19,6 +19,7 @@ from odp_db.action_service import ActionService
 from odp_db.agent_service import AgentService
 from odp_db.api_key_service import ApiKeyService
 from odp_db.approval_delegation_service import ApprovalDelegationService
+from odp_db.attachment_service import AttachmentService
 from odp_db.audit_retention_service import AuditRetentionService
 from odp_db.audit_service import AuditService
 from odp_db.auth_service import AuthService
@@ -228,6 +229,12 @@ def get_overlay_service(
     return OverlayService(session)
 
 
+def get_attachment_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> AttachmentService:
+    return AttachmentService(session)
+
+
 def get_object_view_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> ObjectViewService:
@@ -412,6 +419,7 @@ EntityResolutionServiceDep = Annotated[
 TimeSeriesServiceDep = Annotated[TimeSeriesService, Depends(get_timeseries_service)]
 EventServiceDep = Annotated[EventService, Depends(get_event_service)]
 OverlayServiceDep = Annotated[OverlayService, Depends(get_overlay_service)]
+AttachmentServiceDep = Annotated[AttachmentService, Depends(get_attachment_service)]
 ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]
 AuditRetentionServiceDep = Annotated[
     AuditRetentionService, Depends(get_audit_retention_service)
