@@ -35,7 +35,7 @@
 - **N1 附件 Web 闭环与预览（2026-11-29，复审后第一批）**：
   - 新增 `ObjectAttachmentsPanel` 客户端组件并接入对象详情页右栏：列表、选择即上传、图片缩略图、图片/PDF 模态预览、下载、二次确认删除；按会话角色隐藏上传/删除入口（开发模式保留入口，由 API 执行角色门）。
   - 下载端点新增 `?inline=1`，以 `Content-Disposition: inline` 服务预览；上传非法文件类型由 ValueError 转为 `ATTACHMENT_INVALID` 400；BFF 代理对图片/PDF 改为流式转发。
-  - **手册同步**：04 章补充 Web 界面操作与预览参数并修正环境变量名为 `ATTACHMENT_STORAGE_DIR`；09 章端点速查补充 inline 说明；README 04 章描述补充「Web 上传/预览/下载/删除」；复审文档 G1 标记为已关闭。截图 80 因当前环境无浏览器自动化暂缺，后续补拍。
+  - **手册同步**：04 章补充 Web 界面操作与预览参数并修正环境变量名为 `ATTACHMENT_STORAGE_DIR`；09 章端点速查补充 inline 说明；README 04 章描述补充「Web 上传/预览/下载/删除」；复审文档 G1 标记为已关闭。截图 **80 对象附件面板** 已用 headless Chrome（1440×1700）实拍：PO-00800 详情页右栏显示上传控件、缩略图与预览/下载/删除按钮；临时附件拍完已通过 API 删除，演示数据恢复干净。
   - **验证**：新增 3 项 API 契约测试（默认 attachment / inline 预览 / 非法类型 400）；全量 **794 passed**；ruff/mypy/web typecheck/build 全绿。无迁移/端点新增。
 
 - **对象附件 / 媒体（2026-11-29，新增功能轮）**：
