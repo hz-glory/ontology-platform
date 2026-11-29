@@ -53,7 +53,7 @@ API 遵循 **OpenAPI 3.1** 规范，当前 **180 个路径 / 217 个操作**全�
 | **时序点查询** | `GET /api/v1/projects/{id}/objects/{type}/{pk}/timeseries/{property}` | [03](./03-ontology-modeling.md) |
 | **事件时间线** | `GET /api/v1/projects/{id}/objects/{type}/{pk}/timeline` | [04](./04-object-data.md) |
 | **Overlay plan/apply** | `POST /api/v1/projects/{id}/ontology/overlay/plan`、`POST .../apply` | [03](./03-ontology-modeling.md) |
-| **对象附件** | `GET/POST /api/v1/projects/{id}/objects/{type}/{pk}/attachments`、`GET/DELETE /api/v1/projects/{id}/attachments/{attachmentId}` | [04](./04-object-data.md) |
+| **对象附件** | `GET/POST /api/v1/projects/{id}/objects/{type}/{pk}/attachments`、`GET/DELETE /api/v1/projects/{id}/attachments/{attachmentId}?inline=1`（预览用 inline，下载用默认 attachment） | [04](./04-object-data.md) |
 | **业务自动化定义** | `GET /api/v1/projects/{id}/automations` | [03](./03-ontology-modeling.md) |
 | **场景推演（只读）** | `POST /api/v1/projects/{id}/scenarios/preview` | [03](./03-ontology-modeling.md) |
 | **查询类型（SQL/聚合）** | `GET /api/v1/projects/{id}/queries`、`POST .../queries/{type}/run` | 本章下节 |

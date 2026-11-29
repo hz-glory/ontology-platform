@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **N1 附件 Web 闭环与预览（2026-11-29，复审后第一批）**：
+  - 新增 `ObjectAttachmentsPanel` 客户端组件并接入对象详情页右栏：列表、选择即上传、图片缩略图、图片/PDF 模态预览、下载、二次确认删除；按会话角色隐藏上传/删除入口（开发模式保留入口，由 API 执行角色门）。
+  - 下载端点新增 `?inline=1`，以 `Content-Disposition: inline` 服务预览；上传非法文件类型由 ValueError 转为 `ATTACHMENT_INVALID` 400；BFF 代理对图片/PDF 改为流式转发。
+  - **手册同步**：04 章补充 Web 界面操作与预览参数并修正环境变量名为 `ATTACHMENT_STORAGE_DIR`；09 章端点速查补充 inline 说明；README 04 章描述补充「Web 上传/预览/下载/删除」；复审文档 G1 标记为已关闭。截图 80 因当前环境无浏览器自动化暂缺，后续补拍。
+  - **验证**：新增 3 项 API 契约测试（默认 attachment / inline 预览 / 非法类型 400）；全量 **794 passed**；ruff/mypy/web typecheck/build 全绿。无迁移/端点新增。
+
 - **对象附件 / 媒体（2026-11-29，新增功能轮）**：
   - 迁移 **0036_object_attachments**（对象附件的租户/项目/对象归属、文件名/类型/大小/SHA-256/存储路径/上传者），刷新快照到 `0036`。
   - `AttachmentService` 与 4 个端点：列表、上传（operator+）、下载（member+）、删除（operator+）；本地磁盘按租户/项目分目录，默认 20 MB 上限与图片/PDF/文本白名单，上传写 `attachment.uploaded` 审计，删除同时移除文件与元数据。
@@ -2814,6 +2820,11 @@ npm run build
     - [x] R4-5b 事件时间线（2026-11-27：关联对象按时间排序 + API，全量 784 passed）
   - [x] R4-6 Overlay plan/apply（2026-11-27：L2/L3 补丁校验与合并，全量 788 passed；另存模板走既有本体导出）
   - [x] R4-7 敏感字段标记展示（2026-11-27：maskedFields API + Web 标记，全量 789 passed）
+
+**复审后批次（2026-11-29；基线见 `docs/ontology-platform-parity-review-2026-11-29.md`）**
+
+- [x] 对象附件后端（迁移 0036 + `AttachmentService` + 4 端点，全量 791 passed，快照 0036）
+- [x] N1 附件 Web 闭环与预览（2026-11-29：上传/缩略图/图片与 PDF 预览/下载/删除 + 角色门 + inline 预览参数 + 400 错误码，全量 794 passed；截图 80 待补拍）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

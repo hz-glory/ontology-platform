@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { ActionLauncher } from "@/components/ontology/actions/ActionLauncher";
 import { ArchiveObjectButton } from "@/components/ontology/data/ArchiveObjectButton";
+import { ObjectAttachmentsPanel } from "@/components/ontology/data/ObjectAttachmentsPanel";
 import { Badge, PageHeader, Panel } from "@/components/ontology/ui";
 import {
   fetchObjectAudit,
@@ -263,6 +264,15 @@ export default async function ObjectDetailPage({ params }: ObjectDetailPageProps
             <p className="mt-4 rounded-xl border border-dashed border-ink/10 px-3 py-2 text-xs leading-5 text-ink/40">
               执行前先预览参数与提交条件；需审批的动作会进入审批箱，审批通过后只执行一次。
             </p>
+          </Panel>
+
+          <Panel>
+            <ObjectAttachmentsPanel
+              projectId={context.project.id}
+              objectType={objectType.apiName}
+              primaryKey={object.primaryKey}
+              timezone={timezone}
+            />
           </Panel>
 
           <Panel>

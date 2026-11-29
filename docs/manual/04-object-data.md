@@ -25,7 +25,9 @@
 
 ## 对象附件（文件与媒体）
 
-对象可挂附件：质检照片、图纸、供应商证书、验收单等。API 提供 `GET/POST /api/v1/projects/{id}/objects/{type}/{primaryKey}/attachments`（列表 / 上传）与 `GET/DELETE /api/v1/projects/{id}/attachments/{attachmentId}`（下载 / 删除）。上传要求 operator+ 角色，下载对所有成员开放；文件存于服务端的 `ODP_ATTACHMENT_DIR`（默认 `var/attachments`，按租户/项目分目录），默认单文件上限 20 MB，仅允许常见图片 / PDF / 文本类型。每次上传写 `attachment.uploaded` 审计（含 SHA-256 摘要），删除即时移除文件与元数据。
+对象可挂附件：质检照片、图纸、供应商证书、验收单等。API 提供 `GET/POST /api/v1/projects/{id}/objects/{type}/{primaryKey}/attachments`（列表 / 上传）与 `GET/DELETE /api/v1/projects/{id}/attachments/{attachmentId}`（下载 / 删除）。下载端点支持 `?inline=1`，用于浏览器内预览；不带该参数时返回 `Content-Disposition: attachment` 强制下载。上传要求 operator+ 角色，下载/预览对所有成员开放；文件存于服务端的 `ATTACHMENT_STORAGE_DIR`（默认 `var/attachments`，按租户/项目分目录），默认单文件上限 20 MB，仅允许常见图片 / PDF / 文本类型。每次上传写 `attachment.uploaded` 审计（含 SHA-256 摘要），删除即时移除文件与元数据。
+
+**Web 界面**：打开任意对象详情页，右侧栏「附件与证据」面板即为附件的完整操作入口——选择文件即上传，图片显示缩略图，图片与 PDF 可点击「预览」在模态框中查看，所有附件均可「下载」；operator+ 角色额外显示「删除」（带二次确认）。界面通过 BFF 代理 `/api/backend/...` 调用附件 API，令牌不进入浏览器 JS。生产环境按会话角色隐藏上传/删除入口；开发模式保留入口并由 API 执行角色校验。
 
 附件与对象一起被租户边界与角色门约束；它们不改变对象本体数据，但可作为质量/审计证据在调查时引用。
 
