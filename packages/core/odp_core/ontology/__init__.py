@@ -9,6 +9,7 @@ from .diff import (
     ResourceDiff,
     diff_packs,
 )
+from .formatting import format_display_values
 from .loader import load_document, load_json_schema, validate_schema
 from .overlay import OverlayError, apply_overlay, plan_overlay
 from .results import Severity, ValidationIssue, ValidationResult, ValidationStage
@@ -45,6 +46,7 @@ __all__ = [
     "ValidationResult",
     "ValidationStage",
     "diff_packs",
+    "format_display_values",
     "example_pack_path",
     "find_template_conflicts",
     "find_template_overlap",

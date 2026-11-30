@@ -101,6 +101,20 @@ export type ObjectProperty = {
   sensitive?: boolean;
   classification?: string;
   default?: unknown;
+  valueType?: string;
+  valueFormatting?: string;
+  editOnly?: boolean;
+  conditionalFormatting?: Array<{ when: string; tone: string }>;
+  _valueTypeConfig?: {
+    apiName?: string;
+    baseType?: string;
+    unit?: string;
+    precision?: number;
+    scale?: number;
+    minimum?: number;
+    maximum?: number;
+    displayFormat?: string;
+  };
   derived?: {
     language?: string;
     expression?: string;
@@ -111,6 +125,35 @@ export type ObjectProperty = {
     [key: string]: unknown;
   };
 };
+
+export type TypeGroup = {
+  apiName: string;
+  displayName: string;
+  description?: string;
+  objectTypes: string[];
+};
+
+export type InterfaceView = {
+  apiName: string;
+  displayName: string;
+  description?: string;
+  properties: Array<{ apiName: string; displayName?: string; dataType?: DataType; required?: boolean }>;
+  implementers: string[];
+};
+
+export async function fetchInterfaces(projectId: string): Promise<InterfaceView[]> {
+  const payload = await requestJson<{ items: InterfaceView[] }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/interfaces`,
+  );
+  return payload.items ?? [];
+}
+
+export async function fetchTypeGroups(projectId: string): Promise<TypeGroup[]> {
+  const payload = await requestJson<{ items: TypeGroup[] }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/type-groups`,
+  );
+  return payload.items ?? [];
+}
 
 export type ObjectTypeConfig = {
   apiName: string;
@@ -514,6 +557,7 @@ export type ObjectEntry = {
   createdAt: string;
   updatedAt: string;
   maskedFields?: string[];
+  displayValues?: Record<string, { text?: string; tone?: string }>;
 };
 
 export type ObjectSummary = {

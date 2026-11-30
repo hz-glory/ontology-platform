@@ -273,7 +273,20 @@ spec:
       objectTypes: [Order, Supplier, Refund]
 ```
 
-成员必须是已声明的对象类型，否则发布时返回 `TYPE_GROUP_UNKNOWN_OBJECT`。分组随本体 diff、模板合并与 schema 导出一起流转；Web 导航的分组展示将在后续版本提供。
+成员必须是已声明的对象类型，否则发布时返回 `TYPE_GROUP_UNKNOWN_OBJECT`。分组随本体 diff、模板合并与 schema 导出一起流转。
+
+**运行时**：已发布分组通过 `GET /api/v1/projects/{id}/type-groups` 与 `GET .../type-groups/{apiName}` 提供；**Ontology · 对象类型**页按分组渲染卡片，未归类的类型单独列出。
+
+![按业务域分组的对象类型目录](./images/84-type-groups.png)
+
+## 接口契约与运行时（FDE）
+
+接口（`spec.interfaces`）定义对象类型必须满足的属性契约。发布时不仅校验接口名存在（`UNKNOWN_INTERFACE`），还校验实现者确实声明了契约属性、类型兼容（`INTERFACE_PROPERTY_TYPE_MISMATCH`；`enum` 满足 `string` 契约）、`required` 一致（`INTERFACE_PROPERTY_REQUIRED_MISMATCH`）、属性不缺失（`INTERFACE_PROPERTY_MISSING`）。
+
+- **接口对象集**：已发布接口写入接口索引（含实现者清单）。`GET /api/v1/projects/{id}/interfaces` 列出接口与实现者，`GET .../interfaces/{apiName}` 看契约详情，`GET .../interfaces/{apiName}/object-types` 取实现者类型及其属性映射。迁移前已发布的版本会自动从已发布 pack 回退推导，无需重建。
+- **Web**：Ontology 导航新增「接口」页，展示每个接口的属性契约、实现数量与实现对象类型入口。
+
+![接口与实现](./images/83-interfaces.png)
 
 ## 本体图谱
 

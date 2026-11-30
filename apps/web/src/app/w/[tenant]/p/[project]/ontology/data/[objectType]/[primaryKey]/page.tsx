@@ -199,9 +199,16 @@ export default async function ObjectDetailPage({ params }: ObjectDetailPageProps
                       {object.maskedFields?.includes(field.apiName) ? (
                         <Badge tone="danger">已隐藏</Badge>
                       ) : null}
+                      {field.derived ? <Badge tone="accent">派生</Badge> : null}
+                      {displayTone(object.displayValues?.[field.apiName]?.tone) ? (
+                        <Badge tone={displayTone(object.displayValues?.[field.apiName]?.tone)}>
+                          {displayToneLabel(object.displayValues?.[field.apiName]?.tone)}
+                        </Badge>
+                      ) : null}
                     </dt>
                     <dd className="mt-1.5 break-words text-sm text-ink/80">
-                      {formatObjectValue(object.data[field.apiName])}
+                      {object.displayValues?.[field.apiName]?.text ??
+                        formatObjectValue(object.data[field.apiName])}
                     </dd>
                   </div>
                 ))}
@@ -325,6 +332,19 @@ export default async function ObjectDetailPage({ params }: ObjectDetailPageProps
       </div>
     </div>
   );
+}
+
+function displayTone(tone?: string): "success" | "warning" | "danger" | "neutral" | undefined {
+  if (tone === "success" || tone === "warning" || tone === "danger" || tone === "neutral") {
+    return tone;
+  }
+  return undefined;
+}
+
+function displayToneLabel(tone?: string): string | undefined {
+  const resolved = displayTone(tone);
+  if (!resolved) return undefined;
+  return { success: "良好", warning: "警告", danger: "风险", neutral: "提示" }[resolved];
 }
 
 function MetaCard({

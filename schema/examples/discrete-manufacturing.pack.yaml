@@ -1624,7 +1624,6 @@ spec:
           displayName: Customer ID
           dataType: { type: string }
           required: true
-      interfaces: [LifecycleTracked]
       backing:
         kind: dataset
         ref: crm://crm/opportunity

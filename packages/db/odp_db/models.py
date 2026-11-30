@@ -315,6 +315,24 @@ class OntologyPublishProposal(TimestampMixin, Base):
     published_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
+class InterfaceIndex(Base):
+    """A published interface definition with its implementing object types."""
+
+    __tablename__ = "interface_index"
+    __table_args__ = (
+        PrimaryKeyConstraint("version_id", "api_name", name="pk_interface_index"),
+        Index("ix_interface_index_api_name", "api_name"),
+    )
+
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ontology_versions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    api_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+
+
 class ObjectTypeIndex(Base):
     """Query index derived from a published ontology version."""
 

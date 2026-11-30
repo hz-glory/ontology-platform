@@ -69,6 +69,15 @@ def _dig_path(root: Any, path: str | None) -> Any:
     return current
 
 
+def _data_type_compatible(expected: Any, actual: Any) -> bool:
+    """Whether an implementing property type satisfies an interface contract."""
+
+    if expected == actual:
+        return True
+    # An enum is a constrained string, so it satisfies a string contract.
+    return expected == "string" and actual == "enum"
+
+
 def validate_pack_semantics(pack: Any) -> ValidationResult:
     """Run semantic checks over an ontology pack."""
 
@@ -89,6 +98,16 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     queries = _dict_items(spec.get("queryTypes"))
     shared = _dict_items(spec.get("sharedPropertyTypes"))
     interfaces = _dict_items(spec.get("interfaces"))
+    interface_properties: dict[str, dict[str, dict[str, Any]]] = {}
+    for interface_item in interfaces:
+        interface_name = interface_item.get("apiName")
+        if not isinstance(interface_name, str):
+            continue
+        interface_properties[interface_name] = {
+            prop["apiName"]: prop
+            for prop in _dict_items(interface_item.get("properties"))
+            if isinstance(prop.get("apiName"), str)
+        }
     value_types = _dict_items(spec.get("valueTypes"))
     type_groups = _dict_items(spec.get("typeGroups"))
     functions = _dict_items(spec.get("functions"))
@@ -512,6 +531,11 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
             continue
         properties = _dict_items(obj.get("properties"))
         props = props_of(object_name)
+        property_map = {
+            prop["apiName"]: prop
+            for prop in properties
+            if isinstance(prop.get("apiName"), str)
+        }
 
         for duplicate_property in _duplicates(_api_names(properties)):
             issues.append(
@@ -763,6 +787,43 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                         path=f"ObjectType.{object_name}.interfaces",
                     )
                 )
+                continue
+            for contract_name, contract_prop in interface_properties.get(iface, {}).items():
+                actual = property_map.get(contract_name)
+                where = f"ObjectType.{object_name}.properties.{contract_name}"
+                if actual is None:
+                    issues.append(
+                        _issue(
+                            stage,
+                            "INTERFACE_PROPERTY_MISSING",
+                            f"{object_name}: interface {iface!r} requires property {contract_name!r}",
+                            path=where,
+                            suggestion=f"Declare {contract_name!r} on {object_name} or remove the interface reference.",
+                        )
+                    )
+                    continue
+                expected_type = (contract_prop.get("dataType") or {}).get("type")
+                actual_type = (actual.get("dataType") or {}).get("type")
+                if expected_type is not None and not _data_type_compatible(
+                    expected_type, actual_type
+                ):
+                    issues.append(
+                        _issue(
+                            stage,
+                            "INTERFACE_PROPERTY_TYPE_MISMATCH",
+                            f"{where}: interface {iface!r} expects dataType {expected_type!r}, found {actual_type!r}",
+                            path=where,
+                        )
+                    )
+                if contract_prop.get("required") is True and actual.get("required") is not True:
+                    issues.append(
+                        _issue(
+                            stage,
+                            "INTERFACE_PROPERTY_REQUIRED_MISMATCH",
+                            f"{where}: interface {iface!r} requires a required property",
+                            path=where,
+                        )
+                    )
 
         for property_def in properties:
             property_name = property_def.get("apiName")

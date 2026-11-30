@@ -54,6 +54,7 @@ from odp_core.enums import (
     ProjectStatus,
     Role,
 )
+from odp_core.ontology import format_display_values
 from odp_db.derived_sql import compile_derived_sql
 from odp_db.models import (
     AuditEvent,
@@ -383,6 +384,7 @@ class ObjectView:
     created_at: datetime
     updated_at: datetime
     masked_fields: tuple[str, ...] = ()
+    display_values: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @classmethod
     def from_record(cls, record: ObjectRecord) -> ObjectView:
@@ -413,6 +415,7 @@ class ObjectView:
             "deletedAt": _isoformat(self.deleted_at),
             "createdAt": _isoformat(self.created_at),
             "updatedAt": _isoformat(self.updated_at),
+            "displayValues": copy.deepcopy(self.display_values),
         }
 
     @classmethod
@@ -1427,6 +1430,18 @@ def apply_field_masking(
     return replace(view, masked_fields=masked)
 
 
+def apply_display_formatting(
+    view: ObjectView,
+    config: dict[str, Any],
+) -> ObjectView:
+    """Attach metadata-driven display hints without changing stored values."""
+
+    formatted = format_display_values(config, view.data)
+    if not formatted:
+        return view
+    return replace(view, display_values=formatted)
+
+
 def apply_view_derived(
     view: ObjectView,
     config: dict[str, Any],
@@ -2001,16 +2016,19 @@ class ObjectService:
         grouped = self._link_aggregate_values(project_id, rows, type_index)
         return ObjectPage(
             items=tuple(
-                apply_field_masking(
-                    apply_view_derived(
-                        ObjectView.from_record(row),
+                apply_display_formatting(
+                    apply_field_masking(
+                        apply_view_derived(
+                            ObjectView.from_record(row),
+                            type_index.config_json,
+                            link_values={
+                                key: values.get(row.id, []) for key, values in grouped.items()
+                            },
+                        ),
                         type_index.config_json,
-                        link_values={
-                            key: values.get(row.id, []) for key, values in grouped.items()
-                        },
+                        principal,
                     ),
                     type_index.config_json,
-                    principal,
                 )
                 for row in rows
             ),
@@ -2535,14 +2553,17 @@ class ObjectService:
             raise ObjectNotFound(object_type, primary_key)
         grouped = self._link_aggregate_values(project.id, (record,), type_index)
         link_values = {key: values.get(record.id, []) for key, values in grouped.items()}
-        return apply_field_masking(
-            apply_view_derived(
-                ObjectView.from_record(record),
+        return apply_display_formatting(
+            apply_field_masking(
+                apply_view_derived(
+                    ObjectView.from_record(record),
+                    type_index.config_json,
+                    link_values=link_values,
+                ),
                 type_index.config_json,
-                link_values=link_values,
+                principal,
             ),
             type_index.config_json,
-            principal,
         )
 
     def list_links(

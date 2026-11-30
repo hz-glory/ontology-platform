@@ -418,6 +418,7 @@ class ObjectResponse(ApiModel):
     created_at: datetime
     updated_at: datetime
     masked_fields: list[str] = Field(default_factory=list)
+    display_values: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
 class ObjectSummaryResponse(ApiModel):

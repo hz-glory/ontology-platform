@@ -26,7 +26,6 @@ export function ObjectTypeCard({
                 {detailHref ? (
                   <Link
                     href={detailHref}
-                    onClick={(event) => event.stopPropagation()}
                     className="text-lg font-semibold hover:text-accent"
                   >
                     {title}

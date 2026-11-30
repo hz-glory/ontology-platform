@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ObjectTypeCard } from "@/components/ontology/ObjectTypeCard";
 import { Badge, EmptyState, PageHeader } from "@/components/ontology/ui";
 import { TemplateBootstrap } from "@/components/ontology/TemplateBootstrap";
+import { fetchTypeGroups } from "@/lib/api";
 import { getDevContext, loadPublishedObjectTypes, ontologyBasePath } from "@/lib/ontology";
 
 export const dynamic = "force-dynamic";
@@ -14,8 +15,13 @@ type ObjectsPageProps = {
 export default async function ObjectsPage({ params }: ObjectsPageProps) {
   const { tenant, project } = await params;
   const context = await getDevContext(tenant, project);
-  const objectTypes = await loadPublishedObjectTypes(context.project.id);
+  const [objectTypes, typeGroups] = await Promise.all([
+    loadPublishedObjectTypes(context.project.id),
+    fetchTypeGroups(context.project.id).catch(() => []),
+  ]);
   const basePath = ontologyBasePath(context.tenant.slug, context.project.slug);
+  const groupedNames = new Set(typeGroups.flatMap((group) => group.objectTypes));
+  const ungrouped = objectTypes.filter((item) => !groupedNames.has(item.apiName));
 
   return (
     <div className="space-y-6">
@@ -40,14 +46,49 @@ export default async function ObjectsPage({ params }: ObjectsPageProps) {
           }
         />
       ) : (
-        <div className="space-y-3">
-          {objectTypes.map((objectType) => (
-            <ObjectTypeCard
-              key={objectType.apiName}
-              objectType={objectType}
-              detailHref={`${basePath}/objects/${encodeURIComponent(objectType.apiName)}`}
-            />
-          ))}
+        <div className="space-y-8">
+          {typeGroups.map((group) => {
+            const members = objectTypes.filter((item) => group.objectTypes.includes(item.apiName));
+            if (members.length === 0) return null;
+            return (
+              <section key={group.apiName}>
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-semibold">{group.displayName}</h3>
+                  <Badge tone="accent">{members.length}</Badge>
+                  <span className="font-mono text-[10px] text-ink/35">{group.apiName}</span>
+                </div>
+                {group.description ? (
+                  <p className="mb-3 text-xs leading-5 text-ink/50">{group.description}</p>
+                ) : null}
+                <div className="space-y-3">
+                  {members.map((objectType) => (
+                    <ObjectTypeCard
+                      key={objectType.apiName}
+                      objectType={objectType}
+                      detailHref={`${basePath}/objects/${encodeURIComponent(objectType.apiName)}`}
+                    />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+          {ungrouped.length > 0 ? (
+            <section>
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <h3 className="text-base font-semibold">未分组</h3>
+                <Badge>{ungrouped.length}</Badge>
+              </div>
+              <div className="space-y-3">
+                {ungrouped.map((objectType) => (
+                  <ObjectTypeCard
+                    key={objectType.apiName}
+                    objectType={objectType}
+                    detailHref={`${basePath}/objects/${encodeURIComponent(objectType.apiName)}`}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
         </div>
       )}
     </div>

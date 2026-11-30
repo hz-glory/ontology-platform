@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -387,6 +388,7 @@ def _object_response(view: ObjectView) -> ObjectResponse:
         created_at=view.created_at,
         updated_at=view.updated_at,
         masked_fields=list(view.masked_fields),
+        display_values=copy.deepcopy(view.display_values),
     )
 
 

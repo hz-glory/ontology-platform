@@ -32,6 +32,14 @@
 
 ### 本轮已完成
 
+- **N3 语义运行时补全（2026-11-30，复审后第三批）**：
+  - 接口契约校验：发布时检查实现者是否声明契约属性、dataType 兼容（`enum` 满足 `string`）、`required` 一致；新增 `INTERFACE_PROPERTY_MISSING` / `_TYPE_MISMATCH` / `_REQUIRED_MISMATCH`。修正 manufacturing 模板中 `Opportunity` 的无效接口引用。
+  - 接口运行时：迁移 **0039_interface_indexes**（发布时构建实现者清单），`SemanticRuntimeService` + 5 个端点（interfaces / detail / object-types、type-groups / detail）；迁移前已发布版本自动从 pack 回退推导。
+  - 属性显示格式化：core `format_display_values` 支持受控 token（`percent`/`decimal:N`/`currency:XXX`/`uppercase`/`lowercase`/unit/scale/金额结构）与受限 CEL 条件 tone；对象 API 新增 `displayValues`，Web 对象详情优先显示格式化文本与 tone/派生徽标。
+  - Web：Ontology 导航新增「接口」页（截图 **83**），对象类型目录按 typeGroups 分组（截图 **84**）；顺带修复 `ObjectTypeCard` 向 Client Component 传递 onClick 的运行时错误。
+  - **手册同步**：03 章新增接口契约与类型分组运行时 + 截图 83/84；04 章补充 displayValues 说明；09 章端点速查新增一行；09/10/README 计数改为 193/233；README 03/04 描述补充。
+  - **验证**：新增 7 core + 3 分支 PG + 3 API + 3 接口契约测试；全量 **824 passed**；ruff/mypy（156 files）/ schema / alembic / web typecheck / build 全绿。快照刷新到 `0039`，截图后 `make demo-reset` 恢复基线。
+
 - **N2 本体分支/delta 合并 + 动作通用 revert（2026-11-29，复审后第二批）**：
   - 迁移 **0037_ontology_branches**（分支快照、基线版本、独立 revision、状态）与 **0038_action_reverts**（执行到 revert 执行的关联）。
   - 新增 core `ontology/branching.py`：三方 diff 合并引擎，按 `(collection, apiName, fieldPath)` 检测冲突，支持 `safe` / `branch-wins` / `main-wins`；`OntologyBranchService` 提供创建/编辑/校验/合并计划/合并/丢弃，写审计并带 If-Match revision。
@@ -2835,6 +2843,7 @@ npm run build
 - [x] 对象附件后端（迁移 0036 + `AttachmentService` + 4 端点，全量 791 passed，快照 0036）
 - [x] N1 附件 Web 闭环与预览（2026-11-29：上传/缩略图/图片与 PDF 预览/下载/删除 + 角色门 + inline 预览参数 + 400 错误码，全量 794 passed；截图 80）
 - [x] N2 本体分支/delta 合并 + 动作通用 revert（2026-11-29：三方合并引擎 + 冲突策略 + FDE 分支工作台 + 执行前快照 revert + revision 守卫/force + 截图 81/82，全量 812 passed）
+- [x] N3 语义运行时补全（2026-11-30：接口契约校验 + 接口索引/对象集 + typeGroups 分组导航 + displayValues 格式化 + 截图 83/84，全量 824 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

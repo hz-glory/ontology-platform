@@ -50,6 +50,7 @@ from odp_core.ontology import (
 from odp_db.models import (
     ActionTypeIndex,
     AuditEvent,
+    InterfaceIndex,
     LinkTypeIndex,
     ObjectLink,
     ObjectRecord,
@@ -1262,11 +1263,32 @@ class OntologyService:
         self.session.execute(
             delete(ActionTypeIndex).where(ActionTypeIndex.version_id == version.id)
         )
+        self.session.execute(delete(InterfaceIndex).where(InterfaceIndex.version_id == version.id))
 
-        value_types = value_types_for(version.schema_json)
-        for item in spec.get("objectTypes") or []:
+        object_types = [
+            item
+            for item in (spec.get("objectTypes") or [])
+            if isinstance(item, dict) and isinstance(item.get("apiName"), str)
+        ]
+        for item in spec.get("interfaces") or []:
             if not isinstance(item, dict) or not isinstance(item.get("apiName"), str):
                 continue
+            config = copy.deepcopy(item)
+            config["implementers"] = sorted(
+                str(obj["apiName"])
+                for obj in object_types
+                if item["apiName"] in (obj.get("interfaces") or [])
+            )
+            self.session.add(
+                InterfaceIndex(
+                    version_id=version.id,
+                    api_name=item["apiName"],
+                    config_json=config,
+                )
+            )
+
+        value_types = value_types_for(version.schema_json)
+        for item in object_types:
             config = copy.deepcopy(item)
             for prop in config.get("properties") or []:
                 if not isinstance(prop, dict):

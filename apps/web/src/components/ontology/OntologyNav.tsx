@@ -13,6 +13,7 @@ const tabs = [
   { label: "指标", segment: "kpis" },
   { label: "集成", segment: "integrations" },
   { label: "对象类型", segment: "objects" },
+  { label: "接口", segment: "interfaces" },
   { label: "关系", segment: "links" },
   { label: "动作", segment: "actions" },
   { label: "执行日志", segment: "actions/executions" },

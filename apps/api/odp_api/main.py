@@ -53,6 +53,7 @@ from odp_api.routers import (
     sdk,
     search,
     semantic,
+    semantic_runtime,
     tenants,
     timeseries,
 )
@@ -104,6 +105,10 @@ OPENAPI_TAGS = [
     {"name": "queries", "description": "Published query types (inline SQL / aggregates) with guardrails."},
     {"name": "search", "description": "Cross-type global search across published schema and object instances."},
     {"name": "semantic-search", "description": "Vector-powered semantic search over objects."},
+    {
+        "name": "semantic-runtime",
+        "description": "Runtime interface object sets and type group navigation.",
+    },
     {"name": "mcp", "description": "Model Context Protocol tool registry for the agent runtime."},
     {"name": "agent", "description": "Copilot threads and streaming turns with tool traces, citations, and action proposals."},
     {"name": "auth", "description": "Registration, email verification, login, session refresh/revocation, invitations, and OIDC."},
@@ -208,6 +213,7 @@ def create_app() -> FastAPI:
     app.include_router(queries.router)
     app.include_router(search.router)
     app.include_router(semantic.router)
+    app.include_router(semantic_runtime.router)
     app.include_router(mcp.router)
     app.include_router(agent.router)
     app.include_router(auth.router)

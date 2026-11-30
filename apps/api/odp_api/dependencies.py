@@ -50,6 +50,7 @@ from odp_db.revert_service import RevertService
 from odp_db.scenario_service import ScenarioService
 from odp_db.sdk_service import SDKService
 from odp_db.search_service import SearchService
+from odp_db.semantic_runtime_service import SemanticRuntimeService
 from odp_db.session import get_session
 from odp_db.support_grant_service import SupportGrantService
 from odp_db.tenant_service import TenantService
@@ -120,6 +121,12 @@ def get_revert_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> RevertService:
     return RevertService(session)
+
+
+def get_semantic_runtime_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> SemanticRuntimeService:
+    return SemanticRuntimeService(session)
 
 
 def get_import_service(
@@ -401,6 +408,9 @@ OntologyBranchServiceDep = Annotated[
 ObjectServiceDep = Annotated[ObjectService, Depends(get_object_service)]
 ActionServiceDep = Annotated[ActionService, Depends(get_action_service)]
 RevertServiceDep = Annotated[RevertService, Depends(get_revert_service)]
+SemanticRuntimeServiceDep = Annotated[
+    SemanticRuntimeService, Depends(get_semantic_runtime_service)
+]
 ImportServiceDep = Annotated[ImportService, Depends(get_import_service)]
 IntegrationServiceDep = Annotated[IntegrationService, Depends(get_integration_service)]
 OutboxServiceDep = Annotated[OutboxService, Depends(get_outbox_service)]

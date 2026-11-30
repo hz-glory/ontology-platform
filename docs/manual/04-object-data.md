@@ -2,6 +2,8 @@
 
 对象（Object）是本体的数据实例。本章介绍对象浏览器、对象详情、搜索与分面、批量动作、CSV 导入与保存视图。
 
+对象读取（列表与详情）在原始 `data` 之外附带 `displayValues`：由属性元数据与值类型生成的展示提示，`text` 是直接可显示的字符串（单位后缀、`decimal:N`、`percent`、`currency:XXX`、金额结构 `{amount,currency}`），`tone` 来自受限 CEL 求值的 `conditionalFormatting`（`neutral/success/warning/danger`）。对象详情页优先显示 `displayValues.text`，并在属性标题旁显示 tone 徽标与「派生」标记。CSV 导出仍使用原始值，不受格式化影响。
+
 ## 对象浏览器
 
 **Ontology · 数据**：左侧对象类型列表，右侧该类型的实例表格。支持全文搜索、分页、排序：
