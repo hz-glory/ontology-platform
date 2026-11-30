@@ -218,7 +218,12 @@
         "value": { "type": "string" },
         "minimum": { "type": "number" },
         "maximum": { "type": "number" },
-        "severity": { "type": "string", "enum": ["error", "warning"], "default": "error" }
+        "severity": { "type": "string", "enum": ["error", "warning"], "default": "error" },
+        "enforcement": {
+          "type": "string",
+          "enum": ["warn", "block", "quarantine"],
+          "default": "warn"
+        }
       },
       "additionalProperties": false
     },

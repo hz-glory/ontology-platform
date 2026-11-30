@@ -132,6 +132,18 @@ flowchart TD
 
 窗口已过、执行未成功或已经发起过补偿时，面板会显示不可补偿原因，按钮不会出现——这些规则同时在服务端强制执行，绕过界面直接调 API 也会得到 `COMPENSATION_WINDOW_EXPIRED` / `COMPENSATION_NOT_AVAILABLE` 等稳定错误码。
 
+## 质量写入门禁与隔离区（N4）
+
+`spec.qualityRules` 支持 `enforcement`（`warn` / `block` / `quarantine`，默认 `warn`），把原先只读的质量评估变成真正的写入门禁。规则仍支持 `required`/`enum`/`regex`/`range`/`unique` 五种类型。
+
+- **warn**：仅在质量评估中报告，不阻塞写入（与既有行为兼容）。
+- **block**：写入时违反规则返回 `QUALITY_RULE_FAILED`（422），对象不会创建或改版本。统一作用于手工录入、CSV 导入、动作执行与集成同步的 `build_object_data` 校验点。
+- **quarantine**：违规载荷写入隔离区而不落库，手工写入返回 `QUALITY_QUARANTINED`（details 含 `quarantineId`）；导入与同步把该行记为 `QUALITY_QUARANTINED` 错误并继续处理其余行。
+
+**隔离区**：Ontology 导航「隔离区」页列出待处理记录、违规详情与原始数据，可修正后「重试写入」（走既有创建/更新语义与幂等键）或「丢弃」；API 为 `GET /api/v1/projects/{id}/quality/quarantine`、`GET .../quarantine/{quarantineId}`、`POST .../retry`、`POST .../discard`。所有隔离/重试/丢弃操作写审计。
+
+![质量隔离区](./images/85-quality-quarantine.png)
+
 ## 通用撤销（Revert）
 
 补偿（上一节）要求动作**预先声明**补偿动作；通用撤销则适用于任意成功执行：按审计中的执行前快照，把对象和关系恢复到原执行产生的状态，并生成一条**新的、受审计的** `system:revert` 执行。原执行不被改写，可通过 `revertsExecutionId` / `revertedByExecutionId` 双向追溯。

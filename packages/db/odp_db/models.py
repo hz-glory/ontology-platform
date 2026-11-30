@@ -586,6 +586,38 @@ class ObjectAttachment(Base):
     )
 
 
+class QualityQuarantine(TimestampMixin, Base):
+    """An object payload diverted by a quality gate instead of being written."""
+
+    __tablename__ = "quality_quarantine"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'resolved', 'discarded')",
+            name="ck_quality_quarantine_status",
+        ),
+        Index("ix_quality_quarantine_project_status", "project_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    object_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    primary_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    violations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending", server_default="pending"
+    )
+    created_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class ImportJob(TimestampMixin, Base):
     """A queued or completed CSV import task."""
 

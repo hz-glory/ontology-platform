@@ -74,6 +74,27 @@ spec:
 - `GET /api/v1/projects/{id}/entity-resolution` 列出规则；`GET .../{name}/duplicates` 返回按 matchKeys 分组的重复对象（含 revision 与来源值）。
 - `POST .../{name}/merge` 由 owner/admin 指定 `survivor` 与 `duplicates`：其余对象走既有软归档路径（幂等键 `merge:<rule>:<survivor>:<pk>`），并写 `entity.resolved` 审计。合并不物理删除，误合可通过归档恢复撤销。
 
+## CDC 变更流与文件/对象存储连接器
+
+**CDC changelog**：在数据集配置里声明 `cdc`，把带序列表的变更流折叠成每个主键的当前状态（保留序号最大的一条）：
+
+```json
+{
+  "cdc": {
+    "primaryKey": "event_id",
+    "orderColumn": "sequence",
+    "deleteColumn": "op",
+    "deleteValues": ["D", "DELETE"]
+  }
+}
+```
+
+`orderColumn` 默认取映射的 watermark 列；删除事件被转成 tombstone，走既有增量同步的软删除链路。CDC 映射必须声明 `tombstoneColumn`，否则校验返回 `CDC_TOMBSTONE_REQUIRED`。PostgreSQL 源会把 `deleteColumn` 加入读取列；REST/CSV 源在内存中折叠。
+
+**文件系统连接器**：CSV 连接的 `physicalRef` 支持 glob（如 `part-*.csv`），按文件名排序后合并读取，且限制在 `basePath` 内；`../` 与绝对路径仍被拒绝。
+
+**对象存储（HTTP）**：REST 连接指向对象存储的 HTTPS 公开/签名 URL 即可；数据集配置 `format: "csv"` 或 `"jsonl"` 时，服务端直接解析文本，不再要求 JSON `recordsPath`；`watermarkParam` 继续用于增量拉取。全部读取有 50 MB 上限。
+
 ## 数据质量评估
 
 FDE 可在 pack 的 `spec.qualityRules` 声明规则（必填、枚举、正则、区间、唯一，带 error/warning 严重级别），发布后调用 `GET /api/v1/projects/{id}/quality?limit=...` 对活动对象做只读扫描，得到每条规则的违规数与样例主键。这套检查与对象写入时的基础类型校验互补：写入拦截非法值，质量评估发现**已经进入系统的脏数据**（例如历史 CSV 导入的遗留值），便于在实施阶段清理。

@@ -32,6 +32,14 @@
 
 ### 本轮已完成
 
+- **N4 实时与连接器（2026-11-30，复审后第四批）**：
+  - **质量写入门禁**：`qualityRule.enforcement`（warn/block/quarantine）进入 pack schema；core `quality_gate` 统一评估；`build_object_data` 新增 `quality_rules` 并贯穿手工写入、CSV 导入、动作执行、集成同步四类路径，`block` 返回 `QUALITY_RULE_FAILED`。
+  - **隔离区**：迁移 **0040_quality_quarantine** + `QualityGateService` + 4 个端点（列表/详情/重试/丢弃）；手工写入返回 `QUALITY_QUARANTINED`（含 quarantineId），导入与同步把该行记为同名错误并继续；所有处置写审计。Web 新增「隔离区」页 + 截图 **85**。
+  - **CDC changelog**：数据集配置 `cdc`（主键/序号列/删除列/删除值）折叠变更流为当前状态，删除事件转 tombstone；PostgreSQL 读取列自动补齐，REST/CSV 内存折叠；映射缺少 tombstone 列返回 `CDC_TOMBSTONE_REQUIRED`。
+  - **连接器增强**：CSV 连接 `physicalRef` 支持 glob（限定 basePath 内）；REST/HTTP 数据集支持 `format: csv|jsonl` 直接解析对象存储文本（50 MB 上限）。
+  - **手册同步**：07 章新增 CDC/文件/对象存储连接器；05 章新增质量门禁与隔离区 + 截图 85；09 章端点速查新增一行；09/10/README 计数改为 197/237；README 05/07 描述补充。
+  - **验证**：新增 4 core + 3 PG + 1 API + 5 CDC/连接器测试；全量 **837 passed**；ruff/mypy（159 files）/ schema / alembic / web typecheck / build 全绿。快照刷新到 `0040`，截图后 `make demo-reset` 恢复基线。
+
 - **N3 语义运行时补全（2026-11-30，复审后第三批）**：
   - 接口契约校验：发布时检查实现者是否声明契约属性、dataType 兼容（`enum` 满足 `string`）、`required` 一致；新增 `INTERFACE_PROPERTY_MISSING` / `_TYPE_MISMATCH` / `_REQUIRED_MISMATCH`。修正 manufacturing 模板中 `Opportunity` 的无效接口引用。
   - 接口运行时：迁移 **0039_interface_indexes**（发布时构建实现者清单），`SemanticRuntimeService` + 5 个端点（interfaces / detail / object-types、type-groups / detail）；迁移前已发布版本自动从 pack 回退推导。
@@ -2844,6 +2852,7 @@ npm run build
 - [x] N1 附件 Web 闭环与预览（2026-11-29：上传/缩略图/图片与 PDF 预览/下载/删除 + 角色门 + inline 预览参数 + 400 错误码，全量 794 passed；截图 80）
 - [x] N2 本体分支/delta 合并 + 动作通用 revert（2026-11-29：三方合并引擎 + 冲突策略 + FDE 分支工作台 + 执行前快照 revert + revision 守卫/force + 截图 81/82，全量 812 passed）
 - [x] N3 语义运行时补全（2026-11-30：接口契约校验 + 接口索引/对象集 + typeGroups 分组导航 + displayValues 格式化 + 截图 83/84，全量 824 passed）
+- [x] N4 实时与连接器（2026-11-30：质量门禁 block/quarantine + 隔离区重试/丢弃 + CDC changelog 折叠 + CSV glob/HTTP CSV/JSONL + 截图 85，全量 837 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

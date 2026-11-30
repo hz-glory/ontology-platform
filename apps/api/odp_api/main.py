@@ -45,6 +45,7 @@ from odp_api.routers import (
     projects,
     publish_proposals,
     quality,
+    quality_gate,
     queries,
     reverts,
     saml,
@@ -127,6 +128,7 @@ OPENAPI_TAGS = [
     {"name": "impact", "description": "Publish-time blast-radius analysis for ontology changes."},
     {"name": "sdk", "description": "Generated typed TS/Python clients from the published ontology."},
     {"name": "quality", "description": "Read-only data-quality assessment against declared rules."},
+    {"name": "quality-gate", "description": "Quarantine review and retry for rejected object writes."},
     {"name": "entity-resolution", "description": "Duplicate detection and governed merges."},
     {"name": "timeseries", "description": "Range-filtered time-series points on object properties."},
     {"name": "events", "description": "Time-ordered timelines of linked, timestamped objects."},
@@ -195,6 +197,7 @@ def create_app() -> FastAPI:
     app.include_router(timeseries.router)
     app.include_router(entity_resolution.router)
     app.include_router(quality.router)
+    app.include_router(quality_gate.router)
     app.include_router(sdk.router)
     app.include_router(impact.router)
     app.include_router(scenarios.router)

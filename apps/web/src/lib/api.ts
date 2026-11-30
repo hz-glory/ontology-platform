@@ -126,6 +126,32 @@ export type ObjectProperty = {
   };
 };
 
+export type QuarantineRecord = {
+  id: string;
+  objectType: string;
+  primaryKey: string | null;
+  data: Record<string, unknown>;
+  violations: Array<{
+    rule: string;
+    property: string;
+    kind: string;
+    message: string;
+    enforcement: string;
+  }>;
+  source: string;
+  status: "pending" | "resolved" | "discarded";
+  createdBy: string;
+  createdAt: string;
+  resolvedAt: string | null;
+};
+
+export async function fetchQuarantine(projectId: string): Promise<QuarantineRecord[]> {
+  const payload = await requestJson<{ items: QuarantineRecord[] }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/quality/quarantine?status=pending`,
+  );
+  return payload.items ?? [];
+}
+
 export type TypeGroup = {
   apiName: string;
   displayName: string;

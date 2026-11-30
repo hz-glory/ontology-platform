@@ -54,7 +54,7 @@ from odp_core.enums import (
     ProjectStatus,
     Role,
 )
-from odp_core.ontology import format_display_values
+from odp_core.ontology import evaluate_write_quality, format_display_values
 from odp_db.derived_sql import compile_derived_sql
 from odp_db.models import (
     AuditEvent,
@@ -73,6 +73,7 @@ from odp_db.ontology_service import (
     OntologyServiceError,
     ProjectNotFound,
 )
+from odp_db.quality_gate_service import quarantine_payload
 
 _NUMERIC_PATTERN = re.compile(r"-?\d+(?:\.\d+)?")
 _JSON_SCALARS = (str, int, float, bool)
@@ -155,6 +156,23 @@ class ObjectValidationFailed(ObjectServiceError):
             details=[issue.to_dict() for issue in issues],
         )
         self.issues = issues
+
+
+class QualityQuarantined(ObjectServiceError):
+    code = "QUALITY_QUARANTINED"
+    status_code = 422
+
+    def __init__(self, quarantine_id: uuid.UUID, violations: list[Any]) -> None:
+        super().__init__(
+            "object was diverted to quality quarantine",
+            details=[
+                {
+                    "quarantineId": str(quarantine_id),
+                    "violations": [violation.to_dict() for violation in violations],
+                }
+            ],
+        )
+        self.quarantine_id = quarantine_id
 
 
 class IdempotencyConflict(ObjectServiceError):
@@ -1818,6 +1836,18 @@ def _validate_value(
         issues.append(_issue(path, "UNKNOWN_DATA_TYPE", f"unsupported data type: {type_name}"))
 
 
+def quality_rules_for(version: Any) -> list[dict[str, Any]]:
+    """Declared quality rules from a published ontology version."""
+
+    if version is None:
+        return []
+    spec = version.schema_json.get("spec")
+    if not isinstance(spec, dict):
+        return []
+    rules = spec.get("qualityRules")
+    return [rule for rule in rules if isinstance(rule, dict)] if isinstance(rules, list) else []
+
+
 def build_object_data(
     config: dict[str, Any],
     shared_types: dict[str, dict[str, Any]],
@@ -1825,6 +1855,7 @@ def build_object_data(
     *,
     existing: dict[str, Any] | None = None,
     allow_form_hidden: bool = False,
+    quality_rules: Sequence[dict[str, Any]] = (),
 ) -> tuple[dict[str, Any], list[ObjectValidationIssue]]:
     """Merge defaults and validate object data.
 
@@ -1958,6 +1989,18 @@ def build_object_data(
         value_type_config = property_config.get("_valueTypeConfig")
         if isinstance(value_type_config, dict):
             _validate_value_type(value, value_type_config, f"data.{name}", issues)
+
+    for violation in evaluate_write_quality(
+        quality_rules, str(config.get("apiName") or ""), data
+    ):
+        if violation.enforcement == "block":
+            issues.append(
+                ObjectValidationIssue(
+                    path=f"data.{violation.property}",
+                    code="QUALITY_RULE_FAILED",
+                    message=f"{violation.rule}: {violation.message}",
+                )
+            )
 
     return data, issues
 
@@ -2665,6 +2708,37 @@ class ObjectService:
     # Writes
     # ------------------------------------------------------------------
 
+    def _quarantine_if_needed(
+        self,
+        project: Project,
+        principal: Principal,
+        object_type: str,
+        data: dict[str, Any],
+        quality_rules: Sequence[dict[str, Any]],
+        *,
+        primary_key: str | None = None,
+        source: str = "manual",
+    ) -> None:
+        violations = [
+            violation
+            for violation in evaluate_write_quality(quality_rules, object_type, data)
+            if violation.enforcement == "quarantine"
+        ]
+        if not violations:
+            return
+        row = quarantine_payload(
+            self.session,
+            project,
+            principal,
+            object_type=object_type,
+            data=data,
+            violations=violations,
+            source=source,
+            primary_key=primary_key,
+            commit=True,
+        )
+        raise QualityQuarantined(row.id, violations)
+
     def create_object(
         self,
         project_id: uuid.UUID,
@@ -2699,7 +2773,20 @@ class ObjectService:
             type_index = self._object_type_index(version, object_type)
             self._require_risk_role(principal, type_index.config_json)
             shared_types = self._shared_types(version)
-            validated, issues = build_object_data(type_index.config_json, shared_types, data)
+            self._quarantine_if_needed(
+                project,
+                principal,
+                object_type,
+                data,
+                quality_rules_for(version),
+                primary_key=str(data.get(type_index.primary_key)) if type_index.primary_key else None,
+            )
+            validated, issues = build_object_data(
+                type_index.config_json,
+                shared_types,
+                data,
+                quality_rules=quality_rules_for(version),
+            )
             if issues:
                 raise ObjectValidationFailed(issues)
 
@@ -2791,11 +2878,20 @@ class ObjectService:
                 ObjectView.from_record(record),
                 type_index.config_json,
             )
+            self._quarantine_if_needed(
+                project,
+                principal,
+                object_type,
+                {**record.data, **data},
+                quality_rules_for(version),
+                primary_key=primary_key,
+            )
             validated, issues = build_object_data(
                 type_index.config_json,
                 shared_types,
                 data,
                 existing=record.data,
+                quality_rules=quality_rules_for(version),
             )
             if issues:
                 raise ObjectValidationFailed(issues)

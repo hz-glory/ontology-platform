@@ -84,6 +84,7 @@ from odp_db.object_service import (
     _search_vector_expression,
     build_object_data,
     property_map,
+    quality_rules_for,
     shared_types_for,
     title_for,
 )
@@ -1041,6 +1042,7 @@ class ActionService:
                     assignments,
                     existing=record.data,
                     allow_form_hidden=True,
+                    quality_rules=quality_rules_for(version),
                 )
                 if issues:
                     raise ObjectValidationFailed(issues)
@@ -1074,6 +1076,7 @@ class ActionService:
                 data, issues = build_object_data(
                     type_index.config_json, dict(shared_types), assignments,
                     allow_form_hidden=True,
+                    quality_rules=quality_rules_for(version),
                 )
                 if issues:
                     raise ObjectValidationFailed(issues)
@@ -2914,6 +2917,7 @@ class ActionService:
                     assignments,
                     existing=record.data,
                     allow_form_hidden=True,
+                    quality_rules=quality_rules_for(version),
                 )
                 if issues:
                     raise ObjectValidationFailed(issues)
@@ -2972,6 +2976,7 @@ class ActionService:
                     dict(shared_types),
                     assignments,
                     allow_form_hidden=True,
+                    quality_rules=quality_rules_for(version),
                 )
                 if issues:
                     raise ObjectValidationFailed(issues)

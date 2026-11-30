@@ -44,6 +44,7 @@ from odp_db.ontology_service import OntologyService
 from odp_db.outbox_service import OutboxService
 from odp_db.overlay_service import OverlayService
 from odp_db.project_service import ProjectService
+from odp_db.quality_gate_service import QualityGateService
 from odp_db.quality_service import QualityService
 from odp_db.query_service import QueryService
 from odp_db.revert_service import RevertService
@@ -127,6 +128,12 @@ def get_semantic_runtime_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> SemanticRuntimeService:
     return SemanticRuntimeService(session)
+
+
+def get_quality_gate_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> QualityGateService:
+    return QualityGateService(session)
 
 
 def get_import_service(
@@ -411,6 +418,7 @@ RevertServiceDep = Annotated[RevertService, Depends(get_revert_service)]
 SemanticRuntimeServiceDep = Annotated[
     SemanticRuntimeService, Depends(get_semantic_runtime_service)
 ]
+QualityGateServiceDep = Annotated[QualityGateService, Depends(get_quality_gate_service)]
 ImportServiceDep = Annotated[ImportService, Depends(get_import_service)]
 IntegrationServiceDep = Annotated[IntegrationService, Depends(get_integration_service)]
 OutboxServiceDep = Annotated[OutboxService, Depends(get_outbox_service)]

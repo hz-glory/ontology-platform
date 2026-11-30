@@ -12,6 +12,7 @@ from .diff import (
 from .formatting import format_display_values
 from .loader import load_document, load_json_schema, validate_schema
 from .overlay import OverlayError, apply_overlay, plan_overlay
+from .quality_gate import QualityViolation, enforced_rules, evaluate_write_quality
 from .results import Severity, ValidationIssue, ValidationResult, ValidationStage
 from .templates import (
     BUILTIN_TEMPLATE_FILES,
@@ -47,6 +48,9 @@ __all__ = [
     "ValidationStage",
     "diff_packs",
     "format_display_values",
+    "QualityViolation",
+    "evaluate_write_quality",
+    "enforced_rules",
     "example_pack_path",
     "find_template_conflicts",
     "find_template_overlap",

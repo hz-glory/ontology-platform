@@ -11,6 +11,7 @@ const tabs = [
   { label: "视图", segment: "views" },
   { label: "导入", segment: "imports" },
   { label: "指标", segment: "kpis" },
+  { label: "隔离区", segment: "quarantine" },
   { label: "集成", segment: "integrations" },
   { label: "对象类型", segment: "objects" },
   { label: "接口", segment: "interfaces" },

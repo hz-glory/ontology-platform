@@ -5,9 +5,11 @@ from __future__ import annotations
 import codecs
 import copy
 import csv
+import io
 import json
 import re
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
@@ -40,6 +42,7 @@ from sqlalchemy.orm import Session
 from odp_core.auth import Principal, require_role
 from odp_core.enums import BUILDER_ROLES, MEMBER_ROLES, ActorType, ProjectStatus, Role
 from odp_core.ids import uuid7
+from odp_core.ontology import evaluate_write_quality
 from odp_db.connection_config import (
     ConnectionConfigError,
     engine_for_connection,
@@ -70,6 +73,7 @@ from odp_db.object_service import (
     _search_vector_expression,
     build_object_data,
     property_map,
+    quality_rules_for,
     resolve_data_type,
     shared_types_for,
     title_for,
@@ -81,6 +85,7 @@ from odp_db.ontology_service import (
     ProjectArchived,
     ProjectNotFound,
 )
+from odp_db.quality_gate_service import quarantine_payload
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
 _SECRET_KEYS = frozenset(
@@ -1144,6 +1149,46 @@ def _rest_request_json(
         raise _ConnectorError(f"REST response is not valid JSON for {url}: {exc}") from exc
 
 
+def _rest_request_text(
+    connection: Connection,
+    ref: str | None,
+    *,
+    params: dict[str, Any] | None = None,
+    headers: dict[str, Any] | None = None,
+) -> str:
+    """Fetch an HTTP(S) object as text (CSV/JSONL from object storage)."""
+
+    url = _rest_url(connection, ref)
+    if params:
+        query = urlparse.urlencode(
+            {key: value for key, value in params.items() if value is not None}
+        )
+        if query:
+            url = f"{url}{'&' if '?' in url else '?'}{query}"
+    request_headers = {
+        "Accept": "text/csv,text/plain,*/*",
+        "User-Agent": "odp-integration/1.0",
+        **_rest_headers(connection),
+        **{str(key): str(value) for key, value in (headers or {}).items()},
+    }
+    request = urlrequest.Request(url, headers=request_headers, method="GET")
+    try:
+        with urlrequest.urlopen(request, timeout=_rest_timeout(connection)) as response:
+            body = response.read(_REST_MAX_BYTES + 1)
+    except urlerror.HTTPError as exc:
+        raise _ConnectorError(
+            f"REST request failed with HTTP {exc.code} for {url}"
+        ) from exc
+    except (urlerror.URLError, TimeoutError) as exc:
+        reason = getattr(exc, "reason", exc)
+        raise _ConnectorError(f"REST request failed for {url}: {reason}") from exc
+    if len(body) > _REST_MAX_BYTES:
+        raise _ConnectorError(
+            f"REST response exceeds {_REST_MAX_BYTES // (1024 * 1024)} MB"
+        )
+    return body.decode("utf-8-sig")
+
+
 def _rest_records(payload: Any, records_path: Any) -> list[dict[str, Any]]:
     value = payload
     if isinstance(records_path, str) and records_path.strip():
@@ -1194,6 +1239,41 @@ def _rest_rows(
     query = _rest_dataset_params(dataset)
     if params:
         query.update(params)
+    dataset_headers = (
+        dataset.config_json.get("headers")
+        if isinstance(dataset.config_json.get("headers"), dict)
+        else None
+    )
+    fmt = str(dataset.config_json.get("format") or "json").strip().lower()
+    if fmt in {"csv", "jsonl"}:
+        text = _rest_request_text(
+            connection, dataset.physical_ref, params=query, headers=dataset_headers
+        )
+        if fmt == "jsonl":
+            rows: list[dict[str, Any]] = []
+            for line in text.splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    item = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise _ConnectorError(f"invalid JSONL row: {exc}") from exc
+                if isinstance(item, dict):
+                    rows.append(item)
+            return rows
+        reader = csv.DictReader(io.StringIO(text), delimiter=_csv_delimiter(connection))
+        if not reader.fieldnames:
+            raise _ConnectorError("CSV object needs a header row")
+        return [
+            {
+                str(name).strip(): (
+                    value if value not in {"", None} else None
+                )
+                for name, value in row.items()
+                if name is not None
+            }
+            for row in reader
+        ]
     payload = _rest_request_json(
         connection,
         dataset.physical_ref,
@@ -1261,16 +1341,49 @@ def _csv_encoding(connection: Connection) -> str:
     return raw
 
 
+def _csv_dataset_paths(connection: Connection, physical_ref: str) -> list[Path]:
+    """Resolve one CSV file or a glob of files under the configured base path."""
+
+    text = physical_ref.strip()
+    if not any(marker in text for marker in "*?["):
+        return [_csv_dataset_path(connection, text)]
+    if not _valid_csv_ref(text):
+        raise _ConnectorError("CSV glob must be a relative path without '..' segments")
+    base = _csv_base_path(connection)
+    matches = sorted(
+        candidate
+        for candidate in base.glob(text)
+        if candidate.is_file() and candidate.resolve().is_relative_to(base)
+    )
+    if not matches:
+        raise _ConnectorError(f"CSV glob matched no files: {text}")
+    return matches
+
+
 def _csv_rows(
     connection: Connection,
     dataset: Dataset,
     *,
     limit: int = _DEFAULT_MAX_ROWS,
 ) -> list[dict[str, Any]]:
-    path = _csv_dataset_path(connection, dataset.physical_ref)
-    if not path.is_file():
-        raise _ConnectorError(f"CSV file not found: {dataset.physical_ref}")
+    paths = _csv_dataset_paths(connection, dataset.physical_ref)
+    for path in paths:
+        if not path.is_file():
+            raise _ConnectorError(f"CSV file not found: {dataset.physical_ref}")
     rows: list[dict[str, Any]] = []
+    for path in paths:
+        if len(rows) >= limit:
+            break
+        _read_csv_file(path, connection, rows, limit)
+    return rows
+
+
+def _read_csv_file(
+    path: Path,
+    connection: Connection,
+    rows: list[dict[str, Any]],
+    limit: int,
+) -> None:
     try:
         with path.open(
             "r",
@@ -1300,11 +1413,10 @@ def _csv_rows(
                     break
     except UnicodeDecodeError as exc:
         raise _ConnectorError(
-            f"CSV file is not valid {_csv_encoding(connection)}: {dataset.physical_ref}"
+            f"CSV file is not valid {_csv_encoding(connection)}: {path}"
         ) from exc
     except csv.Error as exc:
         raise _ConnectorError(f"CSV parsing failed: {exc}") from exc
-    return rows
 
 
 def _test_csv(connection: Connection) -> None:
@@ -1466,6 +1578,53 @@ def _serialized_watermark_key(value: Any) -> tuple[int, Any]:
         except ValueError:
             return (2, text)
     return _watermark_sort_key(value)
+
+
+def _apply_changelog(
+    rows: list[dict[str, Any]],
+    cdc: Any,
+    mapping: ObjectMapping,
+) -> list[dict[str, Any]]:
+    """Collapse a CDC changelog into one current row per primary key.
+
+    ``cdc`` is read from the dataset config: ``primaryKey``, ``orderColumn``,
+    ``deleteColumn`` and ``deleteValues``.  Ordering defaults to the mapping's
+    watermark column.  Rows marked as deletes are converted to tombstones so
+    the existing upsert/soft-delete pipeline handles them unchanged.
+    """
+
+    if not isinstance(cdc, dict):
+        return rows
+    key_column = str(cdc.get("primaryKey") or mapping.key_column)
+    order_column = str(cdc.get("orderColumn") or mapping.watermark_column or "")
+    delete_column = cdc.get("deleteColumn")
+    raw_values = cdc.get("deleteValues")
+    delete_values = {
+        str(value).upper()
+        for value in (raw_values if isinstance(raw_values, list) else ["D", "DELETE", "DELETED"])
+    }
+
+    current: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        key = str(row.get(key_column) or "")
+        previous = current.get(key)
+        if previous is None:
+            current[key] = row
+            continue
+        if _serialized_watermark_key(row.get(order_column)) >= _serialized_watermark_key(
+            previous.get(order_column)
+        ):
+            current[key] = row
+
+    result: list[dict[str, Any]] = []
+    for row in current.values():
+        if isinstance(delete_column, str) and delete_column:
+            marker = str(row.get(delete_column) or "").upper()
+            if marker in delete_values:
+                row = dict(row)
+                row[mapping.tombstone_column or "__odp_deleted__"] = True
+        result.append(row)
+    return result
 
 
 def _serialized_watermark_text(value: Any) -> str:
@@ -2387,6 +2546,7 @@ class IntegrationService:
                         primary_key,
                         row_number,
                         principal,
+                        quality_rules=quality_rules_for(version),
                     )
                     if record is None:
                         stats.errors += 1
@@ -2405,6 +2565,7 @@ class IntegrationService:
                     principal,
                     config,
                     shared_types,
+                    quality_rules=quality_rules_for(version),
                 )
                 if outcome is None:
                     stats.errors += 1
@@ -3106,6 +3267,15 @@ class IntegrationService:
                     "incremental sync needs a watermark column",
                 )
             )
+        cdc_config = dataset.config_json.get("cdc") if dataset else None
+        if isinstance(cdc_config, dict) and not mapping.tombstone_column:
+            issues.append(
+                _issuer(
+                    "tombstoneColumn",
+                    "CDC_TOMBSTONE_REQUIRED",
+                    "CDC changelog mappings need a tombstone column for delete events",
+                )
+            )
         for path, column in (
             ("keyColumn", mapping.key_column),
             ("watermarkColumn", mapping.watermark_column),
@@ -3316,6 +3486,7 @@ class IntegrationService:
                 )
             else:
                 rows.sort(key=lambda row: str(row.get(mapping.key_column) or ""))
+            rows = _apply_changelog(rows, dataset.config_json.get("cdc"), mapping)
             return rows[:limit]
 
         engine = _source_engine(connection)
@@ -3330,6 +3501,11 @@ class IntegrationService:
                 needed.append(mapping.watermark_column)
             if mapping.tombstone_column:
                 needed.append(mapping.tombstone_column)
+            cdc_config = dataset.config_json.get("cdc")
+            if isinstance(cdc_config, dict):
+                delete_column = cdc_config.get("deleteColumn")
+                if isinstance(delete_column, str) and delete_column:
+                    needed.append(delete_column)
             ordered_columns: list[str] = []
             for name in needed:
                 if name and name not in ordered_columns:
@@ -3359,7 +3535,8 @@ class IntegrationService:
             statement = statement.limit(limit)
             with engine.connect() as source:
                 pg_rows = source.execute(statement).mappings().all()
-            return [dict(row) for row in pg_rows]
+            rows = [dict(row) for row in pg_rows]
+            return _apply_changelog(rows, cdc_config, mapping)
         finally:
             engine.dispose()
 
@@ -3409,9 +3586,42 @@ class IntegrationService:
         primary_key: str,
         row_number: int,
         principal: Principal,
+        quality_rules: Sequence[dict[str, Any]] = (),
     ) -> ObjectRecord | None:
+        violations = [
+            violation
+            for violation in evaluate_write_quality(
+                quality_rules, str(config.get("apiName") or ""), transformed
+            )
+            if violation.enforcement == "quarantine"
+        ]
+        if violations:
+            quarantined = quarantine_payload(
+                self.session,
+                project,
+                principal,
+                object_type=str(config.get("apiName") or ""),
+                data=transformed,
+                violations=violations,
+                source="sync",
+                primary_key=primary_key,
+            )
+            self.session.add(
+                _row_error(
+                    run,
+                    row_number=row_number,
+                    primary_key=primary_key,
+                    code="QUALITY_QUARANTINED",
+                    message=f"diverted to quarantine {quarantined.id}",
+                )
+            )
+            return None
         validated, issues = build_object_data(
-            config, shared_types, transformed, allow_form_hidden=True
+            config,
+            shared_types,
+            transformed,
+            allow_form_hidden=True,
+            quality_rules=quality_rules,
         )
         if issues:
             for issue in issues:
@@ -3463,11 +3673,46 @@ class IntegrationService:
         principal: Principal,
         config: dict[str, Any],
         shared_types: dict[str, dict[str, Any]],
+        quality_rules: Sequence[dict[str, Any]] = (),
     ) -> bool | None:
         merged = copy.deepcopy(record.data)
         merged.update(transformed)
+        violations = [
+            violation
+            for violation in evaluate_write_quality(
+                quality_rules, str(config.get("apiName") or ""), merged
+            )
+            if violation.enforcement == "quarantine"
+        ]
+        if violations:
+            project = self.session.get(Project, run.project_id)
+            if project is not None:
+                quarantined = quarantine_payload(
+                    self.session,
+                    project,
+                    principal,
+                    object_type=str(config.get("apiName") or ""),
+                    data=merged,
+                    violations=violations,
+                    source="sync",
+                    primary_key=primary_key,
+                )
+                self.session.add(
+                    _row_error(
+                        run,
+                        row_number=row_number,
+                        primary_key=primary_key,
+                        code="QUALITY_QUARANTINED",
+                        message=f"diverted to quarantine {quarantined.id}",
+                    )
+                )
+            return None
         validated, issues = build_object_data(
-            config, shared_types, merged, allow_form_hidden=True
+            config,
+            shared_types,
+            merged,
+            allow_form_hidden=True,
+            quality_rules=quality_rules,
         )
         if issues:
             for issue in issues:

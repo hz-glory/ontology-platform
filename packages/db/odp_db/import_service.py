@@ -9,6 +9,7 @@ import io
 import json
 import logging
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePath
@@ -39,6 +40,7 @@ from odp_core.enums import (
     ProjectStatus,
 )
 from odp_core.ids import uuid7
+from odp_core.ontology import evaluate_write_quality
 from odp_core.settings import get_settings
 from odp_core.storage import LocalObjectStorage, ObjectStorage
 from odp_db.models import (
@@ -59,6 +61,7 @@ from odp_db.object_service import (
     _search_vector_expression,
     build_object_data,
     property_map,
+    quality_rules_for,
     shared_types_for,
     title_for,
 )
@@ -69,6 +72,7 @@ from odp_db.ontology_service import (
     ProjectArchived,
     ProjectNotFound,
 )
+from odp_db.quality_gate_service import quarantine_payload
 
 logger = logging.getLogger(__name__)
 
@@ -410,7 +414,14 @@ class ImportService:
         reverse = reverse_mapping(resolved)
 
         rows = tuple(
-            self._preview_row(row, resolved, reverse, type_index, shared_types)
+            self._preview_row(
+                row,
+                resolved,
+                reverse,
+                type_index,
+                shared_types,
+                quality_rules=quality_rules_for(version),
+            )
             for row in document.rows[:10]
         )
         return ImportPreview(
@@ -708,6 +719,7 @@ class ImportService:
                     reverse,
                     job.mode,
                     len(document.columns),
+                    quality_rules=quality_rules_for(version),
                 )
                 stats.processed_rows += 1
                 if outcome.outcome == "created":
@@ -846,6 +858,7 @@ class ImportService:
         reverse: dict[str, str],
         mode: str,
         expected_columns: int,
+        quality_rules: Sequence[dict[str, Any]] = (),
     ) -> _RowOutcome:
         if row.column_count != expected_columns:
             return _RowOutcome(
@@ -917,12 +930,45 @@ class ImportService:
         else:
             supplied = dict(data)
 
+        quarantine_violations = [
+            violation
+            for violation in evaluate_write_quality(
+                quality_rules, type_index.api_name, data
+            )
+            if violation.enforcement == "quarantine"
+        ]
+        if quarantine_violations:
+            quarantined = quarantine_payload(
+                self.session,
+                project,
+                principal,
+                object_type=type_index.api_name,
+                data=data,
+                violations=quarantine_violations,
+                source="import",
+                primary_key=str(data.get(type_index.primary_key))
+                if type_index.primary_key
+                else None,
+            )
+            return _RowOutcome(
+                "failed",
+                errors=(
+                    _row_error(
+                        job,
+                        row,
+                        code="QUALITY_QUARANTINED",
+                        message=f"diverted to quarantine {quarantined.id}",
+                    ),
+                ),
+            )
+
         validated, issues = build_object_data(
             type_index.config_json,
             shared_types,
             supplied,
             existing=copy.deepcopy(existing.data) if existing is not None else None,
             allow_form_hidden=True,
+            quality_rules=quality_rules,
         )
         if issues:
             return _RowOutcome(
@@ -1486,6 +1532,7 @@ class ImportService:
         reverse: dict[str, str],
         type_index: ObjectTypeIndex,
         shared_types: dict[str, dict[str, Any]],
+        quality_rules: Sequence[dict[str, Any]] = (),
     ) -> ImportPreviewRow:
         issues: list[dict[str, Any]] = []
         data, cell_issues = map_row(row, mapping, type_index.config_json, shared_types)
@@ -1496,6 +1543,7 @@ class ImportService:
             shared_types,
             data,
             allow_form_hidden=True,
+            quality_rules=quality_rules,
         )
         for validation_issue in validation_issues:
             property_name = _issue_property(validation_issue.path)
