@@ -11,13 +11,13 @@
 
 1. **对照"FDE 主导建模与落地运营"这一实际产品目标**：ODP 已形成完整可用的闭环——语义建模、类型化数据、动作与审批、集成与写回、AI、企业身份、运维、FDE 交付工具（视图/自动化/Overlay/影响分析/质量/实体解析）。v0.3 R1–R4 全部完成，上轮复审指出的三项核心缺口（语义表达力、可执行函数、FDE 可复用交付）已经关闭。
 
-2. **对照"完整本体平台"的功能标准**：原始 6 类缺口中，N1（附件前端闭环）、N2（分支/revert）、N3（接口/typeGroups 运行时）、N4（实时与连接器/质量门禁）已关闭；剩余 **2 类功能性缺口**（AI 应用层、工程化深化），按对客户实际可用的影响排序：
+2. **对照"完整本体平台"的功能标准**：N1–N5 已全部完成。复审时列出的 6 类缺口中，附件前端、分支/revert、语义运行时、实时与连接器、AI 应用层均已关闭；剩余为更长期的工程化深化（跨版本提案联动、真实流式索引、SAP 原生连接器、Agent Builder/Manager 等），按用户口径属于后续产品边界。
    - ~~**附件/媒体的前端闭环**（后端已具备 API，Web 侧无法上传/预览）~~ **已于 N1 关闭（2026-11-29）**；
    - ~~**本体分支与 delta 合并**（单 draft + 发布提案，无 branch/merge）~~ **已于 N2 关闭（三方合并 + 冲突策略 + FDE 工作台）**；
    - ~~**动作的通用撤销/回滚**（缺通用 revert）~~ **已于 N2 关闭（执行前快照 + revision 守卫 + 新执行追溯）**；
    - ~~**Interfaces 多态与 type group 运行时**（schema 已声明，无运行时行为）~~ **已于 N3 关闭（接口契约校验 + 实现者索引/对象集 + 分组导航）**；
    - ~~**实时数据面**（CDC / streaming / 流式索引）与企业连接器矩阵（SAP/Salesforce/文件系统等）~~ **已于 N4 关闭（CDC 折叠 + CSV glob + HTTP CSV/JSONL 对象存储；真实流式索引与 SAP 连接器仍未做）**；
-   - **AI 应用层深化**（Document Intelligence、Agent Builder/Manager、Chatbot Studio、token 级流式、Evals 的工程化对比）。
+   - ~~**AI 应用层深化**（Document Intelligence、Agent Builder/Manager、Chatbot Studio、token 级流式、Evals 的工程化对比）~~ **已于 N5 关闭（token 流式 + 会话管理 + Evals 实验对比 + 文档分块检索）**；Agent Builder/Manager 仍未做。
 
 3. **Palantir 的核心差异不在原语，而在"闭环+"**：跨 object/action/app/pipeline 的 Global Branching、ACID staged writes + revert、行/列控制在下游产物（导出、OSDK、LLM payload）的**标记传播**、以及把 LLM 非确定性当一等工程问题（Evals + 可观测）。ODP 已具备强闭环，但这三处仍是结构性差距。
 
@@ -134,7 +134,7 @@
 | G6 | 企业连接器矩阵：SAP/Salesforce/文件系统/对象存储 | 真正接入客户系统时的高频需求 |
 | G7 | 数据质量写入门禁与隔离区 | 当前只读评估，脏数据可继续写入 |
 | G8 | 实体解析自动裁决（survivorship/置信度） | 当前只按 matchKeys 分组、人工合并 |
-| G9 | AI 应用层：Document Intelligence、Agent Builder/Manager、Chatbot Studio、token 流式、Evals 实验管理 | 从"可用的 Copilot"到"可交付的 AI 工作流" |
+| ~~G9~~ | ~~AI 应用层：Document Intelligence、Agent Builder/Manager、Chatbot Studio、token 流式、Evals 实验管理~~ | 从"可用的 Copilot"到"可交付的 AI 工作流" | **✅ N5 部分关闭（token 流式/文档分块检索/Evals 实验对比/会话管理；Builder/Manager 未做）** |
 | G10 | 完整 OSDK 包/订阅/Web SDK 下载 | 客户自建前端的接入成本 |
 | G11 | Object Explorer 式图表/pivot/对象集比较、Object View 版本与评论 | 业务用户自助分析体验 |
 
@@ -169,7 +169,7 @@
 2. ~~**N2 分支与撤销**~~ **已完成（2026-11-29）**：本体分支/delta merge/冲突检测 + 动作 revert；截图 81/82。protected resources 与提案评审联动仍未做。
 3. ~~**N3 语义运行时补全**~~ **已完成（2026-11-30）**：接口契约校验、接口对象集/实现者查询、typeGroups 导航、属性显示格式化；截图 83/84。接口动作约束仍未做。
 4. ~~**N4 实时与连接器**~~ **已完成（2026-11-30）**：CDC changelog 折叠 + CSV glob/HTTP CSV/JSONL + 质量写入门禁与隔离区；截图 85。
-5. **N5 AI 应用层**：文档智能（OCR/分块）、Evals 实验与跨版本对比、Agent 会话管理、token 流式。
+5. ~~**N5 AI 应用层**~~ **已完成（2026-12-01）**：token 流式、会话管理、Evals 实验对比、文档分块检索；截图 86/87/88。
 
 每批沿用现有硬性约定：实现 → 验证 → **同步手册** → 更新 PRD/PROGRESS → 提交推送。
 
@@ -181,10 +181,10 @@
 2. **沙箱函数的天花板**：CEL 安全但表达力有限；复杂规则仍可能逼出"任意代码"需求（PRD 明确非目标）。是否需要受限 Python 子集（WASM/隔离进程）是产品决策。
 3. **安全传播**：Palantir 文档明确指出行/列控制在导出与 LLM payload 中需 markings/CBAC；ODP 的 objectPolicies 与字段掩码目前在 service 层统一执行，但生成的 OSDK 代码与 LLM 输出是否携带标记仍需设计。
 4. **实体解析的行业标准**：公开 Palantir 文档未找到独立 Entity Resolution 产品页；ODP 的实现属于行业通用能力而非严格对标，需按客户实际多源场景验证。
-5. **非功能债**：791 测试、54 表、180 端点的维护成本在上升；进入 N1–N5 前应补一轮架构与依赖清理（属工程项，不占功能路线）。
+5. **非功能债**：测试规模已增至 846，表与端点持续增长；建议在下一阶段安排一轮架构与依赖清理（属工程项，不占功能路线）。
 
 ---
 
 ## 7. 一句话判断
 
-**ODP 已经是"FDE 可用的本体平台"，但还不是"完整本体平台"。** 差距集中在前端闭环（附件）、协作与可撤销性（分支/revert）、语义多态（interfaces/typeGroups）、实时数据面与 AI 应用层。按 N1 → N5 推进可在不触碰明确非目标的前提下，把功能性差距收敛到可接受范围。
+**ODP 已经是"FDE 可用的本体平台"。** 经 N1–N5 后，复审中列出的功能性缺口均已关闭到可接受范围；继续扩展应优先按客户实际场景驱动，而非追逐 Palantir 全量能力。

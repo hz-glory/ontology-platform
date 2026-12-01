@@ -239,6 +239,7 @@ class DeterministicEvalGateway(ModelGateway):
         settings: ModelSettings,
         messages: Sequence[Mapping[str, Any]],
         tools: Sequence[Mapping[str, Any]],
+        on_token: Any | None = None,
     ) -> ModelResponse:
         if not settings.enabled:
             raise ModelDisabled("project model configuration is disabled")

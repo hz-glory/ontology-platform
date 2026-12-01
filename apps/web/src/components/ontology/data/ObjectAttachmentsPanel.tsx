@@ -59,7 +59,33 @@ export function ObjectAttachmentsPanel({
   const [uploading, setUploading] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [preview, setPreview] = useState<Attachment | null>(null);
+  const [busyIndexing, setBusyIndexing] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  async function indexDocument(attachment: Attachment) {
+    setBusyIndexing(attachment.id);
+    setFailure(null);
+    setNotice(null);
+    try {
+      const response = await fetch(
+        `/api/backend/v1/projects/${encodeURIComponent(projectId)}/attachments/${encodeURIComponent(attachment.id)}/index`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
+      );
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        throw new Error(payload?.error?.message ?? `索引失败（HTTP ${response.status}）`);
+      }
+      const result = (await response.json()) as { chunks: number };
+      setNotice(`已为「${attachment.filename}」建立 ${result.chunks} 个检索分块。`);
+    } catch (cause) {
+      setFailure(cause instanceof Error ? cause.message : "索引失败");
+    } finally {
+      setBusyIndexing(null);
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -182,6 +208,11 @@ export function ObjectAttachmentsPanel({
           {failure}
         </p>
       ) : null}
+      {notice ? (
+        <p className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+          {notice}
+        </p>
+      ) : null}
 
       {loading ? (
         <p className="mt-4 text-xs text-ink/45">正在加载附件…</p>
@@ -228,6 +259,18 @@ export function ObjectAttachmentsPanel({
                 >
                   下载
                 </a>
+                {["text/plain", "text/csv", "application/json"].includes(
+                  attachment.contentType,
+                ) ? (
+                  <button
+                    type="button"
+                    disabled={busyIndexing === attachment.id}
+                    onClick={() => void indexDocument(attachment)}
+                    className="rounded-lg border border-accent/20 bg-accent/5 px-2 py-1 text-[11px] font-semibold text-accent disabled:opacity-40"
+                  >
+                    {busyIndexing === attachment.id ? "索引中…" : "建索引"}
+                  </button>
+                ) : null}
                 {canUpload ? (
                   <button
                     type="button"

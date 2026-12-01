@@ -17,10 +17,13 @@ from odp_api.agent_schemas import (
     AgentEvalReportResponse,
     AgentMessageCreateRequest,
     AgentMessageResponse,
+    AgentRunListResponse,
     AgentRunResponse,
+    AgentThreadArchiveRequest,
     AgentThreadCreateRequest,
     AgentThreadDetailResponse,
     AgentThreadListResponse,
+    AgentThreadRenameRequest,
     AgentThreadResponse,
     AgentTurnResponse,
     ModelConfigResponse,
@@ -128,8 +131,13 @@ def list_agent_threads_endpoint(
     project_id: UUID,
     principal: PrincipalDep,
     service: AgentServiceDep,
+    include_archived: Annotated[
+        bool, Query(alias="includeArchived", description="Include archived threads.")
+    ] = False,
 ) -> AgentThreadListResponse:
-    threads = service.list_threads(project_id, principal)
+    threads = service.list_threads(
+        project_id, principal, include_archived=include_archived
+    )
     return AgentThreadListResponse(items=[_thread_response(item) for item in threads])
 
 
@@ -145,6 +153,45 @@ def create_agent_thread_endpoint(
 ) -> AgentThreadResponse:
     view = service.create_thread(project_id, body.title, principal)
     return _thread_response(view)
+
+
+@router.patch("/projects/{project_id}/agent/threads/{thread_id}")
+def rename_agent_thread_endpoint(
+    project_id: UUID,
+    thread_id: UUID,
+    body: AgentThreadRenameRequest,
+    principal: PrincipalDep,
+    service: AgentServiceDep,
+) -> AgentThreadResponse:
+    return _thread_response(
+        service.rename_thread(project_id, thread_id, body.title, principal)
+    )
+
+
+@router.post("/projects/{project_id}/agent/threads/{thread_id}/archive")
+def archive_agent_thread_endpoint(
+    project_id: UUID,
+    thread_id: UUID,
+    body: AgentThreadArchiveRequest | None,
+    principal: PrincipalDep,
+    service: AgentServiceDep,
+) -> AgentThreadResponse:
+    return _thread_response(
+        service.archive_thread(
+            project_id, thread_id, principal, archive=body.archive if body else True
+        )
+    )
+
+
+@router.get("/projects/{project_id}/agent/threads/{thread_id}/runs")
+def list_agent_thread_runs_endpoint(
+    project_id: UUID,
+    thread_id: UUID,
+    principal: PrincipalDep,
+    service: AgentServiceDep,
+) -> AgentRunListResponse:
+    runs = service.list_thread_runs(project_id, thread_id, principal)
+    return AgentRunListResponse(items=[_run_response(run) for run in runs])
 
 
 @router.get(

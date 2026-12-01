@@ -244,6 +244,8 @@ class AgentThreadView:
     created_by: str | None
     created_at: datetime
     updated_at: datetime
+    status: str = "active"
+    archived_at: datetime | None = None
 
     @classmethod
     def from_record(cls, record: AgentThread) -> AgentThreadView:
@@ -254,6 +256,8 @@ class AgentThreadView:
             created_by=record.created_by,
             created_at=record.created_at,
             updated_at=record.updated_at,
+            status=record.status,
+            archived_at=record.archived_at,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -264,6 +268,8 @@ class AgentThreadView:
             "createdBy": self.created_by,
             "createdAt": self.created_at.isoformat(),
             "updatedAt": self.updated_at.isoformat(),
+            "status": self.status,
+            "archivedAt": self.archived_at.isoformat() if self.archived_at else None,
         }
 
 
@@ -551,17 +557,94 @@ class AgentService:
         principal: Principal,
         *,
         limit: int = 50,
+        include_archived: bool = False,
     ) -> tuple[AgentThreadView, ...]:
         require_role(principal, MEMBER_ROLES)
         project = self._project(project_id, principal)
         bounded = max(1, min(limit, 200))
+        statement = select(AgentThread).where(AgentThread.project_id == project.id)
+        if not include_archived:
+            statement = statement.where(AgentThread.status == "active")
         rows = self.session.scalars(
-            select(AgentThread)
-            .where(AgentThread.project_id == project.id)
-            .order_by(AgentThread.updated_at.desc(), AgentThread.id.desc())
-            .limit(bounded)
+            statement.order_by(AgentThread.updated_at.desc(), AgentThread.id.desc()).limit(bounded)
         )
         return tuple(AgentThreadView.from_record(row) for row in rows)
+
+    def rename_thread(
+        self,
+        project_id: uuid.UUID,
+        thread_id: uuid.UUID,
+        title: str,
+        principal: Principal,
+    ) -> AgentThreadView:
+        require_role(principal, MEMBER_ROLES)
+        project = self._active_project(project_id, principal)
+        thread = self._thread(project.id, thread_id)
+        resolved = (title or "").strip()
+        if not resolved:
+            raise AgentValidationFailed(
+                "thread title must not be empty", details=[{"field": "title"}]
+            )
+        if len(resolved) > _MAX_TITLE_LENGTH:
+            raise AgentValidationFailed(
+                "thread title must be 255 characters or fewer",
+                details=[{"field": "title", "maxLength": _MAX_TITLE_LENGTH}],
+            )
+        before = AgentThreadView.from_record(thread).to_dict()
+        thread.title = resolved
+        self.session.flush()
+        self._audit(
+            project,
+            principal,
+            "agent.thread_renamed",
+            "agent_thread",
+            str(thread.id),
+            before=before,
+            after=AgentThreadView.from_record(thread).to_dict(),
+        )
+        self.session.commit()
+        return AgentThreadView.from_record(thread)
+
+    def archive_thread(
+        self,
+        project_id: uuid.UUID,
+        thread_id: uuid.UUID,
+        principal: Principal,
+        *,
+        archive: bool = True,
+    ) -> AgentThreadView:
+        require_role(principal, MEMBER_ROLES)
+        project = self._active_project(project_id, principal)
+        thread = self._thread(project.id, thread_id)
+        thread.status = "archived" if archive else "active"
+        thread.archived_at = datetime.now(UTC) if archive else None
+        self.session.flush()
+        self._audit(
+            project,
+            principal,
+            "agent.thread_archived" if archive else "agent.thread_restored",
+            "agent_thread",
+            str(thread.id),
+            metadata={"status": thread.status},
+        )
+        self.session.commit()
+        return AgentThreadView.from_record(thread)
+
+    def list_thread_runs(
+        self,
+        project_id: uuid.UUID,
+        thread_id: uuid.UUID,
+        principal: Principal,
+    ) -> tuple[AgentRunView, ...]:
+        require_role(principal, MEMBER_ROLES)
+        project = self._project(project_id, principal)
+        thread = self._thread(project.id, thread_id)
+        rows = self.session.scalars(
+            select(AgentRun)
+            .where(AgentRun.thread_id == thread.id)
+            .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
+        )
+        return tuple(AgentRunView.from_record(row) for row in rows)
 
     def get_thread(
         self,
@@ -768,7 +851,15 @@ class AgentService:
                 _emit(event_sink, {"type": "step_started", "step": step})
                 model_started = time.perf_counter()
                 try:
-                    response = self.gateway.complete(settings, history, tool_payload)
+                    on_token: Callable[[str], None] | None = None
+                    if event_sink is not None:
+
+                        def on_token(delta: str) -> None:
+                            _emit(event_sink, {"type": "token", "delta": delta})
+
+                    response = self.gateway.complete(
+                        settings, history, tool_payload, on_token=on_token
+                    )
                 except Exception as exc:
                     self._record_model_call(
                         project,

@@ -16,6 +16,7 @@ from odp_core.auth import (
 )
 from odp_core.settings import Settings, get_settings
 from odp_db.action_service import ActionService
+from odp_db.agent_eval_service import AgentEvalService
 from odp_db.agent_service import AgentService
 from odp_db.api_key_service import ApiKeyService
 from odp_db.approval_delegation_service import ApprovalDelegationService
@@ -24,6 +25,7 @@ from odp_db.audit_retention_service import AuditRetentionService
 from odp_db.audit_service import AuditService
 from odp_db.auth_service import AuthService
 from odp_db.automation_service import AutomationService
+from odp_db.document_intelligence_service import DocumentIntelligenceService
 from odp_db.embedding_service import SemanticSearchService
 from odp_db.entity_resolution_service import EntityResolutionService
 from odp_db.event_service import EventService
@@ -134,6 +136,18 @@ def get_quality_gate_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> QualityGateService:
     return QualityGateService(session)
+
+
+def get_agent_eval_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> AgentEvalService:
+    return AgentEvalService(session)
+
+
+def get_document_intelligence_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> DocumentIntelligenceService:
+    return DocumentIntelligenceService(session)
 
 
 def get_import_service(
@@ -419,6 +433,10 @@ SemanticRuntimeServiceDep = Annotated[
     SemanticRuntimeService, Depends(get_semantic_runtime_service)
 ]
 QualityGateServiceDep = Annotated[QualityGateService, Depends(get_quality_gate_service)]
+AgentEvalServiceDep = Annotated[AgentEvalService, Depends(get_agent_eval_service)]
+DocumentIntelligenceServiceDep = Annotated[
+    DocumentIntelligenceService, Depends(get_document_intelligence_service)
+]
 ImportServiceDep = Annotated[ImportService, Depends(get_import_service)]
 IntegrationServiceDep = Annotated[IntegrationService, Depends(get_integration_service)]
 OutboxServiceDep = Annotated[OutboxService, Depends(get_outbox_service)]

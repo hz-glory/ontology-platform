@@ -219,6 +219,7 @@ export type CopilotStreamEvent =
       error: { code?: string; message?: string } | null;
     }
   | { type: "citations"; items: CopilotCitation[] }
+  | { type: "token"; delta: string }
   | { type: "assistant_message"; messageId: string; content: string }
   | {
       type: "run_completed";

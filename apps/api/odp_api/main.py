@@ -14,6 +14,7 @@ from odp_api.middleware.request_id import RequestIdMiddleware
 from odp_api.routers import (
     actions,
     agent,
+    agent_eval_experiments,
     api_keys,
     attachments,
     audit,
@@ -22,6 +23,7 @@ from odp_api.routers import (
     automations,
     delegations,
     dev,
+    documents,
     entity_resolution,
     events,
     executions,
@@ -112,6 +114,7 @@ OPENAPI_TAGS = [
     },
     {"name": "mcp", "description": "Model Context Protocol tool registry for the agent runtime."},
     {"name": "agent", "description": "Copilot threads and streaming turns with tool traces, citations, and action proposals."},
+    {"name": "agent-eval-experiments", "description": "Persisted eval experiments with baselines and comparison."},
     {"name": "auth", "description": "Registration, email verification, login, session refresh/revocation, invitations, and OIDC."},
     {"name": "tenants", "description": "Tenant lifecycle, members, roles, cross-tenant isolation, and SCIM token management."},
     {"name": "scim", "description": "SCIM 2.0 user provisioning endpoints scoped by tenant bearer token."},
@@ -132,6 +135,7 @@ OPENAPI_TAGS = [
     {"name": "entity-resolution", "description": "Duplicate detection and governed merges."},
     {"name": "timeseries", "description": "Range-filtered time-series points on object properties."},
     {"name": "events", "description": "Time-ordered timelines of linked, timestamped objects."},
+    {"name": "documents", "description": "Document chunking and retrieval over attachments."},
     {"name": "overlay", "description": "L2/L3 semantic overlay plan and apply."},
     {
         "name": "ontology-branches",
@@ -194,6 +198,7 @@ def create_app() -> FastAPI:
     app.include_router(attachments.router)
     app.include_router(overlay.router)
     app.include_router(events.router)
+    app.include_router(documents.router)
     app.include_router(timeseries.router)
     app.include_router(entity_resolution.router)
     app.include_router(quality.router)
@@ -219,6 +224,7 @@ def create_app() -> FastAPI:
     app.include_router(semantic_runtime.router)
     app.include_router(mcp.router)
     app.include_router(agent.router)
+    app.include_router(agent_eval_experiments.router)
     app.include_router(auth.router)
     app.include_router(scim.manage_router)
     app.include_router(scim.scim_router)

@@ -32,6 +32,14 @@
 
 ### 本轮已完成
 
+- **N5 AI 应用层（2026-12-01，复审后第五批；v0.3 复审路线收口）**：
+  - **token 级流式**：网关 `complete(..., on_token)`（OpenAI `stream=true` + SSE `delta.content` 解析；mock 按窗口模拟 delta）贯通 Agent SSE，新增 `token` 事件，Copilot 逐字累积、`assistant_message` 最终帧为准。
+  - **会话管理**：迁移 **0041_agent_thread_lifecycle**（status/archived_at），线程重命名/归档/运行历史 API，Web「Ontology · 会话」页。
+  - **Evals 实验**：迁移 **0042_agent_eval_experiments**（本体版本 + 模型配置快照 + 逐用例结果 + baseline），实验运行/列表/详情/对比 API，Web 评测页「实验历史与跨版本对比」。
+  - **文档智能**：迁移 **0043_document_chunks**（文本附件分块 + embedding），对象附件面板「建索引」按钮，Web「 Ontology · 文档检索」页；PDF/图片明确返回 `DOCUMENT_EXTRACTION_UNSUPPORTED`（无外部 OCR）。
+  - **手册同步**：06 章新增 token 流式、实验对比、会话管理、文档智能四节 + 截图 **86/87/88**；09 章端点速查新增 N5 行；09/10/README 计数改为 205/247；README 06 描述补充。
+  - **验证**：新增 3 token + 3 PG + 3 API 测试；全量 **846 passed**；ruff/mypy（163 files）/ schema / alembic / web typecheck / build 全绿。快照刷新到 `0043`，截图后 `make demo-reset` 恢复基线。
+
 - **N4 实时与连接器（2026-11-30，复审后第四批）**：
   - **质量写入门禁**：`qualityRule.enforcement`（warn/block/quarantine）进入 pack schema；core `quality_gate` 统一评估；`build_object_data` 新增 `quality_rules` 并贯穿手工写入、CSV 导入、动作执行、集成同步四类路径，`block` 返回 `QUALITY_RULE_FAILED`。
   - **隔离区**：迁移 **0040_quality_quarantine** + `QualityGateService` + 4 个端点（列表/详情/重试/丢弃）；手工写入返回 `QUALITY_QUARANTINED`（含 quarantineId），导入与同步把该行记为同名错误并继续；所有处置写审计。Web 新增「隔离区」页 + 截图 **85**。
@@ -2853,6 +2861,7 @@ npm run build
 - [x] N2 本体分支/delta 合并 + 动作通用 revert（2026-11-29：三方合并引擎 + 冲突策略 + FDE 分支工作台 + 执行前快照 revert + revision 守卫/force + 截图 81/82，全量 812 passed）
 - [x] N3 语义运行时补全（2026-11-30：接口契约校验 + 接口索引/对象集 + typeGroups 分组导航 + displayValues 格式化 + 截图 83/84，全量 824 passed）
 - [x] N4 实时与连接器（2026-11-30：质量门禁 block/quarantine + 隔离区重试/丢弃 + CDC changelog 折叠 + CSV glob/HTTP CSV/JSONL + 截图 85，全量 837 passed）
+- [x] N5 AI 应用层（2026-12-01：token 级流式 + 会话管理 + Evals 实验对比 + 文档分块检索 + 截图 86/87/88，全量 846 passed；v0.3 后复审路线全部完成）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

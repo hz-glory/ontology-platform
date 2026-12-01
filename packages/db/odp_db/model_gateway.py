@@ -13,7 +13,7 @@ import json
 import os
 import re
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -178,6 +178,7 @@ class ModelProvider(Protocol):
         settings: ModelSettings,
         messages: Sequence[Mapping[str, Any]],
         tools: Sequence[Mapping[str, Any]],
+        on_token: Callable[[str], None] | None = None,
     ) -> ModelResponse: ...
 
 
@@ -197,6 +198,19 @@ class MockModelProvider:
     name = "mock"
 
     def complete(
+        self,
+        settings: ModelSettings,
+        messages: Sequence[Mapping[str, Any]],
+        tools: Sequence[Mapping[str, Any]],
+        on_token: Callable[[str], None] | None = None,
+    ) -> ModelResponse:
+        response = self._complete_sync(settings, messages, tools)
+        if on_token is not None and response.content:
+            for chunk in _token_chunks(response.content):
+                on_token(chunk)
+        return response
+
+    def _complete_sync(
         self,
         settings: ModelSettings,
         messages: Sequence[Mapping[str, Any]],
@@ -413,6 +427,17 @@ class OpenAIChatProvider:
         settings: ModelSettings,
         messages: Sequence[Mapping[str, Any]],
         tools: Sequence[Mapping[str, Any]],
+        on_token: Callable[[str], None] | None = None,
+    ) -> ModelResponse:
+        if on_token is not None:
+            return self._complete_stream(settings, messages, tools, on_token)
+        return self._complete_sync(settings, messages, tools)
+
+    def _complete_sync(
+        self,
+        settings: ModelSettings,
+        messages: Sequence[Mapping[str, Any]],
+        tools: Sequence[Mapping[str, Any]],
     ) -> ModelResponse:
         secret_ref = settings.resolved_secret_ref()
         api_key = os.environ.get(secret_ref, "").strip()
@@ -516,6 +541,151 @@ class OpenAIChatProvider:
         )
 
 
+    def _complete_stream(
+        self,
+        settings: ModelSettings,
+        messages: Sequence[Mapping[str, Any]],
+        tools: Sequence[Mapping[str, Any]],
+        on_token: Callable[[str], None],
+    ) -> ModelResponse:
+        """Stream text deltas while accumulating a normal ModelResponse."""
+
+        secret_ref = settings.resolved_secret_ref()
+        api_key = os.environ.get(secret_ref, "").strip()
+        if not api_key:
+            raise ModelSecretMissing(
+                "model provider secret is not configured",
+                details=[{"secretRef": secret_ref}],
+            )
+        payload: dict[str, Any] = {
+            "model": settings.model,
+            "messages": [_openai_message(message) for message in messages],
+            "max_tokens": settings.max_output_tokens,
+            "temperature": settings.temperature,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        if tools:
+            payload["tools"] = [_openai_tool(tool) for tool in tools]
+            payload["tool_choice"] = "auto"
+        url = f"{settings.resolved_base_url()}/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        }
+        started = time.perf_counter()
+        last_error: ModelProviderError | None = None
+
+        for attempt in range(self._retries + 1):
+            try:
+                with httpx.Client(
+                    timeout=settings.timeout_seconds, transport=self._transport
+                ) as client, client.stream("POST", url, json=payload, headers=headers) as response:
+                    if response.status_code in _RETRY_STATUSES and attempt < self._retries:
+                        time.sleep(self._retry_backoff_seconds * (2**attempt))
+                        continue
+                    if response.status_code >= 400:
+                        body = response.read().decode("utf-8", errors="replace")
+                        raise ModelProviderError(
+                            "model provider returned an error",
+                            details=[
+                                {
+                                    "provider": self.name,
+                                    "status": response.status_code,
+                                    "body": body[:_MAX_ERROR_BODY],
+                                }
+                            ],
+                        )
+                    content_parts: list[str] = []
+                    tool_parts: dict[int, dict[str, str]] = {}
+                    finish_reason = ""
+                    usage_payload: dict[str, Any] = {}
+                    for line in response.iter_lines():
+                        text = line.strip()
+                        if not text.startswith("data:"):
+                            continue
+                        data = text[5:].strip()
+                        if data == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(data)
+                        except json.JSONDecodeError:
+                            continue
+                        for choice in chunk.get("choices") or []:
+                            delta = choice.get("delta") or {}
+                            token = delta.get("content")
+                            if isinstance(token, str) and token:
+                                content_parts.append(token)
+                                on_token(token)
+                            for item in delta.get("tool_calls") or []:
+                                index = int(item.get("index") or 0)
+                                entry = tool_parts.setdefault(
+                                    index, {"id": "", "name": "", "arguments": ""}
+                                )
+                                if item.get("id"):
+                                    entry["id"] = str(item["id"])
+                                function = item.get("function") or {}
+                                if function.get("name"):
+                                    entry["name"] = str(function["name"])
+                                if function.get("arguments"):
+                                    entry["arguments"] += str(function["arguments"])
+                            if choice.get("finish_reason"):
+                                finish_reason = str(choice["finish_reason"])
+                        chunk_usage = chunk.get("usage")
+                        if isinstance(chunk_usage, dict):
+                            usage_payload = chunk_usage
+                    break
+            except httpx.HTTPError as exc:
+                last_error = ModelProviderError(
+                    "model provider request failed",
+                    details=[{"provider": self.name, "error": str(exc)}],
+                )
+                if attempt < self._retries:
+                    time.sleep(self._retry_backoff_seconds * (2**attempt))
+                    continue
+                raise last_error from exc
+
+        prompt_tokens = _coerce_int(usage_payload.get("prompt_tokens"))
+        completion_tokens = _coerce_int(usage_payload.get("completion_tokens"))
+        total_tokens = _coerce_int(usage_payload.get("total_tokens")) or (
+            prompt_tokens + completion_tokens
+        )
+        cost = (
+            prompt_tokens * settings.input_cost_per_million
+            + completion_tokens * settings.output_cost_per_million
+        ) / 1_000_000
+
+        parsed_calls: list[ModelToolCall] = []
+        for index in sorted(tool_parts):
+            entry = tool_parts[index]
+            try:
+                arguments = json.loads(entry["arguments"]) if entry["arguments"] else {}
+            except json.JSONDecodeError:
+                arguments = {}
+            parsed_calls.append(
+                ModelToolCall(
+                    id=entry["id"] or f"call_{index}",
+                    name=entry["name"],
+                    arguments=arguments if isinstance(arguments, dict) else {},
+                )
+            )
+        content = "".join(content_parts) or None
+        return ModelResponse(
+            content=content,
+            tool_calls=tuple(parsed_calls),
+            usage=ModelUsage(
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total_tokens,
+                cost_usd=round(cost, 8),
+            ),
+            finish_reason=finish_reason or None,
+            provider=self.name,
+            model=settings.model,
+            latency_ms=_elapsed_ms(started),
+        )
+
+
 class ModelGateway:
     """Dispatch one completion request to the configured provider."""
 
@@ -540,6 +710,7 @@ class ModelGateway:
         settings: ModelSettings,
         messages: Sequence[Mapping[str, Any]],
         tools: Sequence[Mapping[str, Any]],
+        on_token: Callable[[str], None] | None = None,
     ) -> ModelResponse:
         if not settings.enabled:
             raise ModelDisabled("project model configuration is disabled")
@@ -549,12 +720,19 @@ class ModelGateway:
                 "unsupported model provider",
                 details=[{"provider": settings.provider}],
             )
-        return provider.complete(settings, messages, tools)
+        return provider.complete(settings, messages, tools, on_token=on_token)
 
 
 # ----------------------------------------------------------------------
 # Helpers
 # ----------------------------------------------------------------------
+
+
+def _token_chunks(text: str, size: int = 6) -> Iterator[str]:
+    """Deterministic mock token deltas used by the offline streaming demo."""
+
+    for position in range(0, len(text), size):
+        yield text[position : position + size]
 
 
 def _elapsed_ms(started: float) -> int:

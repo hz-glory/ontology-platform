@@ -255,7 +255,15 @@ export function CopilotDock({
           case "citations":
             setLive((current) => (current ? { ...current, citations: event.items.length } : current));
             break;
+          case "token":
+            setLive((current) =>
+              current
+                ? { ...current, assistant: `${current.assistant ?? ""}${event.delta}` }
+                : current,
+            );
+            break;
           case "assistant_message":
+            // The final frame is canonical; replace any streamed deltas.
             setLive((current) => (current ? { ...current, assistant: event.content } : current));
             break;
           case "run_completed":

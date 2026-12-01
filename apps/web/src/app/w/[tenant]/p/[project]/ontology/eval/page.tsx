@@ -1,3 +1,4 @@
+import { AgentEvalExperiments } from "@/components/ontology/AgentEvalExperiments";
 import { AgentEvalPanel } from "@/components/ontology/AgentEvalPanel";
 import { PageHeader } from "@/components/ontology/ui";
 import { getDevContext } from "@/lib/ontology";
@@ -20,6 +21,7 @@ export default async function EvalPage({ params }: EvalPageProps) {
         description="按内置 golden 套件验证 Copilot 的工具选择、对象引用、护栏拦截与动作提案；结果可据此决定模型变更前是否需要回归。"
       />
       <AgentEvalPanel projectId={context.project.id} />
+      <AgentEvalExperiments projectId={context.project.id} />
     </div>
   );
 }

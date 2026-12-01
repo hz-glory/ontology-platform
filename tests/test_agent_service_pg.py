@@ -350,7 +350,12 @@ def test_agent_streams_turn_events_to_sink(context: Context) -> None:
             event_sink=events.append,
         )
 
-    assert [event["type"] for event in events] == [
+    # Token deltas may be interleaved after each model call; verify they
+    # reconstruct the final answer, then assert the lifecycle event order.
+    tokens = [event for event in events if event["type"] == "token"]
+    lifecycle = [event for event in events if event["type"] != "token"]
+    assert "".join(event["delta"] for event in tokens) == result.assistant_message.content
+    assert [event["type"] for event in lifecycle] == [
         "run_started",
         "step_started",
         "tool_result",
@@ -359,18 +364,18 @@ def test_agent_streams_turn_events_to_sink(context: Context) -> None:
         "assistant_message",
         "run_completed",
     ]
-    started = events[0]
+    started = lifecycle[0]
     assert started["threadId"] == str(result.thread.id)
     assert started["userMessageId"] == str(result.user_message.id)
     assert started["provider"] == "mock"
-    tool_result = events[2]
+    tool_result = lifecycle[2]
     assert tool_result["tool"] == "query_objects"
     assert tool_result["status"] == "succeeded"
     assert tool_result["latencyMs"] >= 0
     assert "proposal" in tool_result and "error" in tool_result
-    assert events[3]["items"] == [dict(item) for item in result.run.citations]
-    assert events[5]["messageId"] == str(result.assistant_message.id)
-    completed = events[6]
+    assert lifecycle[3]["items"] == [dict(item) for item in result.run.citations]
+    assert lifecycle[5]["messageId"] == str(result.assistant_message.id)
+    completed = lifecycle[6]
     assert completed["runId"] == str(result.run.id)
     assert completed["status"] == "succeeded"
     assert completed["steps"] == result.run.steps

@@ -51,7 +51,7 @@
 业务页（控制塔/运营指标/质量/供应风险/订单）右下角有 **Copilot 侧栏**，它用本体能力回答问题、也能发起动作。点右下角按钮展开后：
 
 1. **会话历史与「新对话」**：侧栏顶部保留当前项目的历史会话，可切回旧对话继续追问，或用「新对话」开一个干净线程；页面上下文（如当前订单）会作为建议提示放在输入框上方。
-2. **流式过程可见**：发送问题后逐步显示 `run_started` → 工具调用 → 引用 → 助手回答。每条工具轨迹可展开看工具名、状态、耗时与错误码；回答中的**对象引用（citations）**可点击跳到对象详情。
+2. **流式过程可见**：发送问题后逐步显示 `run_started` → 工具调用 → 引用 → 助手回答。模型输出支持 **token 级增量**：网关对 OpenAI 兼容接口使用 `stream=true` 逐 chunk 解析 `delta.content`，mock 提供方按固定窗口模拟 delta；WebSocket 之外的 SSE 流会发出 `token` 事件（`delta` 字段），界面逐字累积，`assistant_message` 最终帧仍以完整文本为准。每条工具轨迹可展开看工具名、状态、耗时与错误码；回答中的**对象引用（citations）**可点击跳到对象详情。
 3. **动作提案**：识别意图后生成提案（如「隔离这批异常批次」），点提交后进入与人工完全相同的执行/审批状态机——**Agent 没有审批工具，不能自批**。
 4. **护栏**：prompt injection、raw SQL、绕过审批的请求会被确定性拦截（`PROMPT_INJECTION_DETECTED` 等），拦截事件写入审计。
 
@@ -80,5 +80,29 @@ Copilot 的回答质量依赖本体与数据质量；它的一切动作都走第
 ![Agent 评测结果](./images/64-agent-eval-results.png)
 
 **API**：`POST /api/v1/projects/{id}/agent/eval/run`。
+
+### 实验历史与跨版本对比（N5）
+
+评测结果不再是一次性的：同页「实验历史与跨版本对比」区可命名并运行实验（内置套件 `retail-supply-chain` 或 `discrete-manufacturing`），每次运行保存**本体版本 + 模型配置快照 + 逐用例结果**，可指定基线后对比。对比列出新增/移除用例，以及从失败变通过（`fixed`）和从通过变失败（`regressed`）的用例。
+
+![实验历史与跨版本对比](./images/86-agent-eval-experiments.png)
+
+**API**：`GET/POST /api/v1/projects/{id}/agent/eval/experiments`、`GET .../experiments/{id}`、`POST .../experiments/{id}/compare`（body `baselineId`）。
+
+### 会话管理（N5）
+
+**Ontology · 会话** 页集中管理 Copilot 会话：重命名、归档（归档后不再出现在 Copilot 侧栏，但历史可追溯）、查看每个会话的运行历史（状态、模型、步数、时间）。会话默认 `active`；归档写 `agent.thread_archived` 审计。
+
+![Agent 会话管理](./images/87-agent-sessions.png)
+
+**API**：`GET /api/v1/projects/{id}/agent/threads?includeArchived=true`、`PATCH .../threads/{id}`（重命名）、`POST .../threads/{id}/archive`、`GET .../threads/{id}/runs`。
+
+### 文档智能（N5）
+
+**Ontology · 文档检索** 页对文本类附件建立分块索引：字符窗口（默认 900 字、重叠 120）切分后写入 `document_chunks`，用与对象语义检索相同的 embedding 提供方生成向量，检索时按余弦相似度返回命中片段、来源文档与字符范围。支持 `text/plain`、`text/csv`、`application/json`；PDF/图片需外部 OCR，返回 `DOCUMENT_EXTRACTION_UNSUPPORTED` 而不是静默产生空索引。对象详情的附件面板对文本附件提供「建索引」按钮。
+
+![文档检索](./images/88-document-search.png)
+
+**API**：`POST /api/v1/projects/{id}/attachments/{attachmentId}/index`、`POST /api/v1/projects/{id}/documents/search`、`GET /api/v1/projects/{id}/documents`。
 
 下一章：[07 集成中心](./07-integrations.md)。

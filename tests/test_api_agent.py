@@ -198,7 +198,12 @@ class FakeAgentService:
         )
 
     def list_threads(
-        self, project_id: uuid.UUID, principal: Principal
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        limit: int = 50,
+        include_archived: bool = False,
     ) -> tuple[AgentThreadView, ...]:
         return (self.thread,)
 

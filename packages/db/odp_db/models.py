@@ -586,6 +586,51 @@ class ObjectAttachment(Base):
     )
 
 
+class DocumentChunk(Base):
+    """A retrieval chunk embedded from an uploaded document attachment."""
+
+    __tablename__ = "document_chunks"
+    __table_args__ = (
+        CheckConstraint("dimensions >= 1", name="ck_document_chunks_dimensions"),
+        CheckConstraint("chunk_index >= 0", name="ck_document_chunks_index"),
+        UniqueConstraint(
+            "attachment_id",
+            "chunk_index",
+            "provider",
+            "model",
+            name="uq_document_chunks_chunk_model",
+        ),
+        Index("ix_document_chunks_project", "project_id", "provider", "model"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    attachment_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("object_attachments.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    object_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("objects.id", ondelete="CASCADE"), nullable=True
+    )
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_text: Mapped[str] = mapped_column(Text, nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    dimensions: Mapped[int] = mapped_column(Integer, nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(JSONB, nullable=False)
+    char_start: Mapped[int] = mapped_column(Integer, nullable=False)
+    char_end: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class QualityQuarantine(TimestampMixin, Base):
     """An object payload diverted by a quality gate instead of being written."""
 
@@ -1581,7 +1626,19 @@ class AgentThread(TimestampMixin, Base):
     """A persisted conversation between a user and the project agent."""
 
     __tablename__ = "agent_threads"
-    __table_args__ = (Index("ix_agent_threads_project_updated", "project_id", "updated_at"),)
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active', 'archived')",
+            name="ck_agent_threads_status",
+        ),
+        Index("ix_agent_threads_project_updated", "project_id", "updated_at"),
+        Index(
+            "ix_agent_threads_project_status",
+            "project_id",
+            "status",
+            "updated_at",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -1598,6 +1655,10 @@ class AgentThread(TimestampMixin, Base):
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="active", server_default="active"
+    )
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class AgentRun(Base):
@@ -1703,6 +1764,50 @@ class AgentMessage(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class AgentEvalExperiment(Base):
+    """A persisted agent eval run with a model/ontology snapshot and results."""
+
+    __tablename__ = "agent_eval_experiments"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('running', 'succeeded', 'failed')",
+            name="ck_agent_eval_experiments_status",
+        ),
+        Index(
+            "ix_agent_eval_experiments_project_created",
+            "project_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    suite: Mapped[str] = mapped_column(String(120), nullable=False)
+    ontology_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    model_config: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="succeeded", server_default="succeeded"
+    )
+    summary: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    results: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    baseline_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("agent_eval_experiments.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ModelCall(Base):

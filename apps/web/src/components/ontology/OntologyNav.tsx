@@ -25,6 +25,8 @@ const tabs = [
   { label: "待发布提案", segment: "proposals" },
   { label: "模型与用量", segment: "model-ops" },
   { label: "评测", segment: "eval" },
+  { label: "会话", segment: "sessions" },
+  { label: "文档检索", segment: "documents" },
 ];
 
 export function OntologyNav({ basePath }: { basePath: string }) {

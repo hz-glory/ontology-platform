@@ -106,6 +106,8 @@ class AgentThreadResponse(ApiModel):
     created_by: str | None = None
     created_at: datetime
     updated_at: datetime
+    status: str = "active"
+    archived_at: datetime | None = None
 
 
 class AgentThreadListResponse(ApiModel):
@@ -154,3 +156,15 @@ class AgentTurnResponse(ApiModel):
     assistant_message: AgentMessageResponse
     citations: list[dict[str, Any]] = Field(default_factory=list)
     proposals: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class AgentThreadRenameRequest(ApiModel):
+    title: str = Field(min_length=1, max_length=255)
+
+
+class AgentThreadArchiveRequest(ApiModel):
+    archive: bool = True
+
+
+class AgentRunListResponse(ApiModel):
+    items: list[AgentRunResponse]
