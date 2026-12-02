@@ -152,6 +152,12 @@ export default async function QualityWorkbenchPage({ params }: QualityPageProps)
               检验数据
             </Link>
             <Link
+              href={`${basePath}/quality/incidents?inspection=QI-00001`}
+              className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-white/80 transition hover:bg-white/10"
+            >
+              事故闭环
+            </Link>
+            <Link
               href={`${basePath}/actions`}
               className="rounded-lg bg-white px-4 py-2 text-ink transition hover:bg-white/90"
             >

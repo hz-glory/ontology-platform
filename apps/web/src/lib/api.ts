@@ -126,6 +126,37 @@ export type ObjectProperty = {
   };
 };
 
+export type IncidentInvestigation = {
+  inspection: ObjectEntry | null;
+  defects: ObjectEntry[];
+  batch: ObjectEntry | null;
+  workOrder: ObjectEntry | null;
+  machine: ObjectEntry | null;
+  incident: ObjectEntry | null;
+  attachments: Array<{ id: string; filename: string; contentType: string; objectType?: string }>;
+  timeline: Array<Record<string, unknown>>;
+  actions: Array<Record<string, unknown>>;
+  audits: Array<Record<string, unknown>>;
+  checklist: Array<{ step: string; label: string; done: boolean }>;
+  closurePct: number;
+};
+
+export async function fetchIncidentInvestigation(
+  projectId: string,
+  inspectionKey: string,
+): Promise<IncidentInvestigation> {
+  return requestJson<IncidentInvestigation>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/quality-incidents/investigate?inspection=${encodeURIComponent(inspectionKey)}`,
+  );
+}
+
+export async function fetchQualityIncidents(projectId: string): Promise<ObjectEntry[]> {
+  const payload = await requestJson<{ items: ObjectEntry[] }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/quality-incidents`,
+  );
+  return payload.items ?? [];
+}
+
 export type QuarantineRecord = {
   id: string;
   objectType: string;

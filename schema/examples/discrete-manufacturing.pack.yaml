@@ -1444,6 +1444,98 @@ spec:
         sdk:
           enabled: true
 
+    - apiName: QualityIncident
+      displayName: Quality incident
+      pluralDisplayName: Quality incidents
+      description: A tracked quality incident from detection through quarantine, reinspection and release.
+      status: active
+      primaryKey: qualityIncidentId
+      titleKey: incidentNumber
+      properties:
+        - apiName: qualityIncidentId
+          displayName: Quality incident ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: incidentNumber
+          displayName: Incident number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [open, quarantined, reinspecting, released, closed]
+          required: true
+        - apiName: severity
+          displayName: Severity
+          dataType:
+            type: enum
+            values: [minor, major, critical]
+          required: true
+        - apiName: rootCauseCode
+          displayName: Root cause code
+          dataType: { type: string }
+        - apiName: resolutionNotes
+          displayName: Resolution notes
+          dataType: { type: string }
+        - apiName: openedAt
+          displayName: Opened at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: quarantinedAt
+          displayName: Quarantined at
+          dataType: { type: timestamp }
+        - apiName: reinspectedAt
+          displayName: Reinspected at
+          dataType: { type: timestamp }
+        - apiName: releasedAt
+          displayName: Released at
+          dataType: { type: timestamp }
+        - apiName: closedAt
+          displayName: Closed at
+          dataType: { type: timestamp }
+        - apiName: batchId
+          displayName: Batch ID
+          dataType: { type: string }
+          required: true
+        - apiName: qualityInspectionId
+          displayName: Quality inspection ID
+          dataType: { type: string }
+          required: true
+        - apiName: defectId
+          displayName: Defect ID
+          dataType: { type: string }
+          required: true
+        - apiName: workOrderId
+          displayName: Work order ID
+          dataType: { type: string }
+        - apiName: ownerId
+          displayName: Owner ID
+          dataType: { type: string }
+          required: true
+        - apiName: createdAt
+          displayName: Created at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: updatedAt
+          displayName: Updated at
+          dataType: { type: timestamp }
+          required: true
+      interfaces: [LifecycleTracked, Timestamped]
+      governance:
+        riskTier: high
+      projections:
+        mcp:
+          enabled: true
+          toolName: quality_incident
+        rest:
+          enabled: true
+          path: /quality-incidents
+        sdk:
+          enabled: true
+
     - apiName: Batch
       displayName: Batch
       pluralDisplayName: Batches
@@ -3238,6 +3330,22 @@ spec:
           expression: "batch.status != 'scrapped' && batch.status != 'consumed'"
           message: Scrapped or consumed batches cannot be quarantined.
           severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.batch.quarantined
+          payload:
+            batchId: "$batch.batchId"
+            reason: "$reason"
+          delivery: outbox
+          idempotencyKey: "$batch.batchId:quarantine:$action.id"
+        - type: webhook
+          url: mock://mes/batches/quarantine
+          payload:
+            batchId: "$batch.batchId"
+            reason: "$reason"
+            status: quarantined
+          delivery: outbox
+          idempotencyKey: "$batch.batchId:mes-quarantine:$action.id"
       permissions:
         execute:
           roles: [operator]
@@ -3277,6 +3385,275 @@ spec:
           parameters: true
           before: true
           after: true
+        retention: P365D
+
+    - apiName: OpenQualityIncident
+      displayName: Open quality incident
+      description: Open a tracked incident from a failed inspection, its defect and the affected batch.
+      status: active
+      parameters:
+        - name: inspection
+          displayName: Quality inspection
+          dataType: { type: objectRef, objectType: QualityInspection }
+          required: true
+        - name: defectId
+          displayName: Defect ID
+          dataType: { type: string }
+          required: true
+        - name: severity
+          displayName: Severity
+          dataType:
+            type: enum
+            values: [minor, major, critical]
+          required: true
+        - name: rootCauseCode
+          displayName: Root cause code
+          dataType: { type: string }
+          required: true
+        - name: ownerId
+          displayName: Owner ID
+          dataType: { type: string }
+          required: true
+      rules:
+        - type: createObject
+          objectType: QualityIncident
+          id: "$uuid"
+          assignments:
+            qualityIncidentId: "$uuid"
+            incidentNumber: "$uuid"
+            status: open
+            severity: "$severity"
+            rootCauseCode: "$rootCauseCode"
+            ownerId: "$ownerId"
+            openedAt: "$now"
+            createdAt: "$now"
+            updatedAt: "$now"
+            batchId: "$inspection.batchId"
+            qualityInspectionId: "$inspection.qualityInspectionId"
+            defectId: "$defectId"
+            workOrderId: "$inspection.workOrderId"
+      submissionCriteria:
+        - engine: cel
+          expression: "inspection.result == 'fail'"
+          message: Only failed inspections can open a quality incident.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.incident.opened
+          payload:
+            batchId: "$inspection.batchId"
+            inspectionId: "$inspection.qualityInspectionId"
+            defectId: "$defectId"
+            severity: "$severity"
+          delivery: outbox
+          idempotencyKey: "$inspection.qualityInspectionId:incident:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: medium
+        reversible: false
+        dryRun: false
+      execution: { mode: sync, timeout: PT30S }
+      projections:
+        mcp:
+          enabled: true
+          toolName: open_quality_incident
+          description: Open a quality incident for a failed inspection.
+          scopes: ["quality:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /quality-incidents
+          scopes: ["quality:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Open incident
+      audit:
+        enabled: true
+        eventType: manufacturing.incident-opened
+        include: { parameters: true, after: true }
+        retention: P365D
+
+    - apiName: ReinspectBatch
+      displayName: Reinspect and release batch
+      description: Record a passing reinspection and release a quarantined batch, closing the incident loop.
+      status: active
+      parameters:
+        - name: incidentId
+          displayName: Quality incident ID
+          dataType: { type: string }
+          required: true
+        - name: batch
+          displayName: Batch
+          dataType: { type: objectRef, objectType: Batch }
+          required: true
+        - name: result
+          displayName: Reinspection result
+          dataType:
+            type: enum
+            values: [pass, fail, conditional]
+          required: true
+        - name: sampleSize
+          displayName: Sample size
+          dataType: { type: integer }
+          required: true
+        - name: defectCount
+          displayName: Defect count
+          dataType: { type: integer }
+          required: true
+        - name: inspectorId
+          displayName: Inspector ID
+          dataType: { type: string }
+          required: true
+        - name: notes
+          displayName: Resolution notes
+          dataType: { type: string }
+      rules:
+        - type: createObject
+          objectType: QualityInspection
+          id: "$uuid"
+          assignments:
+            qualityInspectionId: "$uuid"
+            inspectionNumber: "$uuid"
+            inspectedAt: "$now"
+            result: "$result"
+            sampleSize: "$sampleSize"
+            defectCount: "$defectCount"
+            inspectorId: "$inspectorId"
+            batchId: "$batch.batchId"
+            workOrderId: "$batch.workOrderId"
+        - type: modifyObject
+          object: "$batch"
+          assignments:
+            status: released
+            quarantineReason: "$notes"
+      submissionCriteria:
+        - engine: cel
+          expression: "batch.status == 'quarantined' && result == 'pass'"
+          message: Only a passing reinspection can release a quarantined batch.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.batch.released
+          payload:
+            batchId: "$batch.batchId"
+            incidentId: "$incidentId"
+            result: "$result"
+          delivery: outbox
+          idempotencyKey: "$batch.batchId:reinspect:$action.id"
+        - type: webhook
+          url: mock://mes/batches/release
+          payload:
+            batchId: "$batch.batchId"
+            status: released
+            inspectionResult: "$result"
+          delivery: outbox
+          idempotencyKey: "$batch.batchId:mes-release:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: high
+        autonomy:
+          maxLevel: L3
+          requiresHumanApproval: true
+          approval:
+            roles: [admin]
+            quorum: 1
+            timeout: PT24H
+        reversible: true
+        dryRun: true
+      execution: { mode: sync, timeout: PT30S }
+      projections:
+        mcp:
+          enabled: true
+          toolName: reinspect_batch
+          description: Reinspect and release a quarantined batch.
+          scopes: ["batch:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /batches/{batchId}/reinspect
+          scopes: ["batch:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Reinspect & release
+      audit:
+        enabled: true
+        eventType: manufacturing.batch-reinspected
+        include: { parameters: true, before: true, after: true }
+        retention: P365D
+
+    - apiName: CloseQualityIncident
+      displayName: Close quality incident
+      description: Close a released incident with root cause and final resolution notes.
+      status: active
+      parameters:
+        - name: incident
+          displayName: Quality incident
+          dataType: { type: objectRef, objectType: QualityIncident }
+          required: true
+        - name: rootCauseCode
+          displayName: Final root cause code
+          dataType: { type: string }
+          required: true
+        - name: resolutionNotes
+          displayName: Final resolution notes
+          dataType: { type: string }
+          required: true
+      rules:
+        - type: modifyObject
+          object: "$incident"
+          assignments:
+            status: closed
+            rootCauseCode: "$rootCauseCode"
+            resolutionNotes: "$resolutionNotes"
+            closedAt: "$now"
+            updatedAt: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "incident.status != 'closed'"
+          message: Closed incidents cannot be closed again.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.incident.closed
+          payload:
+            incidentId: "$incident.qualityIncidentId"
+            batchId: "$incident.batchId"
+            rootCauseCode: "$rootCauseCode"
+          delivery: outbox
+          idempotencyKey: "$incident.qualityIncidentId:close:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: medium
+        reversible: false
+        dryRun: false
+      execution: { mode: sync, timeout: PT30S }
+      projections:
+        mcp:
+          enabled: true
+          toolName: close_quality_incident
+          description: Close a released quality incident.
+          scopes: ["quality:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /quality-incidents/{qualityIncidentId}/close
+          scopes: ["quality:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Close incident
+      audit:
+        enabled: true
+        eventType: manufacturing.incident-closed
+        include: { parameters: true, before: true, after: true }
         retention: P365D
 
     - apiName: ResolveServiceTicket

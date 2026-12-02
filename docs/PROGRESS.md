@@ -32,6 +32,14 @@
 
 ### 本轮已完成
 
+- **制造业质量事故闭环（2026-12-02，客户场景强化第一轮）**：
+  - 本体模板 `discrete-manufacturing` 新增 `QualityIncident` 对象类型（32 对象）+ `OpenQualityIncident` / `ReinspectBatch` / `CloseQualityIncident` 三个动作（15 动作），`QuarantineBatch` 增加 event/webhook outbox 副作用；动作均为单 objectRef 目标，避免 `ACTION_TARGET_AMBIGUOUS`。
+  - 新增 `QualityIncidentService` 与 2 个端点，把失败检验 → 缺陷 → 批次 → 工单 → 设备 → 事故串成调查上下文，含事件时间线、附件证据、执行/审计记录与 6 步闭环清单；闭环状态由**动作执行历史**判定，批次放行后仍保持步骤完成。
+  - Web「质量事故闭环」页 + 4 个引导式动作按钮（逐条预览→审批→执行），质量调查台顶栏加入口；截图 **89**。
+  - **验证**：新增 2 PG + 2 API 测试；模板计数断言更新（32/15），`DemoMapping` 显式允许运行时创建类型；全量 **850 passed**；ruff/mypy（165 files）/ schema / alembic / web typecheck / build 全绿。
+  - **实跑闭环**：QI-00001 → 立案 → 隔离（审批）→ 复检放行（审批）→ 关闭，自审批被正确拦截（`SELF_APPROVAL_FORBIDDEN`），最终闭环 **100%**；演示库本体已发布新版本并刷新快照到 `0043`，`make demo-reset` 恢复基线。
+  - **手册同步**：06 章新增制造业质量事故闭环 + 截图 89；09 章端点速查新增一行；09/10/README 计数改为 207/249；README 06 描述补充。
+
 - **N5 AI 应用层（2026-12-01，复审后第五批；v0.3 复审路线收口）**：
   - **token 级流式**：网关 `complete(..., on_token)`（OpenAI `stream=true` + SSE `delta.content` 解析；mock 按窗口模拟 delta）贯通 Agent SSE，新增 `token` 事件，Copilot 逐字累积、`assistant_message` 最终帧为准。
   - **会话管理**：迁移 **0041_agent_thread_lifecycle**（status/archived_at），线程重命名/归档/运行历史 API，Web「Ontology · 会话」页。
@@ -2862,6 +2870,7 @@ npm run build
 - [x] N3 语义运行时补全（2026-11-30：接口契约校验 + 接口索引/对象集 + typeGroups 分组导航 + displayValues 格式化 + 截图 83/84，全量 824 passed）
 - [x] N4 实时与连接器（2026-11-30：质量门禁 block/quarantine + 隔离区重试/丢弃 + CDC changelog 折叠 + CSV glob/HTTP CSV/JSONL + 截图 85，全量 837 passed）
 - [x] N5 AI 应用层（2026-12-01：token 级流式 + 会话管理 + Evals 实验对比 + 文档分块检索 + 截图 86/87/88，全量 846 passed；v0.3 后复审路线全部完成）
+- [x] 制造业质量事故闭环（2026-12-02：QualityIncident + 3 动作 + 调查/时间线/证据 + 4 步引导动作链 + 截图 89，全量 850 passed；客户场景强化）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

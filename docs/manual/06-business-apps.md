@@ -27,6 +27,19 @@
 
 ![质量调查台](./images/03-quality.png)
 
+### 制造业质量事故闭环
+
+质量调查台顶栏的「事故闭环」进入 **质量事故闭环** 页：从一条失败检验（默认制造演示追踪链 `QI-00001`）出发，自动串联缺陷、批次、工单、设备与事故对象，并给出 6 步闭环清单（检测 → 缺陷登记 → 立案 → 隔离 → 复检放行 → 关闭）。
+
+- **受治理动作链**：`OpenQualityIncident` 立案 → `QuarantineBatch` 隔离（admin 审批）→ `ReinspectBatch` 复检放行（admin 审批）→ `CloseQualityIncident` 关闭。每一步都走既有预览 → 审批 → 执行 → 审计 → outbox 副作用路径，自审批被服务端拦截。
+- **闭环状态**由动作执行历史判定（而非仅看当前对象状态），因此批次放行后"隔离"步骤仍保持完成；完成后显示 100%。
+- **证据与追溯**：页面展示关联对象链、批次事件时间线、附件证据、执行记录与最近审计；所有动作写 `manufacturing.*` 审计事件。
+- 本体新增 `QualityIncident` 对象类型与 3 个动作；它是**运行时由动作创建**的对象，不来自 CSV 同步映射。
+
+![质量事故闭环](./images/89-quality-incident-closure.png)
+
+**API**：`GET /api/v1/projects/{id}/quality-incidents`、`GET /api/v1/projects/{id}/quality-incidents/investigate?inspection=QI-00001`。
+
 ## 供应链风险板
 
 **供应风险**：把「供应商延迟」翻译成业务影响链——逾期未清采购单 → 受影响物料/产品 → 生产订单 → 客户订单，含物料需求缺口计算（计划产量 × BOM × 报废率 vs 在库可用）：

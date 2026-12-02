@@ -47,6 +47,7 @@ from odp_db.outbox_service import OutboxService
 from odp_db.overlay_service import OverlayService
 from odp_db.project_service import ProjectService
 from odp_db.quality_gate_service import QualityGateService
+from odp_db.quality_incident_service import QualityIncidentService
 from odp_db.quality_service import QualityService
 from odp_db.query_service import QueryService
 from odp_db.revert_service import RevertService
@@ -136,6 +137,12 @@ def get_quality_gate_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> QualityGateService:
     return QualityGateService(session)
+
+
+def get_quality_incident_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> QualityIncidentService:
+    return QualityIncidentService(session)
 
 
 def get_agent_eval_service(
@@ -433,6 +440,9 @@ SemanticRuntimeServiceDep = Annotated[
     SemanticRuntimeService, Depends(get_semantic_runtime_service)
 ]
 QualityGateServiceDep = Annotated[QualityGateService, Depends(get_quality_gate_service)]
+QualityIncidentServiceDep = Annotated[
+    QualityIncidentService, Depends(get_quality_incident_service)
+]
 AgentEvalServiceDep = Annotated[AgentEvalService, Depends(get_agent_eval_service)]
 DocumentIntelligenceServiceDep = Annotated[
     DocumentIntelligenceService, Depends(get_document_intelligence_service)
