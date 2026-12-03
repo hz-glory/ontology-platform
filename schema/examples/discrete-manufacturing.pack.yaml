@@ -670,6 +670,94 @@ spec:
         sdk:
           enabled: true
 
+    - apiName: SupplyRiskIncident
+      displayName: Supply risk incident
+      pluralDisplayName: Supply risk incidents
+      description: A tracked supply disruption with quantified impact and a governed response.
+      status: active
+      primaryKey: supplyRiskIncidentId
+      titleKey: incidentNumber
+      properties:
+        - apiName: supplyRiskIncidentId
+          displayName: Supply risk incident ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: incidentNumber
+          displayName: Incident number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [open, assessing, response_approved, resolved, closed]
+          required: true
+        - apiName: severity
+          displayName: Severity
+          dataType:
+            type: enum
+            values: [low, medium, high, critical]
+          required: true
+        - apiName: supplierId
+          displayName: Supplier ID
+          dataType: { type: string }
+          required: true
+        - apiName: purchaseOrderId
+          displayName: Purchase order ID
+          dataType: { type: string }
+          required: true
+        - apiName: materialId
+          displayName: Material ID
+          dataType: { type: string }
+        - apiName: delayedDays
+          displayName: Delayed days
+          dataType: { type: integer }
+        - apiName: impactAmount
+          displayName: Impact amount
+          dataType: { type: shared, sharedPropertyType: Money }
+        - apiName: rootCause
+          displayName: Root cause
+          dataType: { type: string }
+        - apiName: responseNotes
+          displayName: Response notes
+          dataType: { type: string }
+        - apiName: openedAt
+          displayName: Opened at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: resolvedAt
+          displayName: Resolved at
+          dataType: { type: timestamp }
+        - apiName: closedAt
+          displayName: Closed at
+          dataType: { type: timestamp }
+        - apiName: ownerId
+          displayName: Owner ID
+          dataType: { type: string }
+          required: true
+        - apiName: createdAt
+          displayName: Created at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: updatedAt
+          displayName: Updated at
+          dataType: { type: timestamp }
+          required: true
+      interfaces: [LifecycleTracked, Timestamped]
+      governance:
+        riskTier: high
+      projections:
+        mcp:
+          enabled: true
+          toolName: supply_risk_incident
+        rest:
+          enabled: true
+          path: /supply-risk-incidents
+        sdk:
+          enabled: true
+
     - apiName: Supplier
       displayName: Supplier
       pluralDisplayName: Suppliers
@@ -2790,6 +2878,21 @@ spec:
           expression: "purchaseOrder.totalAmount.amount > 0"
           message: Purchase order amount must be positive.
           severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.purchase-order.approved
+          payload:
+            purchaseOrderId: "$purchaseOrder.purchaseOrderId"
+            supplierId: "$purchaseOrder.supplierId"
+          delivery: outbox
+          idempotencyKey: "$purchaseOrder.purchaseOrderId:approved:$action.id"
+        - type: webhook
+          url: mock://erp/purchase-orders/approve
+          payload:
+            purchaseOrderId: "$purchaseOrder.purchaseOrderId"
+            status: approved
+          delivery: outbox
+          idempotencyKey: "$purchaseOrder.purchaseOrderId:erp-approve:$action.id"
       permissions:
         execute:
           roles: [admin]
@@ -3653,6 +3756,335 @@ spec:
       audit:
         enabled: true
         eventType: manufacturing.incident-closed
+        include: { parameters: true, before: true, after: true }
+        retention: P365D
+
+    - apiName: OpenSupplyRiskIncident
+      displayName: Open supply risk incident
+      description: Open a tracked supply risk incident from a delayed purchase order.
+      status: active
+      parameters:
+        - name: purchaseOrder
+          displayName: Purchase order
+          dataType: { type: objectRef, objectType: PurchaseOrder }
+          required: true
+        - name: supplierId
+          displayName: Supplier ID
+          dataType: { type: string }
+          required: true
+        - name: materialId
+          displayName: Material ID
+          dataType: { type: string }
+        - name: delayedDays
+          displayName: Delayed days
+          dataType: { type: integer }
+          required: true
+        - name: severity
+          displayName: Severity
+          dataType:
+            type: enum
+            values: [low, medium, high, critical]
+          required: true
+        - name: rootCause
+          displayName: Root cause
+          dataType: { type: string }
+          required: true
+        - name: ownerId
+          displayName: Owner ID
+          dataType: { type: string }
+          required: true
+        - name: impactAmount
+          displayName: Impact amount
+          dataType: { type: shared, sharedPropertyType: Money }
+      rules:
+        - type: createObject
+          objectType: SupplyRiskIncident
+          id: "$uuid"
+          assignments:
+            supplyRiskIncidentId: "$uuid"
+            incidentNumber: "$uuid"
+            status: open
+            severity: "$severity"
+            supplierId: "$supplierId"
+            purchaseOrderId: "$purchaseOrder.purchaseOrderId"
+            materialId: "$materialId"
+            delayedDays: "$delayedDays"
+            impactAmount: "$impactAmount"
+            rootCause: "$rootCause"
+            ownerId: "$ownerId"
+            openedAt: "$now"
+            createdAt: "$now"
+            updatedAt: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "purchaseOrder.status == 'approved' || purchaseOrder.status == 'pending_approval'"
+          message: Only open purchase orders can raise a supply risk incident.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.supply-risk.opened
+          payload:
+            purchaseOrderId: "$purchaseOrder.purchaseOrderId"
+            supplierId: "$supplierId"
+            delayedDays: "$delayedDays"
+          delivery: outbox
+          idempotencyKey: "$purchaseOrder.purchaseOrderId:supply-risk:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: high
+        reversible: false
+        dryRun: false
+      execution: { mode: sync, timeout: PT30S }
+      projections:
+        mcp:
+          enabled: true
+          toolName: open_supply_risk_incident
+          description: Open a supply risk incident for a delayed purchase order.
+          scopes: ["purchase-order:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /supply-risk-incidents
+          scopes: ["purchase-order:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Open risk incident
+      audit:
+        enabled: true
+        eventType: manufacturing.supply-risk.opened
+        include: { parameters: true, after: true }
+        retention: P365D
+
+    - apiName: ExpeditePurchaseOrder
+      displayName: Expedite purchase order
+      description: Pull in the expected delivery date of an approved purchase order.
+      status: active
+      parameters:
+        - name: purchaseOrder
+          displayName: Purchase order
+          dataType: { type: objectRef, objectType: PurchaseOrder }
+          required: true
+        - name: incidentId
+          displayName: Supply risk incident ID
+          dataType: { type: string }
+          required: true
+        - name: expectedDate
+          displayName: New expected date
+          dataType: { type: date }
+          required: true
+        - name: reason
+          displayName: Reason
+          dataType: { type: string }
+          required: true
+      rules:
+        - type: modifyObject
+          object: "$purchaseOrder"
+          assignments:
+            expectedDate: "$expectedDate"
+      submissionCriteria:
+        - engine: cel
+          expression: "purchaseOrder.status == 'approved'"
+          message: Only approved purchase orders can be expedited.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.purchase-order.expedited
+          payload:
+            purchaseOrderId: "$purchaseOrder.purchaseOrderId"
+            incidentId: "$incidentId"
+            expectedDate: "$expectedDate"
+          delivery: outbox
+          idempotencyKey: "$purchaseOrder.purchaseOrderId:expedite:$action.id"
+        - type: webhook
+          url: mock://erp/purchase-orders/expedite
+          payload:
+            purchaseOrderId: "$purchaseOrder.purchaseOrderId"
+            expectedDate: "$expectedDate"
+            reason: "$reason"
+          delivery: outbox
+          idempotencyKey: "$purchaseOrder.purchaseOrderId:erp-expedite:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: high
+        autonomy:
+          maxLevel: L3
+          requiresHumanApproval: true
+          approval: { roles: [admin], quorum: 1, timeout: PT24H }
+        reversible: true
+        dryRun: true
+      execution: { mode: sync, timeout: PT30S }
+      projections:
+        mcp:
+          enabled: true
+          toolName: expedite_purchase_order
+          description: Expedite an approved purchase order.
+          scopes: ["purchase-order:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /purchase-orders/{purchaseOrderId}/expedite
+          scopes: ["purchase-order:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Expedite PO
+      audit:
+        enabled: true
+        eventType: manufacturing.purchase-order.expedited
+        include: { parameters: true, before: true, after: true }
+        retention: P365D
+
+    - apiName: AssignAlternateSupplier
+      displayName: Assign alternate supplier
+      description: Re-source an approved purchase order to an alternate qualified supplier.
+      status: active
+      parameters:
+        - name: purchaseOrder
+          displayName: Purchase order
+          dataType: { type: objectRef, objectType: PurchaseOrder }
+          required: true
+        - name: incidentId
+          displayName: Supply risk incident ID
+          dataType: { type: string }
+          required: true
+        - name: alternateSupplierId
+          displayName: Alternate supplier ID
+          dataType: { type: string }
+          required: true
+        - name: reason
+          displayName: Reason
+          dataType: { type: string }
+          required: true
+      rules:
+        - type: modifyObject
+          object: "$purchaseOrder"
+          assignments:
+            supplierId: "$alternateSupplierId"
+      submissionCriteria:
+        - engine: cel
+          expression: "purchaseOrder.status == 'approved'"
+          message: Only approved purchase orders can be re-sourced.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.purchase-order.resourced
+          payload:
+            purchaseOrderId: "$purchaseOrder.purchaseOrderId"
+            incidentId: "$incidentId"
+            alternateSupplierId: "$alternateSupplierId"
+          delivery: outbox
+          idempotencyKey: "$purchaseOrder.purchaseOrderId:resourced:$action.id"
+        - type: webhook
+          url: mock://erp/purchase-orders/resource
+          payload:
+            purchaseOrderId: "$purchaseOrder.purchaseOrderId"
+            supplierId: "$alternateSupplierId"
+            reason: "$reason"
+          delivery: outbox
+          idempotencyKey: "$purchaseOrder.purchaseOrderId:erp-resource:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: high
+        autonomy:
+          maxLevel: L3
+          requiresHumanApproval: true
+          approval: { roles: [admin], quorum: 1, timeout: PT24H }
+        reversible: true
+        dryRun: true
+      execution: { mode: sync, timeout: PT30S }
+      projections:
+        mcp:
+          enabled: true
+          toolName: assign_alternate_supplier
+          description: Re-source a purchase order to an alternate supplier.
+          scopes: ["purchase-order:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /purchase-orders/{purchaseOrderId}/resourcing
+          scopes: ["purchase-order:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Re-source PO
+      audit:
+        enabled: true
+        eventType: manufacturing.purchase-order.resourced
+        include: { parameters: true, before: true, after: true }
+        retention: P365D
+
+    - apiName: CloseSupplyRiskIncident
+      displayName: Close supply risk incident
+      description: Close a supply risk incident with root cause and response notes.
+      status: active
+      parameters:
+        - name: incident
+          displayName: Supply risk incident
+          dataType: { type: objectRef, objectType: SupplyRiskIncident }
+          required: true
+        - name: rootCause
+          displayName: Final root cause
+          dataType: { type: string }
+          required: true
+        - name: responseNotes
+          displayName: Response notes
+          dataType: { type: string }
+          required: true
+      rules:
+        - type: modifyObject
+          object: "$incident"
+          assignments:
+            status: closed
+            rootCause: "$rootCause"
+            responseNotes: "$responseNotes"
+            closedAt: "$now"
+            updatedAt: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "incident.status != 'closed'"
+          message: Closed incidents cannot be closed again.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.supply-risk.closed
+          payload:
+            incidentId: "$incident.supplyRiskIncidentId"
+            purchaseOrderId: "$incident.purchaseOrderId"
+          delivery: outbox
+          idempotencyKey: "$incident.supplyRiskIncidentId:close:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: medium
+        reversible: false
+        dryRun: false
+      execution: { mode: sync, timeout: PT30S }
+      projections:
+        mcp:
+          enabled: true
+          toolName: close_supply_risk_incident
+          description: Close a supply risk incident.
+          scopes: ["supply-risk:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /supply-risk-incidents/{supplyRiskIncidentId}/close
+          scopes: ["supply-risk:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Close risk incident
+      audit:
+        enabled: true
+        eventType: manufacturing.supply-risk.closed
         include: { parameters: true, before: true, after: true }
         retention: P365D
 

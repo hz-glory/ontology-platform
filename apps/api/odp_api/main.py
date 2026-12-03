@@ -58,6 +58,7 @@ from odp_api.routers import (
     search,
     semantic,
     semantic_runtime,
+    supply_risk,
     tenants,
     timeseries,
 )
@@ -134,6 +135,7 @@ OPENAPI_TAGS = [
     {"name": "quality", "description": "Read-only data-quality assessment against declared rules."},
     {"name": "quality-gate", "description": "Quarantine review and retry for rejected object writes."},
     {"name": "quality-incidents", "description": "Manufacturing quality incident investigation and closure."},
+    {"name": "supply-risk", "description": "Supply-chain risk investigation and governed response."},
     {"name": "entity-resolution", "description": "Duplicate detection and governed merges."},
     {"name": "timeseries", "description": "Range-filtered time-series points on object properties."},
     {"name": "events", "description": "Time-ordered timelines of linked, timestamped objects."},
@@ -225,6 +227,7 @@ def create_app() -> FastAPI:
     app.include_router(search.router)
     app.include_router(semantic.router)
     app.include_router(semantic_runtime.router)
+    app.include_router(supply_risk.router)
     app.include_router(mcp.router)
     app.include_router(agent.router)
     app.include_router(agent_eval_experiments.router)

@@ -49,6 +49,18 @@
 - 供应商延迟排名、近期延迟 PO、待审批 PO 均可直接下钻。
 - 影响链是有界样本视图，帮助快速判断"这个延迟影响谁"。
 
+### 供应链风险响应闭环
+
+风险板顶栏的「风险响应闭环」进入 **供应链风险响应闭环** 页：从延迟采购单（演示锚点 `PO-00005`）出发，自动串联供应商、采购行、物料、库存、下游生产/客户订单与已发布的 `GetSupplierQualityScorecard`（本体内查询，非前端估算），给出 5 步闭环清单（延迟识别 → 风险立案 → 记分卡证据 → 受治理响应 → 关闭）。
+
+- **受治理动作链**：`OpenSupplyRiskIncident` 立案 → `ExpeditePurchaseOrder` 加急（admin 审批）或 `AssignAlternateSupplier` 换源（admin 审批）→ `CloseSupplyRiskIncident` 关闭。动作分别写 `expectedDate` / `supplierId`，并带 event + webhook outbox 写回副作用；`ApprovePurchaseOrder` 也补齐了 outbox 副作用。
+- **闭环状态**由动作执行历史判定：加急改了交期后"延迟识别"仍保持完成；实跑可达 100%。自审批被服务端拦截。
+- 页面同时展示影响链对象、记分卡指标、事件时间线、执行与审计记录。
+
+![供应链风险响应闭环](./images/90-supply-risk-incident.png)
+
+**API**：`GET /api/v1/projects/{id}/supply-risk-incidents`、`GET .../supply-risk-incidents/investigate?purchaseOrder=PO-00005`。
+
 ## 订单 360
 
 **订单**：销售订单列表 → 任一订单进入 360 视图：客户、销售代表、订单行、产品与 BOM、库存余额、采购单与供应商、生产工单、工作中心、质量检验、跨系统时间线：

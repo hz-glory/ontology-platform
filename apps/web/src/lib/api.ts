@@ -126,6 +126,41 @@ export type ObjectProperty = {
   };
 };
 
+export type SupplyRiskInvestigation = {
+  purchaseOrder: ObjectEntry | null;
+  supplier: ObjectEntry | null;
+  lines: ObjectEntry[];
+  materials: ObjectEntry[];
+  inventory: ObjectEntry[];
+  products: ObjectEntry[];
+  productionOrders: ObjectEntry[];
+  salesOrders: ObjectEntry[];
+  scorecard: Record<string, unknown> | null;
+  incident: ObjectEntry | null;
+  delayDays: number;
+  timeline: Array<Record<string, unknown>>;
+  actions: Array<Record<string, unknown>>;
+  audits: Array<Record<string, unknown>>;
+  checklist: Array<{ step: string; label: string; done: boolean }>;
+  closurePct: number;
+};
+
+export async function fetchSupplyRiskInvestigation(
+  projectId: string,
+  purchaseOrder: string,
+): Promise<SupplyRiskInvestigation> {
+  return requestJson<SupplyRiskInvestigation>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/supply-risk-incidents/investigate?purchaseOrder=${encodeURIComponent(purchaseOrder)}`,
+  );
+}
+
+export async function fetchSupplyRiskIncidents(projectId: string): Promise<ObjectEntry[]> {
+  const payload = await requestJson<{ items: ObjectEntry[] }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/supply-risk-incidents`,
+  );
+  return payload.items ?? [];
+}
+
 export type IncidentInvestigation = {
   inspection: ObjectEntry | null;
   defects: ObjectEntry[];

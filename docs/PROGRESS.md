@@ -32,6 +32,14 @@
 
 ### 本轮已完成
 
+- **供应链风险响应闭环（2026-12-03，客户场景强化第二轮）**：
+  - 本体模板新增 `SupplyRiskIncident` 对象类型（33 对象）+ `OpenSupplyRiskIncident` / `ExpeditePurchaseOrder` / `AssignAlternateSupplier` / `CloseSupplyRiskIncident` 四个动作（19 动作）；`ApprovePurchaseOrder` 补齐 event/webhook outbox 副作用，所有动作单 objectRef 目标。
+  - 新增 `SupplyRiskService` + 2 个端点：以延迟采购单为锚点，串联供应商、采购行、物料/库存、下游生产与客户订单，并调用已发布本体查询 `GetSupplierQualityScorecard` 作为证据；5 步闭环状态由执行历史判定（加急改交期后仍保持"延迟识别"完成）。
+  - Web「供应链风险响应闭环」页 + 风险板入口，4 个引导式动作按钮（立案/加急/换源/关闭），截图 **90**。
+  - **验证**：新增 2 PG + 2 API 测试；模板计数断言更新（33/19）；全量 **854 passed**；ruff/mypy（167 files）/ schema / alembic / web typecheck / build 全绿。
+  - **实跑闭环**：PO-00005 → 采购审批 → 风险立案 → 加急（审批）→ 关闭，闭环 **100%**；演示库本体发布新版本并刷新快照到 `0043`，`make demo-reset` 恢复基线。
+  - **手册同步**：06 章新增供应链风险响应闭环 + 截图 90；09 章端点速查新增一行；09/10/README 计数改为 209/251；README 06 描述补充。
+
 - **制造业质量事故闭环（2026-12-02，客户场景强化第一轮）**：
   - 本体模板 `discrete-manufacturing` 新增 `QualityIncident` 对象类型（32 对象）+ `OpenQualityIncident` / `ReinspectBatch` / `CloseQualityIncident` 三个动作（15 动作），`QuarantineBatch` 增加 event/webhook outbox 副作用；动作均为单 objectRef 目标，避免 `ACTION_TARGET_AMBIGUOUS`。
   - 新增 `QualityIncidentService` 与 2 个端点，把失败检验 → 缺陷 → 批次 → 工单 → 设备 → 事故串成调查上下文，含事件时间线、附件证据、执行/审计记录与 6 步闭环清单；闭环状态由**动作执行历史**判定，批次放行后仍保持步骤完成。
@@ -2871,6 +2879,7 @@ npm run build
 - [x] N4 实时与连接器（2026-11-30：质量门禁 block/quarantine + 隔离区重试/丢弃 + CDC changelog 折叠 + CSV glob/HTTP CSV/JSONL + 截图 85，全量 837 passed）
 - [x] N5 AI 应用层（2026-12-01：token 级流式 + 会话管理 + Evals 实验对比 + 文档分块检索 + 截图 86/87/88，全量 846 passed；v0.3 后复审路线全部完成）
 - [x] 制造业质量事故闭环（2026-12-02：QualityIncident + 3 动作 + 调查/时间线/证据 + 4 步引导动作链 + 截图 89，全量 850 passed；客户场景强化）
+- [x] 供应链风险响应闭环（2026-12-03：SupplyRiskIncident + 4 动作 + Scorecard 证据 + 加急/换源审批 + 截图 90，全量 854 passed；客户场景强化）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

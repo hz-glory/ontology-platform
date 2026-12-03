@@ -143,6 +143,12 @@ export default async function SupplyRiskPage({ params }: SupplyRiskPageProps) {
               质量调查
             </Link>
             <Link
+              href={`${basePath}/supply-risk/incidents?purchaseOrder=PO-00005`}
+              className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-white/80 transition hover:bg-white/10"
+            >
+              风险响应闭环
+            </Link>
+            <Link
               href={`${basePath}/data/PurchaseOrder`}
               className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-white/80 transition hover:bg-white/10"
             >

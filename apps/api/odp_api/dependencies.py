@@ -56,6 +56,7 @@ from odp_db.sdk_service import SDKService
 from odp_db.search_service import SearchService
 from odp_db.semantic_runtime_service import SemanticRuntimeService
 from odp_db.session import get_session
+from odp_db.supply_risk_service import SupplyRiskService
 from odp_db.support_grant_service import SupportGrantService
 from odp_db.tenant_service import TenantService
 from odp_db.timeseries_service import TimeSeriesService
@@ -143,6 +144,12 @@ def get_quality_incident_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> QualityIncidentService:
     return QualityIncidentService(session)
+
+
+def get_supply_risk_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> SupplyRiskService:
+    return SupplyRiskService(session)
 
 
 def get_agent_eval_service(
@@ -443,6 +450,7 @@ QualityGateServiceDep = Annotated[QualityGateService, Depends(get_quality_gate_s
 QualityIncidentServiceDep = Annotated[
     QualityIncidentService, Depends(get_quality_incident_service)
 ]
+SupplyRiskServiceDep = Annotated[SupplyRiskService, Depends(get_supply_risk_service)]
 AgentEvalServiceDep = Annotated[AgentEvalService, Depends(get_agent_eval_service)]
 DocumentIntelligenceServiceDep = Annotated[
     DocumentIntelligenceService, Depends(get_document_intelligence_service)
