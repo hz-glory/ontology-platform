@@ -33,9 +33,9 @@ def test_builtin_template_metadata_and_counts() -> None:
     manufacturing = templates[0]
     assert manufacturing.version == "0.1.0"
     assert manufacturing.industry == "manufacturing"
-    assert manufacturing.object_count == 33
+    assert manufacturing.object_count == 34
     assert manufacturing.link_count == 48
-    assert manufacturing.action_count == 19
+    assert manufacturing.action_count == 23
     assert manufacturing.shared_property_count == 5
     assert manufacturing.interface_count == 4
     assert manufacturing.query_count == 4

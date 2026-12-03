@@ -28,6 +28,7 @@ from odp_db.automation_service import AutomationService
 from odp_db.document_intelligence_service import DocumentIntelligenceService
 from odp_db.embedding_service import SemanticSearchService
 from odp_db.entity_resolution_service import EntityResolutionService
+from odp_db.equipment_risk_service import EquipmentRiskService
 from odp_db.event_service import EventService
 from odp_db.export_service import ExportService
 from odp_db.function_service import FunctionService
@@ -162,6 +163,12 @@ def get_document_intelligence_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> DocumentIntelligenceService:
     return DocumentIntelligenceService(session)
+
+
+def get_equipment_risk_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> EquipmentRiskService:
+    return EquipmentRiskService(session)
 
 
 def get_import_service(
@@ -451,6 +458,7 @@ QualityIncidentServiceDep = Annotated[
     QualityIncidentService, Depends(get_quality_incident_service)
 ]
 SupplyRiskServiceDep = Annotated[SupplyRiskService, Depends(get_supply_risk_service)]
+EquipmentRiskServiceDep = Annotated[EquipmentRiskService, Depends(get_equipment_risk_service)]
 AgentEvalServiceDep = Annotated[AgentEvalService, Depends(get_agent_eval_service)]
 DocumentIntelligenceServiceDep = Annotated[
     DocumentIntelligenceService, Depends(get_document_intelligence_service)

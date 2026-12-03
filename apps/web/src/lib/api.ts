@@ -126,6 +126,37 @@ export type ObjectProperty = {
   };
 };
 
+export type EquipmentRiskInvestigation = {
+  machine: ObjectEntry | null;
+  risk: ObjectEntry | null;
+  downtime: ObjectEntry[];
+  maintenance: ObjectEntry[];
+  reports: ObjectEntry[];
+  maintenanceOrder: ObjectEntry | null;
+  oee: Record<string, unknown> | null;
+  timeline: Array<Record<string, unknown>>;
+  actions: Array<Record<string, unknown>>;
+  audits: Array<Record<string, unknown>>;
+  checklist: Array<{ step: string; label: string; done: boolean }>;
+  closurePct: number;
+};
+
+export async function fetchEquipmentRiskInvestigation(
+  projectId: string,
+  machine: string,
+): Promise<EquipmentRiskInvestigation> {
+  return requestJson<EquipmentRiskInvestigation>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/equipment-risks/investigate?machine=${encodeURIComponent(machine)}`,
+  );
+}
+
+export async function fetchEquipmentRisks(projectId: string): Promise<ObjectEntry[]> {
+  const payload = await requestJson<{ items: ObjectEntry[] }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/equipment-risks`,
+  );
+  return payload.items ?? [];
+}
+
 export type SupplyRiskInvestigation = {
   purchaseOrder: ObjectEntry | null;
   supplier: ObjectEntry | null;

@@ -4,7 +4,7 @@
 
 ## OpenAPI 文档与交互式调试
 
-API 遵循 **OpenAPI 3.1** 规范，当前 **209 个路径 / 251 个操作**全部自动生成文档（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
+API 遵循 **OpenAPI 3.1** 规范，当前 **211 个路径 / 253 个操作**全部自动生成文档（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
 
 - **Swagger UI**：<http://localhost:8000/docs> —— 按功能分组浏览、在线调试、查看请求/响应 schema：
 
@@ -54,6 +54,7 @@ API 遵循 **OpenAPI 3.1** 规范，当前 **209 个路径 / 251 个操作**全�
 | **事件时间线** | `GET /api/v1/projects/{id}/objects/{type}/{pk}/timeline` | [04](./04-object-data.md) |
 | **Overlay plan/apply** | `POST /api/v1/projects/{id}/ontology/overlay/plan`、`POST .../apply` | [03](./03-ontology-modeling.md) |
 | **AI 应用层（N5）** | `GET/POST /api/v1/projects/{id}/agent/eval/experiments`、`POST .../experiments/{id}/compare`、`PATCH/POST /agent/threads/{id}[/archive]`、`GET .../runs`、`POST /attachments/{id}/index`、`POST /documents/search` | [06](./06-business-apps.md) |
+| **设备预测性维护闭环** | `GET /api/v1/projects/{id}/equipment-risks`、`GET .../equipment-risks/investigate?machine=...` | [06](./06-business-apps.md) |
 | **供应链风险响应闭环** | `GET /api/v1/projects/{id}/supply-risk-incidents`、`GET .../supply-risk-incidents/investigate?purchaseOrder=...` | [06](./06-business-apps.md) |
 | **质量事故闭环（制造）** | `GET /api/v1/projects/{id}/quality-incidents`、`GET .../quality-incidents/investigate?inspection=...` | [06](./06-business-apps.md) |
 | **质量门禁/隔离区** | `GET /api/v1/projects/{id}/quality/quarantine[/{quarantineId}]`、`POST .../{quarantineId}/retry`、`POST .../discard` | [05](./05-actions-governance.md) |

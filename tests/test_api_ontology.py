@@ -38,9 +38,9 @@ def test_templates_endpoint_lists_builtin_template(client: TestClient) -> None:
     assert response.status_code == 200
     templates = {item["name"]: item for item in response.json()["templates"]}
     assert templates["retail-supply-chain"]["counts"]["objectTypes"] == 6
-    assert templates["discrete-manufacturing"]["counts"]["objectTypes"] == 33
+    assert templates["discrete-manufacturing"]["counts"]["objectTypes"] == 34
     assert templates["discrete-manufacturing"]["counts"]["linkTypes"] == 48
-    assert templates["discrete-manufacturing"]["counts"]["actionTypes"] == 19
+    assert templates["discrete-manufacturing"]["counts"]["actionTypes"] == 23
 
 
 def test_authentication_error_uses_envelope(client: TestClient) -> None:

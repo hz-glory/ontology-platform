@@ -21,6 +21,18 @@
 
 **API**：`GET /api/v1/projects/{id}/kpis`、`GET /api/v1/projects/{id}/kpis/{apiName}`。
 
+### 设备预测性维护闭环
+
+控制塔「设备状态」面板进入 **设备预测性维护闭环** 页（默认追踪锚点 `MCH-00001`）：从停机历史与已发布 `GetMachineOee` 查询出发，识别预测风险，按受治理动作排程维修、完成执行并用 OEE 验证关闭，给出 5 步闭环清单（识别 → 证据 → 排程 → 完成 → 验证关闭）。
+
+- **受治理动作链**：`DetectEquipmentRisk` 风险信号 → `SchedulePredictiveMaintenance` 创建预测性工单（admin 审批 + event/notification outbox）→ `CompleteMaintenanceOrder` 完成工单 → `VerifyEquipmentRisk` 写入 `oeeAfter` 并关闭。自审批被服务端拦截。
+- **证据**：页面展示 OEE 四要素（可用率/绩效/质量/OEE）、停机时长、维修工单与事件时间线；维修前后使用同一本体查询口径对比。
+- 本体新增 `EquipmentRisk` 对象类型与 4 个动作；它是**运行时由动作创建**的对象，不来自 CSV 同步映射。
+
+![设备预测性维护闭环](./images/91-equipment-predictive-maintenance.png)
+
+**API**：`GET /api/v1/projects/{id}/equipment-risks`、`GET .../equipment-risks/investigate?machine=MCH-00001`。
+
 ## 质量调查台
 
 **质量**：缺陷聚合与根因调查。按设备、批次、班次、检验员资质切片，看缺陷分布与完成率，对可疑批次直接发起**隔离/维修动作**（最近 300 条检验窗口）：

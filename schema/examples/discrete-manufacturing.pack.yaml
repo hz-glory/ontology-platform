@@ -1275,6 +1275,97 @@ spec:
         sdk:
           enabled: true
 
+    - apiName: EquipmentRisk
+      displayName: Equipment risk
+      pluralDisplayName: Equipment risks
+      description: A predictive equipment risk signal derived from downtime and quality history.
+      status: active
+      primaryKey: equipmentRiskId
+      titleKey: riskNumber
+      properties:
+        - apiName: equipmentRiskId
+          displayName: Equipment risk ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: riskNumber
+          displayName: Risk number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [detected, assessing, scheduled, mitigated, closed]
+          required: true
+        - apiName: riskLevel
+          displayName: Risk level
+          dataType:
+            type: enum
+            values: [low, medium, high, critical]
+          required: true
+        - apiName: riskScore
+          displayName: Risk score
+          dataType: { type: double }
+          required: true
+        - apiName: predictedFailureAt
+          displayName: Predicted failure at
+          dataType: { type: timestamp }
+        - apiName: signalSummary
+          displayName: Signal summary
+          dataType: { type: string }
+        - apiName: downtimeMinutes
+          displayName: Downtime minutes
+          dataType: { type: integer }
+        - apiName: oeeBefore
+          displayName: OEE before
+          dataType: { type: double }
+        - apiName: oeeAfter
+          displayName: OEE after
+          dataType: { type: double }
+        - apiName: machineId
+          displayName: Machine ID
+          dataType: { type: string }
+          required: true
+        - apiName: maintenanceOrderId
+          displayName: Maintenance order ID
+          dataType: { type: string }
+        - apiName: openedAt
+          displayName: Opened at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: mitigatedAt
+          displayName: Mitigated at
+          dataType: { type: timestamp }
+        - apiName: closedAt
+          displayName: Closed at
+          dataType: { type: timestamp }
+        - apiName: ownerId
+          displayName: Owner ID
+          dataType: { type: string }
+          required: true
+        - apiName: createdAt
+          displayName: Created at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: updatedAt
+          displayName: Updated at
+          dataType: { type: timestamp }
+          required: true
+      interfaces: [LifecycleTracked, Timestamped]
+      governance:
+        riskTier: high
+      projections:
+        mcp:
+          enabled: true
+          toolName: equipment_risk
+        rest:
+          enabled: true
+          path: /equipment-risks
+        sdk:
+          enabled: true
+
     - apiName: DowntimeEvent
       displayName: Downtime event
       pluralDisplayName: Downtime events
@@ -4085,6 +4176,333 @@ spec:
       audit:
         enabled: true
         eventType: manufacturing.supply-risk.closed
+        include: { parameters: true, before: true, after: true }
+        retention: P365D
+
+    - apiName: DetectEquipmentRisk
+      displayName: Detect equipment risk
+      description: Create a predictive equipment risk signal from downtime and OEE evidence.
+      status: active
+      parameters:
+        - name: machine
+          displayName: Machine
+          dataType: { type: objectRef, objectType: Machine }
+          required: true
+        - name: riskLevel
+          displayName: Risk level
+          dataType:
+            type: enum
+            values: [low, medium, high, critical]
+          required: true
+        - name: riskScore
+          displayName: Risk score
+          dataType: { type: double }
+          required: true
+        - name: signalSummary
+          displayName: Signal summary
+          dataType: { type: string }
+          required: true
+        - name: downtimeMinutes
+          displayName: Downtime minutes
+          dataType: { type: integer }
+          required: true
+        - name: oeeBefore
+          displayName: OEE before
+          dataType: { type: double }
+        - name: predictedFailureAt
+          displayName: Predicted failure at
+          dataType: { type: timestamp }
+        - name: ownerId
+          displayName: Owner ID
+          dataType: { type: string }
+          required: true
+      rules:
+        - type: createObject
+          objectType: EquipmentRisk
+          id: "$uuid"
+          assignments:
+            equipmentRiskId: "$uuid"
+            riskNumber: "$uuid"
+            status: detected
+            riskLevel: "$riskLevel"
+            riskScore: "$riskScore"
+            signalSummary: "$signalSummary"
+            downtimeMinutes: "$downtimeMinutes"
+            oeeBefore: "$oeeBefore"
+            predictedFailureAt: "$predictedFailureAt"
+            machineId: "$machine.machineId"
+            openedAt: "$now"
+            createdAt: "$now"
+            updatedAt: "$now"
+            ownerId: "$ownerId"
+      submissionCriteria:
+        - engine: cel
+          expression: "machine.status != 'retired'"
+          message: Retired machines cannot raise a predictive risk.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.equipment-risk.detected
+          payload:
+            machineId: "$machine.machineId"
+            riskLevel: "$riskLevel"
+            riskScore: "$riskScore"
+          delivery: outbox
+          idempotencyKey: "$machine.machineId:risk:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: high
+        reversible: false
+        dryRun: false
+      execution: { mode: sync, timeout: PT30S }
+      projections:
+        mcp:
+          enabled: true
+          toolName: detect_equipment_risk
+          description: Raise a predictive equipment risk signal.
+          scopes: ["maintenance:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /equipment-risks
+          scopes: ["maintenance:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Detect risk
+      audit:
+        enabled: true
+        eventType: manufacturing.equipment-risk.detected
+        include: { parameters: true, after: true }
+        retention: P365D
+
+    - apiName: SchedulePredictiveMaintenance
+      displayName: Schedule predictive maintenance
+      description: Create a predictive maintenance order from a detected equipment risk.
+      status: active
+      parameters:
+        - name: risk
+          displayName: Equipment risk
+          dataType: { type: objectRef, objectType: EquipmentRisk }
+          required: true
+        - name: machineId
+          displayName: Machine ID
+          dataType: { type: string }
+          required: true
+        - name: scheduledStart
+          displayName: Scheduled start
+          dataType: { type: timestamp }
+          required: true
+        - name: technicianId
+          displayName: Technician ID
+          dataType: { type: string }
+          required: true
+        - name: notes
+          displayName: Notes
+          dataType: { type: string }
+      rules:
+        - type: createObject
+          objectType: MaintenanceOrder
+          id: "$uuid"
+          assignments:
+            maintenanceOrderId: "$uuid"
+            orderNumber: "$uuid"
+            maintenanceType: predictive
+            status: scheduled
+            scheduledStart: "$scheduledStart"
+            notes: "$notes"
+            machineId: "$machineId"
+            technicianId: "$technicianId"
+        - type: modifyObject
+          object: "$risk"
+          assignments:
+            status: scheduled
+            updatedAt: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "risk.status == 'detected' || risk.status == 'assessing'"
+          message: Only detected risks can schedule maintenance.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.maintenance.predictive-scheduled
+          payload:
+            riskId: "$risk.equipmentRiskId"
+            machineId: "$machineId"
+            scheduledStart: "$scheduledStart"
+          delivery: outbox
+          idempotencyKey: "$risk.equipmentRiskId:schedule:$action.id"
+        - type: notification
+          template: maintenance-scheduled
+          payload:
+            riskId: "$risk.equipmentRiskId"
+            machineId: "$machineId"
+          delivery: outbox
+          idempotencyKey: "$risk.equipmentRiskId:notify:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: high
+        autonomy:
+          maxLevel: L3
+          requiresHumanApproval: true
+          approval: { roles: [admin], quorum: 1, timeout: PT24H }
+        reversible: true
+        dryRun: true
+      execution: { mode: sync, timeout: PT30S }
+      projections:
+        mcp:
+          enabled: true
+          toolName: schedule_predictive_maintenance
+          description: Schedule predictive maintenance for a risk signal.
+          scopes: ["maintenance:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /equipment-risks/{equipmentRiskId}/schedule
+          scopes: ["maintenance:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Schedule predictive maintenance
+      audit:
+        enabled: true
+        eventType: manufacturing.maintenance.predictive-scheduled
+        include: { parameters: true, before: true, after: true }
+        retention: P365D
+
+    - apiName: CompleteMaintenanceOrder
+      displayName: Complete maintenance order
+      description: Mark a scheduled maintenance order completed.
+      status: active
+      parameters:
+        - name: maintenanceOrder
+          displayName: Maintenance order
+          dataType: { type: objectRef, objectType: MaintenanceOrder }
+          required: true
+        - name: resultNotes
+          displayName: Result notes
+          dataType: { type: string }
+          required: true
+      rules:
+        - type: modifyObject
+          object: "$maintenanceOrder"
+          assignments:
+            status: completed
+            completedAt: "$now"
+            notes: "$resultNotes"
+      submissionCriteria:
+        - engine: cel
+          expression: "maintenanceOrder.status == 'scheduled' || maintenanceOrder.status == 'in_progress'"
+          message: Only scheduled or in-progress maintenance orders can be completed.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.maintenance.completed
+          payload:
+            maintenanceOrderId: "$maintenanceOrder.maintenanceOrderId"
+            machineId: "$maintenanceOrder.machineId"
+          delivery: outbox
+          idempotencyKey: "$maintenanceOrder.maintenanceOrderId:complete:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: medium
+        reversible: false
+        dryRun: false
+      execution: { mode: sync, timeout: PT30S }
+      projections:
+        mcp:
+          enabled: true
+          toolName: complete_maintenance_order
+          description: Complete a scheduled maintenance order.
+          scopes: ["maintenance:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /maintenance-orders/{maintenanceOrderId}/complete
+          scopes: ["maintenance:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Complete maintenance
+      audit:
+        enabled: true
+        eventType: manufacturing.maintenance-completed
+        include: { parameters: true, before: true, after: true }
+        retention: P365D
+
+    - apiName: VerifyEquipmentRisk
+      displayName: Verify equipment risk
+      description: Record post-maintenance OEE and close a mitigated equipment risk.
+      status: active
+      parameters:
+        - name: risk
+          displayName: Equipment risk
+          dataType: { type: objectRef, objectType: EquipmentRisk }
+          required: true
+        - name: oeeAfter
+          displayName: OEE after
+          dataType: { type: double }
+          required: true
+        - name: verificationNotes
+          displayName: Verification notes
+          dataType: { type: string }
+          required: true
+      rules:
+        - type: modifyObject
+          object: "$risk"
+          assignments:
+            status: closed
+            oeeAfter: "$oeeAfter"
+            signalSummary: "$verificationNotes"
+            mitigatedAt: "$now"
+            closedAt: "$now"
+            updatedAt: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "risk.status == 'scheduled' || risk.status == 'mitigated'"
+          message: Only scheduled or mitigated risks can be verified and closed.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.equipment-risk.closed
+          payload:
+            riskId: "$risk.equipmentRiskId"
+            machineId: "$risk.machineId"
+            oeeAfter: "$oeeAfter"
+          delivery: outbox
+          idempotencyKey: "$risk.equipmentRiskId:verify:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: medium
+        reversible: false
+        dryRun: false
+      execution: { mode: sync, timeout: PT30S }
+      projections:
+        mcp:
+          enabled: true
+          toolName: verify_equipment_risk
+          description: Close an equipment risk after maintenance verification.
+          scopes: ["maintenance:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /equipment-risks/{equipmentRiskId}/verify
+          scopes: ["maintenance:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Verify & close
+      audit:
+        enabled: true
+        eventType: manufacturing.equipment-risk.closed
         include: { parameters: true, before: true, after: true }
         retention: P365D
 

@@ -25,6 +25,7 @@ from odp_api.routers import (
     dev,
     documents,
     entity_resolution,
+    equipment_risk,
     events,
     executions,
     exports,
@@ -136,6 +137,7 @@ OPENAPI_TAGS = [
     {"name": "quality-gate", "description": "Quarantine review and retry for rejected object writes."},
     {"name": "quality-incidents", "description": "Manufacturing quality incident investigation and closure."},
     {"name": "supply-risk", "description": "Supply-chain risk investigation and governed response."},
+    {"name": "equipment-risk", "description": "Predictive equipment risk and maintenance closure."},
     {"name": "entity-resolution", "description": "Duplicate detection and governed merges."},
     {"name": "timeseries", "description": "Range-filtered time-series points on object properties."},
     {"name": "events", "description": "Time-ordered timelines of linked, timestamped objects."},
@@ -203,6 +205,7 @@ def create_app() -> FastAPI:
     app.include_router(overlay.router)
     app.include_router(events.router)
     app.include_router(documents.router)
+    app.include_router(equipment_risk.router)
     app.include_router(timeseries.router)
     app.include_router(entity_resolution.router)
     app.include_router(quality.router)

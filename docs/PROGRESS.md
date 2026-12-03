@@ -32,6 +32,14 @@
 
 ### 本轮已完成
 
+- **设备预测性维护闭环（2026-12-03，客户场景强化第三轮）**：
+  - 本体模板新增 `EquipmentRisk` 对象类型（34 对象）+ `DetectEquipmentRisk` / `SchedulePredictiveMaintenance` / `CompleteMaintenanceOrder` / `VerifyEquipmentRisk` 四个动作（23 动作）；排程动作带 event + notification outbox 副作用与 admin 审批。
+  - 新增 `EquipmentRiskService` + 2 个端点：以设备为锚点串联停机、维修工单、生产报告与已发布 `GetMachineOee` 查询；5 步闭环状态由执行历史判定（工单完成后步骤保持完成），维修前后用同一本体查询口径验证。
+  - Web「设备预测性维护闭环」页 + 控制塔设备面板入口，4 个引导式动作按钮，截图 **91**。
+  - **验证**：新增 2 PG + 2 API 测试；模板计数断言更新（34/23）；全量 **858 passed**；ruff/mypy（169 files）/ schema / alembic / web typecheck / build 全绿。
+  - **实跑闭环**：MCH-00001 → 风险识别 → 排程（审批）→ 维修完成 → OEE 验证关闭，闭环 **100%**；演示库本体发布新版本并刷新快照到 `0043`，`make demo-reset` 恢复基线。
+  - **手册同步**：06 章新增设备预测性维护闭环 + 截图 91；09 章端点速查新增一行；09/10/README 计数改为 211/253；README 06 描述补充。
+
 - **供应链风险响应闭环（2026-12-03，客户场景强化第二轮）**：
   - 本体模板新增 `SupplyRiskIncident` 对象类型（33 对象）+ `OpenSupplyRiskIncident` / `ExpeditePurchaseOrder` / `AssignAlternateSupplier` / `CloseSupplyRiskIncident` 四个动作（19 动作）；`ApprovePurchaseOrder` 补齐 event/webhook outbox 副作用，所有动作单 objectRef 目标。
   - 新增 `SupplyRiskService` + 2 个端点：以延迟采购单为锚点，串联供应商、采购行、物料/库存、下游生产与客户订单，并调用已发布本体查询 `GetSupplierQualityScorecard` 作为证据；5 步闭环状态由执行历史判定（加急改交期后仍保持"延迟识别"完成）。
@@ -2880,6 +2888,7 @@ npm run build
 - [x] N5 AI 应用层（2026-12-01：token 级流式 + 会话管理 + Evals 实验对比 + 文档分块检索 + 截图 86/87/88，全量 846 passed；v0.3 后复审路线全部完成）
 - [x] 制造业质量事故闭环（2026-12-02：QualityIncident + 3 动作 + 调查/时间线/证据 + 4 步引导动作链 + 截图 89，全量 850 passed；客户场景强化）
 - [x] 供应链风险响应闭环（2026-12-03：SupplyRiskIncident + 4 动作 + Scorecard 证据 + 加急/换源审批 + 截图 90，全量 854 passed；客户场景强化）
+- [x] 设备预测性维护闭环（2026-12-03：EquipmentRisk + 4 动作 + OEE 证据 + 排程审批/维修完成/验证 + 截图 91，全量 858 passed；客户场景强化）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

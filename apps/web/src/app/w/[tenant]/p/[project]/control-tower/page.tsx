@@ -688,8 +688,8 @@ function MachinePanel({
     <Panel className="space-y-5">
       <PanelHeader
         title="设备状态"
-        description="设备运行、维护与故障分布。"
-        href={`${basePath}/data/Machine`}
+        description="设备运行、维护与故障分布；进入预测性维护闭环查看风险信号与维修链路。"
+        href={`${basePath}/maintenance`}
         badge={
           faulted > 0 ? (
             <Badge tone="danger">{faulted} 台故障</Badge>
