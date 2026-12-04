@@ -32,6 +32,14 @@
 
 ### 本轮已完成
 
+- **订单履约风险闭环（2026-12-04，客户场景强化第四轮；既定场景全部完成）**：
+  - 本体模板新增 `FulfillmentRisk` 对象类型（35 对象）+ `DetectFulfillmentRisk` / `ExpediteProductionOrder` / `ConfirmPromiseToCustomer` / `CloseFulfillmentRisk` 四个动作（27 动作）；加急动作带 admin 审批与 event/notification outbox，承诺更新带通知 outbox。
+  - 新增 `FulfillmentRiskService` + 2 个端点：以销售订单为锚点串联生产订单、工单、批次、质量检验与已发布 `GetSalesOrderFulfillment` 本体查询；5 步闭环状态由执行历史判定。
+  - Web「订单履约风险闭环」页 + 订单 360 入口，4 个引导式动作按钮，截图 **92**；演示锚点改为 `SO-01992`（生产订单仍开放）。
+  - **验证**：新增 2 PG + 2 API 测试；模板计数断言更新（35/27）；全量 **862 passed**；ruff/mypy（171 files）/ schema / alembic / web typecheck / build 全绿。
+  - **实跑闭环**：SO-01992 → 风险识别 → 生产加急（审批）→ 客户承诺更新 → 关闭，闭环 **100%**；演示库本体发布新版本并刷新快照到 `0043`，`make demo-reset` 恢复基线。
+  - **手册同步**：06 章新增订单履约风险闭环 + 截图 92；09 章端点速查新增一行；09/10/README 计数改为 213/255；README 06 描述补充。
+
 - **设备预测性维护闭环（2026-12-03，客户场景强化第三轮）**：
   - 本体模板新增 `EquipmentRisk` 对象类型（34 对象）+ `DetectEquipmentRisk` / `SchedulePredictiveMaintenance` / `CompleteMaintenanceOrder` / `VerifyEquipmentRisk` 四个动作（23 动作）；排程动作带 event + notification outbox 副作用与 admin 审批。
   - 新增 `EquipmentRiskService` + 2 个端点：以设备为锚点串联停机、维修工单、生产报告与已发布 `GetMachineOee` 查询；5 步闭环状态由执行历史判定（工单完成后步骤保持完成），维修前后用同一本体查询口径验证。
@@ -2889,6 +2897,7 @@ npm run build
 - [x] 制造业质量事故闭环（2026-12-02：QualityIncident + 3 动作 + 调查/时间线/证据 + 4 步引导动作链 + 截图 89，全量 850 passed；客户场景强化）
 - [x] 供应链风险响应闭环（2026-12-03：SupplyRiskIncident + 4 动作 + Scorecard 证据 + 加急/换源审批 + 截图 90，全量 854 passed；客户场景强化）
 - [x] 设备预测性维护闭环（2026-12-03：EquipmentRisk + 4 动作 + OEE 证据 + 排程审批/维修完成/验证 + 截图 91，全量 858 passed；客户场景强化）
+- [x] 订单履约风险闭环（2026-12-04：FulfillmentRisk + 4 动作 + 履约查询证据 + 生产加急审批/客户承诺/关闭 + 截图 92，全量 862 passed；客户场景强化）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

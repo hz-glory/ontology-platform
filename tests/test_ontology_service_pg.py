@@ -682,9 +682,9 @@ def test_install_and_publish_manufacturing_template(
         assert installed.skipped == ()
         assert installed.validation.ok
         spec = installed.draft.schema_json["spec"]
-        assert len(spec["objectTypes"]) == 34
+        assert len(spec["objectTypes"]) == 35
         assert len(spec["linkTypes"]) == 48
-        assert len(spec["actionTypes"]) == 23
+        assert len(spec["actionTypes"]) == 27
         assert len(spec["queryTypes"]) == 4
 
         published = service.publish(
@@ -694,7 +694,7 @@ def test_install_and_publish_manufacturing_template(
         )
         assert published.published.version == 1
         assert published.published.status == "published"
-        assert len(published.published.schema_json["spec"]["objectTypes"]) == 34
+        assert len(published.published.schema_json["spec"]["objectTypes"]) == 35
 
 
 def test_seed_installs_template_and_is_idempotent() -> None:

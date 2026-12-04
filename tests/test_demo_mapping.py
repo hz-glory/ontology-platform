@@ -81,7 +81,7 @@ def test_mapping_shape(mapping: DemoMappingConfig, pack: dict[str, Any]) -> None
     pack_objects = {item["apiName"] for item in pack["objectTypes"]}
     # QualityIncident is created at runtime by governed actions, not synced
     # from a source CSV.
-    action_created_types = {"QualityIncident", "SupplyRiskIncident", "EquipmentRisk"}
+    action_created_types = {"QualityIncident", "SupplyRiskIncident", "EquipmentRisk", "FulfillmentRisk"}
     assert {table.object_type for table in tables} == pack_objects - action_created_types
 
 

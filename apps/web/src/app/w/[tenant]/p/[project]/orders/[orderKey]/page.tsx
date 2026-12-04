@@ -224,6 +224,12 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
               ← 订单列表
             </Link>
             <Link
+              href={`${basePath}/orders/fulfillment?salesOrder=${encodeURIComponent(order.primaryKey)}`}
+              className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-white/80 transition hover:bg-white/10"
+            >
+              履约风险闭环
+            </Link>
+            <Link
               href={controlTowerPath(context.tenant.slug, context.project.slug)}
               className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-white/80 transition hover:bg-white/10"
             >

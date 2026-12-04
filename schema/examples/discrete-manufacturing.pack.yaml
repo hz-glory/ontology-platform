@@ -203,6 +203,107 @@ spec:
         sdk:
           enabled: true
 
+    - apiName: FulfillmentRisk
+      displayName: Fulfillment risk
+      pluralDisplayName: Fulfillment risks
+      description: A tracked customer order fulfillment risk with promise and recovery dates.
+      status: active
+      primaryKey: fulfillmentRiskId
+      titleKey: riskNumber
+      properties:
+        - apiName: fulfillmentRiskId
+          displayName: Fulfillment risk ID
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: riskNumber
+          displayName: Risk number
+          dataType: { type: string }
+          required: true
+          unique: true
+        - apiName: status
+          displayName: Status
+          dataType:
+            type: enum
+            values: [detected, assessing, response_approved, resolved, closed]
+          required: true
+        - apiName: riskLevel
+          displayName: Risk level
+          dataType:
+            type: enum
+            values: [low, medium, high, critical]
+          required: true
+        - apiName: riskScore
+          displayName: Risk score
+          dataType: { type: double }
+          required: true
+        - apiName: delayDays
+          displayName: Delay days
+          dataType: { type: integer }
+        - apiName: promisedDate
+          displayName: Promised date
+          dataType: { type: date }
+        - apiName: projectedDate
+          displayName: Projected date
+          dataType: { type: date }
+        - apiName: newPromiseDate
+          displayName: New promise date
+          dataType: { type: date }
+        - apiName: impactAmount
+          displayName: Impact amount
+          dataType: { type: shared, sharedPropertyType: Money }
+        - apiName: rootCause
+          displayName: Root cause
+          dataType: { type: string }
+        - apiName: responseNotes
+          displayName: Response notes
+          dataType: { type: string }
+        - apiName: salesOrderId
+          displayName: Sales order ID
+          dataType: { type: string }
+          required: true
+        - apiName: customerId
+          displayName: Customer ID
+          dataType: { type: string }
+          required: true
+        - apiName: productionOrderId
+          displayName: Production order ID
+          dataType: { type: string }
+        - apiName: openedAt
+          displayName: Opened at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: resolvedAt
+          displayName: Resolved at
+          dataType: { type: timestamp }
+        - apiName: closedAt
+          displayName: Closed at
+          dataType: { type: timestamp }
+        - apiName: ownerId
+          displayName: Owner ID
+          dataType: { type: string }
+          required: true
+        - apiName: createdAt
+          displayName: Created at
+          dataType: { type: timestamp }
+          required: true
+        - apiName: updatedAt
+          displayName: Updated at
+          dataType: { type: timestamp }
+          required: true
+      interfaces: [LifecycleTracked, Timestamped]
+      governance:
+        riskTier: high
+      projections:
+        mcp:
+          enabled: true
+          toolName: fulfillment_risk
+        rest:
+          enabled: true
+          path: /fulfillment-risks
+        sdk:
+          enabled: true
+
     - apiName: SalesOrder
       displayName: Sales order
       pluralDisplayName: Sales orders
@@ -4503,6 +4604,341 @@ spec:
       audit:
         enabled: true
         eventType: manufacturing.equipment-risk.closed
+        include: { parameters: true, before: true, after: true }
+        retention: P365D
+
+    - apiName: DetectFulfillmentRisk
+      displayName: Detect fulfillment risk
+      description: Raise a customer order fulfillment risk from a threatened promise date.
+      status: active
+      parameters:
+        - name: salesOrder
+          displayName: Sales order
+          dataType: { type: objectRef, objectType: SalesOrder }
+          required: true
+        - name: customerId
+          displayName: Customer ID
+          dataType: { type: string }
+          required: true
+        - name: promisedDate
+          displayName: Promised date
+          dataType: { type: date }
+          required: true
+        - name: projectedDate
+          displayName: Projected date
+          dataType: { type: date }
+          required: true
+        - name: delayDays
+          displayName: Delay days
+          dataType: { type: integer }
+          required: true
+        - name: riskLevel
+          displayName: Risk level
+          dataType:
+            type: enum
+            values: [low, medium, high, critical]
+          required: true
+        - name: riskScore
+          displayName: Risk score
+          dataType: { type: double }
+          required: true
+        - name: rootCause
+          displayName: Root cause
+          dataType: { type: string }
+          required: true
+        - name: ownerId
+          displayName: Owner ID
+          dataType: { type: string }
+          required: true
+        - name: impactAmount
+          displayName: Impact amount
+          dataType: { type: shared, sharedPropertyType: Money }
+      rules:
+        - type: createObject
+          objectType: FulfillmentRisk
+          id: "$uuid"
+          assignments:
+            fulfillmentRiskId: "$uuid"
+            riskNumber: "$uuid"
+            status: detected
+            riskLevel: "$riskLevel"
+            riskScore: "$riskScore"
+            delayDays: "$delayDays"
+            promisedDate: "$promisedDate"
+            projectedDate: "$projectedDate"
+            rootCause: "$rootCause"
+            ownerId: "$ownerId"
+            impactAmount: "$impactAmount"
+            salesOrderId: "$salesOrder.salesOrderId"
+            customerId: "$customerId"
+            openedAt: "$now"
+            createdAt: "$now"
+            updatedAt: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "salesOrder.status != 'cancelled'"
+          message: Cancelled orders cannot raise a fulfillment risk.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.fulfillment-risk.detected
+          payload:
+            salesOrderId: "$salesOrder.salesOrderId"
+            customerId: "$customerId"
+            delayDays: "$delayDays"
+          delivery: outbox
+          idempotencyKey: "$salesOrder.salesOrderId:fulfillment-risk:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: high
+        reversible: false
+        dryRun: false
+      execution: { mode: sync, timeout: PT30S }
+      projections:
+        mcp:
+          enabled: true
+          toolName: detect_fulfillment_risk
+          description: Raise a fulfillment risk for a customer order.
+          scopes: ["sales-order:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /fulfillment-risks
+          scopes: ["sales-order:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Detect risk
+      audit:
+        enabled: true
+        eventType: manufacturing.fulfillment-risk.detected
+        include: { parameters: true, after: true }
+        retention: P365D
+
+    - apiName: ExpediteProductionOrder
+      displayName: Expedite production order
+      description: Pull in a production order end date to recover a customer promise.
+      status: active
+      parameters:
+        - name: productionOrder
+          displayName: Production order
+          dataType: { type: objectRef, objectType: ProductionOrder }
+          required: true
+        - name: riskId
+          displayName: Fulfillment risk ID
+          dataType: { type: string }
+          required: true
+        - name: newEnd
+          displayName: New planned end
+          dataType: { type: timestamp }
+          required: true
+        - name: reason
+          displayName: Reason
+          dataType: { type: string }
+          required: true
+      rules:
+        - type: modifyObject
+          object: "$productionOrder"
+          assignments:
+            plannedEnd: "$newEnd"
+      submissionCriteria:
+        - engine: cel
+          expression: "productionOrder.status == 'planned' || productionOrder.status == 'released' || productionOrder.status == 'in_progress'"
+          message: Only open production orders can be expedited.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.production-order.expedited
+          payload:
+            productionOrderId: "$productionOrder.productionOrderId"
+            riskId: "$riskId"
+            plannedEnd: "$newEnd"
+          delivery: outbox
+          idempotencyKey: "$productionOrder.productionOrderId:expedite:$action.id"
+        - type: notification
+          template: production-expedited
+          payload:
+            productionOrderId: "$productionOrder.productionOrderId"
+            riskId: "$riskId"
+            reason: "$reason"
+          delivery: outbox
+          idempotencyKey: "$productionOrder.productionOrderId:notify:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: high
+        autonomy:
+          maxLevel: L3
+          requiresHumanApproval: true
+          approval: { roles: [admin], quorum: 1, timeout: PT24H }
+        reversible: true
+        dryRun: true
+      execution: { mode: sync, timeout: PT30S }
+      projections:
+        mcp:
+          enabled: true
+          toolName: expedite_production_order
+          description: Expedite an open production order.
+          scopes: ["production-order:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /production-orders/{productionOrderId}/expedite
+          scopes: ["production-order:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Expedite production
+      audit:
+        enabled: true
+        eventType: manufacturing.production-order.expedited
+        include: { parameters: true, before: true, after: true }
+        retention: P365D
+
+    - apiName: ConfirmPromiseToCustomer
+      displayName: Confirm promise to customer
+      description: Record the revised customer promise date and notify the customer.
+      status: active
+      parameters:
+        - name: risk
+          displayName: Fulfillment risk
+          dataType: { type: objectRef, objectType: FulfillmentRisk }
+          required: true
+        - name: newPromiseDate
+          displayName: New promise date
+          dataType: { type: date }
+          required: true
+        - name: message
+          displayName: Customer message
+          dataType: { type: string }
+          required: true
+      rules:
+        - type: modifyObject
+          object: "$risk"
+          assignments:
+            status: response_approved
+            newPromiseDate: "$newPromiseDate"
+            responseNotes: "$message"
+            resolvedAt: "$now"
+            updatedAt: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "risk.status == 'detected' || risk.status == 'assessing'"
+          message: Only detected risks can confirm a new promise.
+          severity: error
+      sideEffects:
+        - type: notification
+          template: customer-promise-changed
+          payload:
+            riskId: "$risk.fulfillmentRiskId"
+            salesOrderId: "$risk.salesOrderId"
+            newPromiseDate: "$newPromiseDate"
+          delivery: outbox
+          idempotencyKey: "$risk.fulfillmentRiskId:promise:$action.id"
+        - type: event
+          topic: manufacturing.fulfillment.promise-confirmed
+          payload:
+            riskId: "$risk.fulfillmentRiskId"
+            newPromiseDate: "$newPromiseDate"
+          delivery: outbox
+          idempotencyKey: "$risk.fulfillmentRiskId:promise-event:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: medium
+        reversible: false
+        dryRun: false
+      execution: { mode: sync, timeout: PT30S }
+      projections:
+        mcp:
+          enabled: true
+          toolName: confirm_promise_to_customer
+          description: Confirm a revised customer promise date.
+          scopes: ["sales-order:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /fulfillment-risks/{fulfillmentRiskId}/promise
+          scopes: ["sales-order:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Confirm promise
+      audit:
+        enabled: true
+        eventType: manufacturing.fulfillment.promise-confirmed
+        include: { parameters: true, before: true, after: true }
+        retention: P365D
+
+    - apiName: CloseFulfillmentRisk
+      displayName: Close fulfillment risk
+      description: Close a resolved fulfillment risk with root cause and final response notes.
+      status: active
+      parameters:
+        - name: risk
+          displayName: Fulfillment risk
+          dataType: { type: objectRef, objectType: FulfillmentRisk }
+          required: true
+        - name: rootCause
+          displayName: Final root cause
+          dataType: { type: string }
+          required: true
+        - name: responseNotes
+          displayName: Final response notes
+          dataType: { type: string }
+          required: true
+      rules:
+        - type: modifyObject
+          object: "$risk"
+          assignments:
+            status: closed
+            rootCause: "$rootCause"
+            responseNotes: "$responseNotes"
+            closedAt: "$now"
+            updatedAt: "$now"
+      submissionCriteria:
+        - engine: cel
+          expression: "risk.status != 'closed'"
+          message: Closed risks cannot be closed again.
+          severity: error
+      sideEffects:
+        - type: event
+          topic: manufacturing.fulfillment-risk.closed
+          payload:
+            riskId: "$risk.fulfillmentRiskId"
+            salesOrderId: "$risk.salesOrderId"
+          delivery: outbox
+          idempotencyKey: "$risk.fulfillmentRiskId:close:$action.id"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: medium
+        reversible: false
+        dryRun: false
+      execution: { mode: sync, timeout: PT30S }
+      projections:
+        mcp:
+          enabled: true
+          toolName: close_fulfillment_risk
+          description: Close a fulfillment risk.
+          scopes: ["sales-order:write"]
+        rest:
+          enabled: true
+          method: POST
+          path: /fulfillment-risks/{fulfillmentRiskId}/close
+          scopes: ["sales-order:write"]
+        form:
+          enabled: true
+          layout: two_column
+          submitLabel: Close risk
+      audit:
+        enabled: true
+        eventType: manufacturing.fulfillment-risk.closed
         include: { parameters: true, before: true, after: true }
         retention: P365D
 

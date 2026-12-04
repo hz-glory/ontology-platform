@@ -141,8 +141,11 @@ def test_interface_index_lists_implementers(context: Context) -> None:
         assert [item["apiName"] for item in implementers] == ["Refund"]
         assert implementers[0]["properties"]
 
-        rows = session.scalars(select(InterfaceIndex)).all()
-        assert len(rows) == 1
+        published = OntologyService(session).get_published(context.project_id, context.principal)
+        rows = session.scalars(
+            select(InterfaceIndex).where(InterfaceIndex.version_id == published.id)
+        ).all()
+        assert [row.api_name for row in rows] == ["Approvable"]
 
 
 def test_type_groups_runtime(context: Context) -> None:

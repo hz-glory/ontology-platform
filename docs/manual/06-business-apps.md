@@ -83,6 +83,18 @@
 
 一页看完一个订单从接单到交付的全链路，任何一环的风险（延迟 PO、缺库存、质量异常）都在时间线上可见。业务导航中的「生产工单」入口直接打开生产工单对象类型的数据页，适合从订单反查车间执行情况。
 
+### 订单履约风险闭环
+
+订单 360 顶栏的「履约风险闭环」进入履约闭环页（演示锚点 `SO-01992`，其生产订单仍开放）：从承诺日期出发，串联生产订单、工单、批次、质量检验与已发布 `GetSalesOrderFulfillment` 本体查询，给出 5 步闭环清单（风险识别 → 证据 → 生产加急 → 客户承诺更新 → 关闭）。
+
+- **受治理动作链**：`DetectFulfillmentRisk` 风险信号 → `ExpediteProductionOrder` 生产加急（admin 审批 + event/notification outbox）→ `ConfirmPromiseToCustomer` 客户承诺更新（通知 outbox）→ `CloseFulfillmentRisk` 关闭。自审批被服务端拦截。
+- 闭环状态由执行历史判定；同一页展示履约时间线、下游对象引用与执行审计证据。
+- 本体新增 `FulfillmentRisk` 对象类型与 4 个动作；它是**运行时由动作创建**的对象，不来自 CSV 同步映射。
+
+![订单履约风险闭环](./images/92-order-fulfillment-risk.png)
+
+**API**：`GET /api/v1/projects/{id}/fulfillment-risks`、`GET .../fulfillment-risks/investigate?salesOrder=SO-01992`。
+
 ## Copilot 助手
 
 业务页（控制塔/运营指标/质量/供应风险/订单）右下角有 **Copilot 侧栏**，它用本体能力回答问题、也能发起动作。点右下角按钮展开后：
