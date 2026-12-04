@@ -54,6 +54,25 @@ def test_smoke_page_paths_use_slugs_not_uuids() -> None:
             assert fragment not in path
 
 
+def test_scenario_investigation_contracts() -> None:
+    assert len(driver.SCENARIO_PAGES) == 4
+    assert len(driver.SCENARIO_INVESTIGATIONS) == 4
+    assert {item[0] for item in driver.SCENARIO_INVESTIGATIONS} == {
+        "S1 quality",
+        "S2 supply",
+        "S3 equipment",
+        "S4 fulfillment",
+    }
+    for _, endpoint, required_key, evidence_key in driver.SCENARIO_INVESTIGATIONS:
+        assert endpoint.startswith((
+            "quality-incidents/",
+            "supply-risk-incidents/",
+            "equipment-risks/",
+            "fulfillment-risks/",
+        ))
+        assert required_key and evidence_key
+
+
 def test_constants() -> None:
     assert driver.TENANT_SLUG == "acme"
     assert driver.PROJECT_SLUG == "manufacturing-demo"

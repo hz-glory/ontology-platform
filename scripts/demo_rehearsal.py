@@ -35,6 +35,21 @@ WEB_BASE = "http://localhost:3000"
 API_BASE = "http://127.0.0.1:8000"
 MCP_BASE = "http://127.0.0.1:8001"
 
+SCENARIO_PAGES = (
+    "/w/acme/p/manufacturing-demo/quality/incidents?inspection=QI-00001",
+    "/w/acme/p/manufacturing-demo/supply-risk/incidents?purchaseOrder=PO-00005",
+    "/w/acme/p/manufacturing-demo/maintenance?machine=MCH-00001",
+    "/w/acme/p/manufacturing-demo/orders/fulfillment?salesOrder=SO-01992",
+)
+
+# (name, endpoint path, required key, required nested evidence)
+SCENARIO_INVESTIGATIONS = (
+    ("S1 quality", "quality-incidents/investigate?inspection=QI-00001", "batch", "defects"),
+    ("S2 supply", "supply-risk-incidents/investigate?purchaseOrder=PO-00005", "supplier", "scorecard"),
+    ("S3 equipment", "equipment-risks/investigate?machine=MCH-00001", "machine", "oee"),
+    ("S4 fulfillment", "fulfillment-risks/investigate?salesOrder=SO-01992", "salesOrder", "fulfillment"),
+)
+
 SMOKE_PAGES = (
     "/",
     "/w/acme/p/manufacturing-demo/control-tower",
@@ -43,7 +58,7 @@ SMOKE_PAGES = (
     "/w/acme/p/manufacturing-demo/ontology",
     "/w/acme/p/manufacturing-demo/orders",
     "/w/acme/p/manufacturing-demo/orders/SO-00851",
-)
+) + SCENARIO_PAGES
 COPILOT_PROMPT = "查询最近5个 WorkOrder"
 THREAD_TITLE = "d8-rehearsal"
 
@@ -141,6 +156,343 @@ def check_agent_eval() -> Check:
         [sys.executable, "scripts/agent_eval.py", "--json"],
         expected='"failed": 0',
     )
+
+
+def check_scenario_investigations() -> list[Check]:
+    """Each S1-S4 investigation endpoint must return its anchoring evidence."""
+
+    checks: list[Check] = []
+    pid = project_id()
+    for name, endpoint, required_key, evidence_key in SCENARIO_INVESTIGATIONS:
+        url = f"{API_BASE}/api/v1/projects/{pid}/{endpoint}"
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                payload = json.loads(response.read())
+        except Exception as exc:  # pragma: no cover - harness-level failure detail
+            checks.append(Check(f"{name} investigation", False, str(exc)))
+            continue
+        ok = (
+            payload.get(required_key) is not None
+            and payload.get(evidence_key) is not None
+            and isinstance(payload.get("checklist"), list)
+            and isinstance(payload.get("closurePct"), (int, float))
+        )
+        checks.append(
+            Check(
+                f"{name} investigation",
+                bool(ok),
+                f"closure={payload.get('closurePct')}%",
+            )
+        )
+    return checks
+
+
+def scenario_closure_drill() -> list[Check]:
+    """Execute all four governed action chains and assert 100% closure.
+
+    Uses service-layer calls with a separate approver identity: dev mode maps
+    every HTTP request to the same principal, so in-browser self-approval is
+    correctly refused. The surrounding rehearsal resets data before and after.
+    """
+
+    from odp_core.auth import Principal
+    from odp_core.enums import ActorType, Role
+    from odp_db.action_service import ActionService
+    from odp_db.equipment_risk_service import EquipmentRiskService
+    from odp_db.fulfillment_risk_service import FulfillmentRiskService
+    from odp_db.quality_incident_service import QualityIncidentService
+    from odp_db.supply_risk_service import SupplyRiskService
+
+    pid = project_id()
+    checks: list[Check] = []
+    with SessionFor() as session:
+        tid = session.execute(
+            __import__("sqlalchemy").text("SELECT tenant_id FROM projects WHERE id = :pid"),
+            {"pid": pid},
+        ).scalar()
+        requester = Principal(
+            subject="rehearsal-operator",
+            actor_type=ActorType.DEVELOPMENT,
+            roles=frozenset({Role.OWNER, Role.ADMIN}),
+            tenant_id=tid,
+        )
+        approver = Principal(
+            subject="rehearsal-approver",
+            actor_type=ActorType.DEVELOPMENT,
+            roles=frozenset({Role.ADMIN}),
+            tenant_id=tid,
+        )
+        actions = ActionService(session)
+
+        def approve_if_needed(execution: Any) -> None:
+            if execution.status == "pending_approval":
+                result = actions.approve_execution(
+                    pid, execution.id, approver, comment="rehearsal approval"
+                )
+                assert result.status == "succeeded", result.status
+
+        # S1 quality: QI-00001 -> defect -> batch -> work order.
+        try:
+            quality = QualityIncidentService(session)
+            opened = actions.execute(
+                pid,
+                "OpenQualityIncident",
+                {
+                    "inspection": {"objectType": "QualityInspection", "primaryKey": "QI-00001"},
+                    "defectId": "DEF-00001",
+                    "severity": "critical",
+                    "rootCauseCode": "D-FIT",
+                    "ownerId": "EMP-00001",
+                },
+                requester,
+                idempotency_key="rehearsal:q1:open",
+            )
+            assert opened.status == "succeeded"
+            quarantined = actions.execute(
+                pid,
+                "QuarantineBatch",
+                {
+                    "batch": {"objectType": "Batch", "primaryKey": "BAT-00001"},
+                    "reason": "rehearsal quality incident",
+                },
+                requester,
+                idempotency_key="rehearsal:q1:quarantine",
+            )
+            approve_if_needed(quarantined)
+            incident = quality.list_incidents(pid, requester)[0]
+            reinspected = actions.execute(
+                pid,
+                "ReinspectBatch",
+                {
+                    "incidentId": incident["primaryKey"],
+                    "batch": {"objectType": "Batch", "primaryKey": "BAT-00001"},
+                    "result": "pass",
+                    "sampleSize": 50,
+                    "defectCount": 0,
+                    "inspectorId": "EMP-00193",
+                    "notes": "rehearsal reinspection passed",
+                },
+                requester,
+                idempotency_key="rehearsal:q1:reinspect",
+            )
+            approve_if_needed(reinspected)
+            actions.execute(
+                pid,
+                "CloseQualityIncident",
+                {
+                    "incident": {
+                        "objectType": "QualityIncident",
+                        "primaryKey": incident["primaryKey"],
+                    },
+                    "rootCauseCode": "D-FIT",
+                    "resolutionNotes": "rehearsal closure",
+                },
+                requester,
+                idempotency_key="rehearsal:q1:close",
+            )
+            closure = quality.investigate(pid, "QI-00001", requester)["closurePct"]
+            checks.append(Check("S1 closure", closure == 100, f"closure={closure}%"))
+        except Exception as exc:  # pragma: no cover - harness detail
+            checks.append(Check("S1 closure", False, f"{exc}: {getattr(exc, 'details', None)}"[:400]))
+
+        # S2 supply risk: PO-00005 needs a purchase approval before expediting.
+        try:
+            supply = SupplyRiskService(session)
+            context = supply.investigate(pid, "PO-00005", requester)
+            po_approval = actions.execute(
+                pid,
+                "ApprovePurchaseOrder",
+                {
+                    "purchaseOrder": {"objectType": "PurchaseOrder", "primaryKey": "PO-00005"},
+                    "note": "rehearsal approval",
+                },
+                requester,
+                idempotency_key="rehearsal:s2:po-approve",
+            )
+            approve_if_needed(po_approval)
+            opened = actions.execute(
+                pid,
+                "OpenSupplyRiskIncident",
+                {
+                    "purchaseOrder": {"objectType": "PurchaseOrder", "primaryKey": "PO-00005"},
+                    "supplierId": context["supplier"]["primaryKey"],
+                    "materialId": context["materials"][0]["primaryKey"],
+                    "delayedDays": context["delayDays"],
+                    "severity": "high",
+                    "rootCause": "rehearsal supplier delay",
+                    "ownerId": "EMP-00288",
+                    "impactAmount": context["purchaseOrder"]["data"].get("totalAmount"),
+                },
+                requester,
+                idempotency_key="rehearsal:s2:open",
+            )
+            assert opened.status == "succeeded"
+            incident = supply.list_incidents(pid, requester)[0]
+            expedited = actions.execute(
+                pid,
+                "ExpeditePurchaseOrder",
+                {
+                    "purchaseOrder": {"objectType": "PurchaseOrder", "primaryKey": "PO-00005"},
+                    "incidentId": incident["primaryKey"],
+                    "expectedDate": "2026-12-20",
+                    "reason": "rehearsal expedite",
+                },
+                requester,
+                idempotency_key="rehearsal:s2:expedite",
+            )
+            approve_if_needed(expedited)
+            actions.execute(
+                pid,
+                "CloseSupplyRiskIncident",
+                {
+                    "incident": {
+                        "objectType": "SupplyRiskIncident",
+                        "primaryKey": incident["primaryKey"],
+                    },
+                    "rootCause": "rehearsal supplier delay",
+                    "responseNotes": "rehearsal closure",
+                },
+                requester,
+                idempotency_key="rehearsal:s2:close",
+            )
+            closure = supply.investigate(pid, "PO-00005", requester)["closurePct"]
+            checks.append(Check("S2 closure", closure == 100, f"closure={closure}%"))
+        except Exception as exc:  # pragma: no cover - harness detail
+            checks.append(Check("S2 closure", False, f"{exc}: {getattr(exc, 'details', None)}"[:400]))
+
+        # S3 predictive maintenance: MCH-00001.
+        try:
+            equipment = EquipmentRiskService(session)
+            detected = actions.execute(
+                pid,
+                "DetectEquipmentRisk",
+                {
+                    "machine": {"objectType": "Machine", "primaryKey": "MCH-00001"},
+                    "riskLevel": "high",
+                    "riskScore": 0.72,
+                    "signalSummary": "rehearsal downtime signal",
+                    "downtimeMinutes": 600,
+                    "oeeBefore": 0.5,
+                    "predictedFailureAt": "2026-12-20T00:00:00Z",
+                    "ownerId": "EMP-00232",
+                },
+                requester,
+                idempotency_key="rehearsal:s3:detect",
+            )
+            assert detected.status == "succeeded"
+            risk = equipment.list_risks(pid, requester)[0]
+            scheduled = actions.execute(
+                pid,
+                "SchedulePredictiveMaintenance",
+                {
+                    "risk": {"objectType": "EquipmentRisk", "primaryKey": risk["primaryKey"]},
+                    "machineId": "MCH-00001",
+                    "scheduledStart": "2026-12-15T00:00:00Z",
+                    "technicianId": "EMP-00232",
+                    "notes": "rehearsal predictive maintenance",
+                },
+                requester,
+                idempotency_key="rehearsal:s3:schedule",
+            )
+            approve_if_needed(scheduled)
+            order = equipment.investigate(pid, "MCH-00001", requester)["maintenanceOrder"]
+            actions.execute(
+                pid,
+                "CompleteMaintenanceOrder",
+                {
+                    "maintenanceOrder": {
+                        "objectType": "MaintenanceOrder",
+                        "primaryKey": order["primaryKey"],
+                    },
+                    "resultNotes": "rehearsal maintenance complete",
+                },
+                requester,
+                idempotency_key="rehearsal:s3:complete",
+            )
+            actions.execute(
+                pid,
+                "VerifyEquipmentRisk",
+                {
+                    "risk": {"objectType": "EquipmentRisk", "primaryKey": risk["primaryKey"]},
+                    "oeeAfter": 0.72,
+                    "verificationNotes": "rehearsal OEE verified",
+                },
+                requester,
+                idempotency_key="rehearsal:s3:verify",
+            )
+            closure = equipment.investigate(pid, "MCH-00001", requester)["closurePct"]
+            checks.append(Check("S3 closure", closure == 100, f"closure={closure}%"))
+        except Exception as exc:  # pragma: no cover - harness detail
+            checks.append(Check("S3 closure", False, f"{exc}: {getattr(exc, 'details', None)}"[:400]))
+
+        # S4 fulfillment: SO-01992 has open production orders.
+        try:
+            fulfillment = FulfillmentRiskService(session)
+            context = fulfillment.investigate(pid, "SO-01992", requester)
+            detected = actions.execute(
+                pid,
+                "DetectFulfillmentRisk",
+                {
+                    "salesOrder": {"objectType": "SalesOrder", "primaryKey": "SO-01992"},
+                    "customerId": context["customer"]["primaryKey"],
+                    "promisedDate": "2026-11-19",
+                    "projectedDate": "2026-12-08",
+                    "delayDays": 19,
+                    "riskLevel": "high",
+                    "riskScore": 0.72,
+                    "rootCause": "rehearsal production delay",
+                    "ownerId": "EMP-00257",
+                    "impactAmount": context["salesOrder"]["data"].get("totalAmount"),
+                },
+                requester,
+                idempotency_key="rehearsal:s4:detect",
+            )
+            assert detected.status == "succeeded"
+            risk = fulfillment.list_risks(pid, requester)[0]
+            expedited = actions.execute(
+                pid,
+                "ExpediteProductionOrder",
+                {
+                    "productionOrder": {
+                        "objectType": "ProductionOrder",
+                        "primaryKey": context["productionOrders"][0]["primaryKey"],
+                    },
+                    "riskId": risk["primaryKey"],
+                    "newEnd": "2026-11-25T00:00:00Z",
+                    "reason": "rehearsal expedite",
+                },
+                requester,
+                idempotency_key="rehearsal:s4:expedite",
+            )
+            approve_if_needed(expedited)
+            actions.execute(
+                pid,
+                "ConfirmPromiseToCustomer",
+                {
+                    "risk": {"objectType": "FulfillmentRisk", "primaryKey": risk["primaryKey"]},
+                    "newPromiseDate": "2026-11-25",
+                    "message": "rehearsal promise update",
+                },
+                requester,
+                idempotency_key="rehearsal:s4:promise",
+            )
+            actions.execute(
+                pid,
+                "CloseFulfillmentRisk",
+                {
+                    "risk": {"objectType": "FulfillmentRisk", "primaryKey": risk["primaryKey"]},
+                    "rootCause": "rehearsal production delay",
+                    "responseNotes": "rehearsal closure",
+                },
+                requester,
+                idempotency_key="rehearsal:s4:close",
+            )
+            closure = fulfillment.investigate(pid, "SO-01992", requester)["closurePct"]
+            checks.append(Check("S4 closure", closure == 100, f"closure={closure}%"))
+        except Exception as exc:  # pragma: no cover - harness detail
+            checks.append(Check("S4 closure", False, f"{exc}: {getattr(exc, 'details', None)}"[:400]))
+
+    return checks
 
 
 def project_id() -> uuid.UUID:
@@ -553,6 +905,8 @@ def rehearsal(round_number: int, *, outage: bool) -> RehearsalReport:
         )
     )
     report.checks.extend(check_pages())
+    report.checks.extend(check_scenario_investigations())
+    report.checks.extend(scenario_closure_drill())
     report.checks.append(check_agent_eval())
     report.checks.append(copilot_smoke())
     report.checks.append(
@@ -601,7 +955,12 @@ def main(argv: list[str] | None = None) -> int:
 
     reports: list[RehearsalReport] = []
     for round_number in range(1, args.rounds + 1):
-        reports.append(rehearsal(round_number, outage=round_number == 1))
+        reports.append(
+            rehearsal(
+                round_number,
+                outage=round_number == 1 and not args.outage_exclusion,
+            )
+        )
 
     ok = all(report.ok for report in reports)
     summary: dict[str, Any] = {

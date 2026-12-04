@@ -154,4 +154,20 @@ Copilot 的回答质量依赖本体与数据质量；它的一切动作都走第
 
 **API**：`POST /api/v1/projects/{id}/attachments/{attachmentId}/index`、`POST /api/v1/projects/{id}/documents/search`、`GET /api/v1/projects/{id}/documents`。
 
+### 四场景串联演示与自动彩排（FDE）
+
+面向客户的完整 20 分钟演示脚本见 [`docs/demo-walkthrough.md`](../demo-walkthrough.md)：控制塔总览 → S1 质量事故 → S2 供应链风险 → S3 预测性维护 → S4 订单履约 → 三项失败场景 → `make demo-reset` 复位。四个场景页与口播锚点：
+
+| 场景 | 页面 | 锚点 | 本体查询证据 |
+| --- | --- | --- | --- |
+| S1 质量事故 | `quality/incidents` | `QI-00001` | 缺陷 / 批次 / 工单对象链 |
+| S2 供应链风险 | `supply-risk/incidents` | `PO-00005` | `GetSupplierQualityScorecard` |
+| S3 预测性维护 | `maintenance` | `MCH-00001` | `GetMachineOee` |
+| S4 订单履约 | `orders/fulfillment` | `SO-01992` | `GetSalesOrderFulfillment` |
+
+- **开场前**：`make demo-reset` + `make demo-scenarios args=status`（两个故障点 inactive、无 dead outbox）。所有脚本用租户/项目 **slug** 引用，不硬编码项目 UUID；业务主键是确定性锚点。
+- **失败演练**：`make demo-scenarios args='sync-fail --trigger'` → `sync-fix --trigger`（同步失败可见并恢复）；`writeback-fail` → `writeback-fix`（outbox 死信 + 幂等重投）；审批拒绝在审批箱或执行详情页点「拒绝」——**批准/拒绝按钮已接入 UI**（`ApprovalDecisionButtons`），dev 模式下同一 principal 自批会被服务端拒绝，需以不同审批人身份操作。
+- **自动彩排**：`make demo-rehearsal`（或 `python scripts/demo_rehearsal.py --rounds 1 --outage-exclusion --json`）一轮覆盖页面/健康、四场景调查证据、四条动作链 100% 闭环、agent 金标、Copilot SSE、三项失败演练、干净态与收尾复位；任一检查失败退出码非零。
+- **证据查询口径**：S2/S3/S4 的调查页复用已发布的本体查询作为唯一口径，面向 21 万对象的演示库使用 60 秒查询超时，避免聚合查询超时后误判为"无证据"。
+
 下一章：[07 集成中心](./07-integrations.md)。

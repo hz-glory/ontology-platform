@@ -320,7 +320,10 @@ def cmd_writeback_fix(session: Session) -> None:
 def cmd_approval_reject(session: Session) -> None:
     print("No fault is injected: a rejection is a normal approval decision.")
     print("Flow: run a high-risk action (order page or Copilot) until an approval")
-    print("proposal appears, then decide it through the API as the approver:")
+    print("proposal appears, then click Reject in the approval inbox or on the")
+    print("execution detail page. In dev mode every HTTP request maps to the same")
+    print("principal, so self-approval is refused: use a different approver identity.")
+    print("Equivalent API call as the approver:")
     print('  curl -X POST "$API/v1/projects/$P/action-executions/$E/reject" \\')
     print("       -H 'content-type: application/json' -d '{\"comment\":\"reason\"}'")
     print("The execution page and audit trail will show REJECTED; business data")

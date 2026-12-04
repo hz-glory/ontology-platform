@@ -1,21 +1,22 @@
-# 制造业演示 Walkthrough：20 分钟脚本与失败场景（D8-T2）
+# 制造业演示 Walkthrough：四场景闭环 + 失败场景（20 分钟）
 
-> 面向演示者的一页脚本。目标：**20 分钟内让观众看到客户的业务被本体串起来，并看到 AI 安全地改变现实系统、失败被平台可见地处理。**
-> 配套命令：`make demo-reset`（彩排间一键复位，实测 <20s）、`make demo-scenarios args=<scenario>`（失败场景注入/恢复）。
+> 面向演示者的一页脚本。目标：**20 分钟内让观众看到业务被本体串起来，AI 的回答有据，写操作受治理，失败被平台可见地处理。**
+> 四个客户场景（S1 质量事故、S2 供应链风险、S3 预测性维护、S4 订单履约）都按同一模式：调查页 → 受治理动作链 → 审批 → 写回/通知 → 证据与闭环状态。
+> 配套命令：`make demo-reset`（一键复位）、`make demo-rehearsal`（自动彩排）、`make demo-scenarios args=<scenario>`（失败注入/恢复）。
 
 ---
 
 ## 0. 开场前检查（演示前 5 分钟，不进 20 分钟）
 
 ```bash
-make demo-reset                      # 13–18s，重置到确定性演示态
-make demo-scenarios args=status     # 两个故障点都应是 inactive、无 dead outbox、runs 全 succeeded
+make demo-reset                      # 13–20s，重置到确定性演示态
+make demo-scenarios args=status     # 两个故障点 inactive、无 dead outbox、runs 全 succeeded
 ```
 
 服务：api :8000 / mcp :8001 / worker / web :3000，全部健康（`/healthz` 200）。
 浏览器打开登录态（dev 模式）：`http://localhost:3000/w/acme/p/manufacturing-demo`。
 
-**铁律**：reset 会重建 tenant/project 的库内 UUID——任何脚本或集成必须用 **slug**（`acme` / `manufacturing-demo`）引用，禁止硬编码项目 UUID；业务行主键（SO-00851、PO-00005 等）是确定性的，可直接口播。
+**铁律**：reset 会重建 tenant/project 的库内 UUID——脚本与命令必须用 **slug**（`acme` / `manufacturing-demo`）引用，禁止硬编码项目 UUID；业务主键（`QI-00001`、`PO-00005`、`MCH-00001`、`SO-01992`）是确定性的，可直接口播。
 
 ---
 
@@ -23,139 +24,116 @@ make demo-scenarios args=status     # 两个故障点都应是 inactive、无 de
 
 | 分钟 | 场景 | 页面 / 入口 | 讲述重点 |
 | ---- | ---- | ---- | ---- |
-| 0–3  | 控制塔总览 | `control-tower` | 数据是"活"的：4 系统增量同步、KPI、血缘 |
-| 3–8  | 交付承诺（AI 场景①） | `orders/SO-00851` + Copilot | AI 有据：引用对象、建议基于数据 |
-| 8–12 | 质量根因（AI 场景②） | `quality` + 语义检索 | AI 有据：语义搜索（embedding）+ 调查工作台 |
-| 12–15 | 供应链风险（AI 场景③） | `supply-risk` | 高风险供应商 + 待审批采购单 |
-| 15–17 | **失败场景①：同步失败** | `ontology/integrations` | 失败可见、run 详情含原因、修复即恢复 |
-| 17–18.5 | **失败场景②：写回失败** | `orders/*` → `actions/executions` | outbox 死信可见、一键重投、幂等 |
-| 18.5–20 | **失败场景③：审批拒绝** | Copilot / `actions/executions` | 写操作必须人批、agent 不能自批、拒绝零写入 |
+| 0–2 | 控制塔总览 | `control-tower` | 数据是"活"的：4 系统增量同步、KPI、血缘 |
+| 2–6 | **S1 质量事故闭环** | `quality` → `quality/incidents?inspection=QI-00001` | 缺陷→批次→工单→设备；立案→隔离→复检放行→关闭，审批与证据 |
+| 6–9.5 | **S2 供应链风险响应** | `supply-risk` → `supply-risk/incidents?purchaseOrder=PO-00005` | 延迟 PO→物料/库存→客户订单；记分卡证据→加急→承诺→关闭 |
+| 9.5–12.5 | **S3 设备预测性维护** | `control-tower` 设备面板 → `maintenance?machine=MCH-00001` | 停机/OEE 证据→风险识别→排程→维修完成→OEE 验证关闭 |
+| 12.5–15 | **S4 订单履约闭环** | `orders/SO-01992` → `orders/fulfillment?salesOrder=SO-01992` | 履约查询→生产加急（审批）→客户承诺更新→风险关闭 |
+| 15–17 | 失败场景①：同步失败 | `ontology/integrations` | 失败可见、原因明确、修复即恢复 |
+| 17–18.5 | 失败场景②：写回失败 | `actions/executions` | outbox 死信可见、一键重投、幂等 |
+| 18.5–20 | 失败场景③：审批拒绝 | `actions/approvals` / 详情页 | 写操作必须人批、agent 不能自批、拒绝零写入 |
 | （收尾） | 复位 | `make demo-reset` | 演示可重复承诺 |
 
 ---
 
 ## 2. 分步脚本
 
-### 0–3 分钟：控制塔总览
+### 0–2 分钟：控制塔总览
 
-进入 `/control-tower`，口播：
-"四个业务系统（ERP/MES/CRM/HRM）的数据正在同步进同一个本体；2 万+ 生产工单、16 万条业务行都在这里。"
-- 展示 KPI 卡片与对象计数（工作中心 50、机器 50、产品 800、销售订单 8000、生产订单 20000、质检 6000）。
-- 下钻一个对象到详情，指出 **来源数据集与血缘**（"每个对象都能回答'数据从哪来'"）。
+进入 `/control-tower`，口播："四个系统（ERP/MES/CRM/HRM）同步进同一本体；每张 KPI 都能下钻到对象。"
+- 展示 KPI 与对象计数（工作中心 15、机器 50、产品 50、销售订单 2000、生产订单 5000、质检 20000）。
+- 从「设备状态」下钻到预测性维护闭环页（S3 入口），点出"对象关系不是页面各自的副本"。
 
-### 3–8 分钟：交付承诺（AI 场景①）
+### 2–6 分钟：S1 质量事故闭环
 
-进入 `orders`，打开 **SO-00851**：
-1. 在对象页点开每个"可执行的下一步"按钮，展示**动作即契约**（表单、预览、幂等 key）。
-2. 在 Copilot 侧栏输入：
+1. 进入 `quality`：看缺陷聚合、根因假设与隔离候选批次。
+2. 从顶栏「事故闭环」进入 `quality/incidents?inspection=QI-00001`（追踪锚点：失败检验 + critical 缺陷 + 已放行批次）。
+3. 口播："一条失败检验把缺陷、批次、工单、机器串成证据链；闭环步骤来自动作执行历史，不是当前对象状态。"
+4. 依次演示引导动作：**立案并关联证据 → 发起隔离（admin 审批）→ 记录复检并放行（admin 审批）→ 关闭事故**。
+   - 审批人不能自批：用另一浏览器身份或在执行详情点「批准」（审批按钮已接入 UI）。
+   - 每步看预览的字段级 before/after、审批要求与副作用；完成后状态从 33% 走到 100%。
+5. 在 Copilot 输入 `用语义搜索找和"表面划伤相关的缺陷"`，展示工具调用与 Defect 引用——同一本体同时服务页面与 AI。
 
-   > 查询最近5个 WorkOrder
+### 6–9.5 分钟：S2 供应链风险响应
 
-   指出流式回答里：**工具调用 chip**（`query_objects`）、**5 条引用**（可点开对象）、推理步骤可见。
-3. 接着问：
+1. 进入 `supply-risk`：看逾期未清 PO、高风险供应商与影响链（供应商 → PO → BOM/库存 → 生产 → 客户订单），强调窗口是有界样本。
+2. 顶栏「风险响应闭环」进入 `supply-risk/incidents?purchaseOrder=PO-00005`。
+3. 展示已发布 `GetSupplierQualityScorecard` 的采购单数、未清 PO、满足率、缺陷率；口播："证据来自本体查询，不是前端自己算的数字。"
+4. 依次演示：**风险立案 → 加急交付（admin 审批）→ 切换供方（admin 审批）→ 关闭风险**。每一步写事件/Webhook outbox，可在执行详情查看。
+5. 强调"审批不会自动改期，但解除采购执行阻塞；真正的交期调整是受治理的动作"。
 
-   > SO-00851 能承诺交期吗？
+### 9.5–12.5 分钟：S3 设备预测性维护
 
-   展示 Copilot 基于 BOM/库存/产能链路给出判断并**引用对象实例**。
+1. 进入 `maintenance?machine=MCH-00001`：看 OEE 四要素、停机分钟与维修工单。
+2. 口播："没有传感器也能先用已有停机与 OEE 信号做预测性维护；本体查询 `GetMachineOee` 是唯一口径。"
+3. 依次演示：**生成风险信号 → 安排维修（admin 审批 + 通知）→ 标记完成 → OEE 验证关闭**。
+4. 验证 `oeeAfter` 写回风险对象、闭环 100%，并展示 event/notification outbox。
 
-### 8–12 分钟：质量根因（AI 场景②）
+### 12.5–15 分钟：S4 订单履约闭环
 
-进入 `quality`：
-- 打开一件缺陷调查，展示缺陷→工单→机器→物料的对象链。
-- 在 Copilot 输入：
+1. 打开 `orders/SO-01992` 的订单 360，展示客户、BOM/库存、采购、生产、质检与跨系统时间线 + Copilot 引用。
+2. 顶栏「履约风险闭环」进入 `orders/fulfillment?salesOrder=SO-01992`：展示 `GetSalesOrderFulfillment` 的生产订单/工单/批次/缺陷计数。
+3. 依次演示：**履约风险识别 → 生产加急（admin 审批）→ 客户承诺更新（通知 outbox）→ 风险关闭**。
+4. 口播："四个场景共用同一套动作治理、审批、审计、outbox 与闭环状态，不是四套定制页面。"
 
-  > 用语义搜索找和"轴承异响"相关的质检缺陷
-
-  （命中 `semantic_search` 工具 + 5 条 Defect 引用；平台对该类建了向量索引。）
-
-### 12–15 分钟：供应链风险
-
-进入 `supply-risk`：
-- 展示高风险供应商计数、待审批采购单、风险明细表。
-- 打开一家高风险供应商详情 → 关联采购单。
-- 口播："这一切都是对象关系，AI 和页面共享同一个本体，不是各自造副本。"
-
-### 15–17 分钟：失败场景①——同步失败（`make demo-scenarios args=sync-fail`）
-
-在终端执行（ MES 源 50 行工作中心，失败立现）：
+### 15–17 分钟：失败场景①——同步失败
 
 ```bash
-make demo-scenarios args=sync-fail        # 仅注入；演示者稍后在 UI 点同步
-# 或带 --trigger：脚本直接触发并当场打印失败
 make demo-scenarios args='sync-fail --trigger'
 ```
 
-在 `/ontology/integrations` 页：
-1. 找到 **WorkCenter demo sync** 映射 → 点 **同步**。
-2. 口播："失败立即呈现：run 状态 failed、错误原因 `CSV basePath does not exist`，平台不会让人猜。"（若带 `--trigger`，终端已打印同样的 run。）
-3. 打开失败的 run 记录页展示 error 字段；然后修复：
+在 `/ontology/integrations` 展示失败 run 与 `CSV basePath does not exist` 原因，然后：
 
 ```bash
-make demo-scenarios args='sync-fix --trigger'   # 恢复路径 + 立即证明同步成功
+make demo-scenarios args='sync-fix --trigger'
 ```
 
-   口播："运维动作即演示数据恢复，不需要任何手工 SQL。"
+口播："失败可见、原因明确、恢复不靠手工 SQL。"
 
-### 17–18.5 分钟：失败场景②——写回失败（dead-letter）
+### 17–18.5 分钟：失败场景②——写回失败
 
 ```bash
-make demo-scenarios args=writeback-fail      # 把 ERP 写回表改名（模拟 ERP 端故障）
+make demo-scenarios args=writeback-fail
 ```
 
-然后回 `orders`（或 Copilot）执行 **Release production order** 动作（如 PRO-00019）：
-1. 完成后进入 `/ontology/actions/executions/<id>` 详情页。
-2. 展示 **外部写回 / outbox** 区块：`postgres.erp_production_order_release` 事件 **dead**（尝试次数 1，错误原因可见），同时 event/webhook 副作用正常送达——口播："业务本体已提交，ERP 写回失败被隔离到死信，不会无声丢失。"
-3. 一键恢复并重投：
+执行 **Release production order**（如 PRO-00019），进入执行详情看 `postgres.erp_production_order_release` 事件 **dead**（原因可见，其他副作用正常）。恢复并重投：
 
 ```bash
-make demo-scenarios args=writeback-fix       # 表改回
+make demo-scenarios args=writeback-fix
 ```
 
-   在 execution 详情页点 **重放**（OutboxReplayButton）→ 稍候刷新：事件 `succeeded`，`writeback.erp_production_order_release` 表新增该订单一行（幂等列保证重投不重复）。
+在执行详情点「重放」→ 事件 `succeeded`，写回表幂等不重复。
 
-### 18.5–20 分钟：失败场景③——审批拒绝（人工否决）
+### 18.5–20 分钟：失败场景③——审批拒绝
 
-- 在 Copilot 或对象页对一张**待审批**采购单（如 PO-00005）运行 `ApprovePurchaseOrder`。
-- Copilot 得到**审批提案**（proposal chip），强调："agent 无法自己批准提案——审批者必须是人类。"
-- 用审批人身份调用拒绝（演示器终端，dev 模式）：
-
-```bash
-P=<projectId>            # 以 slug 解析；dev 模式下直接用下方 dev context
-E=<executionId>
-curl -s -X POST http://127.0.0.1:8000/api/v1/projects/$P/action-executions/$E/reject \
-  -H 'content-type: application/json' \
-  -d '{"comment":"供应商交期未核实，退回复核"}'
-```
-
-- 刷新 `/ontology/actions/executions/<id>`：状态 **rejected**、审批意见可见。
-- 口播："被拒绝的执行**没有做任何业务写入、没有任何外部写回**——审计里保留完整的提案-拒绝链。"
+对一张待审批 PO（如 PO-00005）执行 `ApprovePurchaseOrder`；Copilot 产生提案 chip，强调 agent 不能自批。
+在审批箱或执行详情点「拒绝」并填理由；刷新详情：`rejected`、零业务写入、审计保留提案-拒绝链。
 
 ### 收尾
 
 ```bash
-make demo-reset          # 或者保留现场继续问答；下轮彩排前复位即可
+make demo-reset
 ```
 
 ---
 
 ## 3. 彩排协议（验收：连续 3 次无手工修数据）
 
-> 自动化等价物：`make demo-rehearsal`（`scripts/demo_rehearsal.py`）。它以真实服务在场为前提，
-> 一命令完成"复位 → 页面/健康 → agent goldens → Copilot SSE 回合 → 三项失败演练 → 干净态 → 复位"，
-> 首轮附加 worker 暂停(SIGSTOP)/恢复(SIGCONT)断网演练；任何一项失败退出码非零。验收实测：
-> 3 轮 `--json` 全绿（25+23+23 项检查）+ 四服务重启后重跑一轮全绿。
+> 自动化等价物：`make demo-rehearsal`（`scripts/demo_rehearsal.py`）。一命令完成
+> "复位 → 页面/健康（含四场景页）→ 四场景调查上下文 → 四场景动作链闭环 → agent goldens → Copilot SSE → 三项失败演练 → 干净态 → 复位"。
+> --json 输出机器可读摘要，任一项失败退出码非零。
 
-1. 每轮彩排之间：**只跑 `make demo-reset`**，不得手工改库/改 CSV。
-2. 每轮彩排结尾复位一次，使下一轮从同一快照开始。
-3. 断网/重启演练：杀掉 api/worker 后重启服务，重放脚本第 17–18.5 分钟段（同步失败与死信重试都依赖 worker 恢复后的投递循环，重启即是叙事的一部分）。
-4. 三轮彩排均应满足：
-   - `make demo-scenarios args=status` 在开场与结束时都是干净态；
-   - 三个 AI 场景的回答均带 ≥1 引用；
-   - 两个故障场景都能注入并复现失败、恢复后自动回到正常。
+1. 每轮之间**只跑 `make demo-reset`**，不手工改库/改 CSV。
+2. 三轮均应：四场景调查页 HTTP 200、调查端点返回关键字段、四场景动作链均达 100% 闭环。
+3. 断网/重启演练：暂停 worker 后投递写回，恢复后证明事件存活且幂等重投。
+4. 三个 AI 场景（Copilot、质量语义检索、供应链记分卡/OEE 本体查询）均带对象引用或本体查询证据。
+
+---
 
 ## 4. 已知注意点
 
-- **reset 换 UUID**：脚本用 slug（本页所有命令均不依赖项目 UUID）。
-- **审批 UI**：approve/reject 的界面按钮暂未接入（执行详情页只读展示审批状态）；演示拒绝走上面的 API 调用。若要在 UI 内闭环，补一个审批操作按钮即可（可列入 D8-T4）。
-- **打断恢复**：任何一步失败，直接 `make demo-reset` 回到干净态重新进入相应分钟段。
-- **数据确定性**：CSV 由 `odp_db.demo_manufacturing` 以固定锚点生成；不做运行时时间戳写入（rehearsal 时间只出现在审计记录）。
+- **reset 换 UUID**：脚本只依赖 slug；业务主键是确定性锚点。
+- **审批 UI 已接入**：审批箱与执行详情都有批准/拒绝按钮（早期文档中"只读展示"的说法已过时）。
+- **四场景是运行时对象**：`QualityIncident` / `SupplyRiskIncident` / `EquipmentRisk` / `FulfillmentRisk` 由动作创建，不在 CSV 映射里；reset 后需要重新执行动作链。
+- **演示锚点**：QI-00001 / PO-00005 / MCH-00001 / SO-01992；SO-01992 的生产订单仍开放，适合加急演示。
+- **打断恢复**：任何一步失败，`make demo-reset` 后从对应分钟段重进。

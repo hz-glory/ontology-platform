@@ -190,7 +190,7 @@ class SupplyRiskService:
         scorecard: dict[str, Any] | None = None
         if supplier_id:
             try:
-                result = QueryService(self.session).run(
+                result = QueryService(self.session, timeout_ms=60_000).run(
                     project_id,
                     "GetSupplierQualityScorecard",
                     {"supplierId": supplier_id},

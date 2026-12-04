@@ -125,7 +125,7 @@ class EquipmentRiskService:
         today = date.today()
         oee: dict[str, Any] | None = None
         try:
-            result = QueryService(self.session).run(
+            result = QueryService(self.session, timeout_ms=60_000).run(
                 project_id,
                 "GetMachineOee",
                 {

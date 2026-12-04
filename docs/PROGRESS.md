@@ -2,7 +2,7 @@
 
 > 这是当前唯一的进度交接文件。后续每次暂停前更新本文件，下一次从这里继续。  
 > 工作目录：`/Users/xiejinian/projects/ontology-platform`  
-> 最后更新：2026-11-27
+> 最后更新：2026-12-05
 
 ## 0. 每轮完成的硬性定义（用户明确要求）
 
@@ -31,6 +31,14 @@
 
 
 ### 本轮已完成
+
+- **四场景串联演示与自动彩排（2026-12-05，演示可重复性收口）**：
+  - `docs/demo-walkthrough.md` 重写为 20 分钟 S1–S4 串联脚本：质量事故 `QI-00001` → 供应链风险 `PO-00005` → 预测性维护 `MCH-00001` → 订单履约 `SO-01992`，保留同步失败 / 写回失败 / 审批拒绝三项失败演练；修正过时对象计数（15/50/50/2000/5000/20000）与"审批 UI 未接入"说明（审批箱与执行详情均有批准/拒绝按钮）。
+  - `scripts/demo_rehearsal.py` 新增 4 个闭环页 smoke、4 个调查端点证据检查（锚点对象 + 本体查询证据 + 闭环清单 + closurePct）、4 条受治理动作链闭环检查（服务层独立审批人 subject，绕开 dev 模式同 principal 自批限制）；修复 `--outage-exclusion` 解析后未生效；失败细节带参数校验码。
+  - `supply_risk_service` / `equipment_risk_service` / `fulfillment_risk_service` 的证据本体查询超时由默认 5s 放宽到 60s——21 万对象库上记分卡 / OEE / 履约聚合查询会超时导致误判"无证据"。
+  - 演示库重建为**无运行时事故对象的干净基线**并重拍快照（`0043_document_chunks`，210474 对象）；实跑 `demo_rehearsal.py --rounds 1 --outage-exclusion --json` **35/35 通过**，四场景闭环均 100%，收尾 reset。
+  - **验证**：新增 1 个彩排契约测试；`ODP_TEST_DATABASE_URL=...odp_test` 全量 **863 passed**；ruff/mypy（171 files）/ schema 全绿。无新页面/新端点/新迁移，Web 未改动。
+  - **手册同步**：06 章新增「四场景串联演示与自动彩排（FDE）」节；02 快速开始加第 6 步、10 角色手册 FDE 第 8 步、README 06 描述同步；无新页面/端点，截图编号保持 **92**，OpenAPI 计数保持 213/255。
 
 - **订单履约风险闭环（2026-12-04，客户场景强化第四轮；既定场景全部完成）**：
   - 本体模板新增 `FulfillmentRisk` 对象类型（35 对象）+ `DetectFulfillmentRisk` / `ExpediteProductionOrder` / `ConfirmPromiseToCustomer` / `CloseFulfillmentRisk` 四个动作（27 动作）；加急动作带 admin 审批与 event/notification outbox，承诺更新带通知 outbox。
@@ -2898,6 +2906,7 @@ npm run build
 - [x] 供应链风险响应闭环（2026-12-03：SupplyRiskIncident + 4 动作 + Scorecard 证据 + 加急/换源审批 + 截图 90，全量 854 passed；客户场景强化）
 - [x] 设备预测性维护闭环（2026-12-03：EquipmentRisk + 4 动作 + OEE 证据 + 排程审批/维修完成/验证 + 截图 91，全量 858 passed；客户场景强化）
 - [x] 订单履约风险闭环（2026-12-04：FulfillmentRisk + 4 动作 + 履约查询证据 + 生产加急审批/客户承诺/关闭 + 截图 92，全量 862 passed；客户场景强化）
+- [x] 四场景串联演示与自动彩排（2026-12-05：20 分钟脚本 + 四场景调查/闭环自动验收 + 失败演练可重复 + 干净快照基线，全量 863 passed，实跑彩排 35/35）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 
