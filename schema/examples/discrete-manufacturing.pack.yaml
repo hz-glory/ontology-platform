@@ -5390,3 +5390,31 @@ spec:
           method: GET
           path: /suppliers/{supplierId}/quality-scorecard
           scopes: ["supplier:read"]
+
+  automations:
+    - apiName: criticalDefectNotification
+      displayName: 关键缺陷通知自动化
+      description: FDE 在本体中声明的条件→通知效果；失败时由回退效果通知项目管理员。
+      objectType: Defect
+      enabled: true
+      condition:
+        kind: allOf
+        conditions:
+          - kind: threshold
+            property: severity
+            operator: eq
+            value: critical
+          - kind: filter
+            filter: "defectId:eq:DEF-00001"
+          - kind: timeWindow
+            notBefore: "00:00"
+            notAfter: "23:59"
+      effects:
+        - type: notify
+          title: 关键缺陷待处理
+          message: "$objectType · $primaryKey"
+          recipients: [owner, admin]
+      fallback:
+        - type: notify
+          title: 关键缺陷通知回退
+          message: "$primaryKey"

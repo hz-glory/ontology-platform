@@ -301,6 +301,7 @@ def test_llms_txt_lists_transport_and_tools() -> None:
     assert response.headers["content-type"].startswith("text/plain")
     assert "X-Project-Id" in response.text
     assert "query_objects" in response.text
+    assert "semantic_search" in response.text
     assert "/mcp" in response.text
 
 

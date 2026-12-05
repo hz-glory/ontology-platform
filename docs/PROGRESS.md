@@ -32,6 +32,15 @@
 
 ### 本轮已完成
 
+- **FDE 自动化交付闭环（2026-12-05，需求审计后补齐 §5.17.3 R3 子能力）**：
+  - **需求审计**：R1–R4 / N1–N5 / S1–S4 主体功能均已交付；未闭合项集中在 R3 自动化效果、MCP builder、值级语义/物化、markings/多源视图、自动实体裁决等子能力。本轮先补齐最贴近 FDE 交付的自动化闭环，并修掉 `llms.txt` 漏列 `semantic_search`。
+  - **条件**：`threshold` / `filter` 之外新增 `timeWindow`（`HH:MM` 窗口）、`datasetRefresh`（最新成功同步晚于上次触发）与 `allOf` / `anyOf` 组合；不产生对象谓词的门禁条件以 `_CONDITION_MET` 哨兵参与组合。
+  - **效果**：`action` / `function`（只读命名函数）/ `notify`（站内通知，收件人支持用户 UUID 或角色），失败后执行 `fallback`；`$object` / `$object.<prop>` 参数解析。所有效果按「自动化 + 对象 + 效果 + 当天」幂等（`automation.triggered` 审计带 `idempotencyKey`），避免 worker 巡检重复通知。运行时 `pausedUntil` / `silenceUntil` + `automation.paused|resumed` 审计状态，worker 跳过写 `automation.skipped`；手动执行只跑指定规则，以操作者身份运行并写 `triggeredBy`。
+  - **API/Web**：新增 `history` / `run` / `pause` / `resume` 4 端点（213/255 → **217/259**）与统一错误信封；Web 新增「Ontology · 自动化」页（条件/效果/回退/执行历史 + 手动执行/暂停/恢复），截图 **93**。
+  - **演示数据**：离散制造包加入 `criticalDefectNotification`（关键缺陷 `DEF-00001` → 通知 owner/admin + 回退；收窄到单对象避免 worker 每轮刷 200 条通知），发布本体 v3 并刷新快照（alembic `0043_document_chunks`，210474 对象）；无新迁移。
+  - **验证**：核心校验测试扩展、3 项组合条件单测、1 项 PG 测试、3 项 API 测试、mcp `llms.txt` 断言；全量 **870 passed**；ruff/mypy / schema / web typecheck+build 全绿。彩排新增自动化页 smoke 与调查证据一次重试（快照刚恢复时查询冷启动），实跑 **36/36 通过**、四场景闭环 100%。实跑中发现并修复两处：`allOf` 多谓词曾被覆盖（改为返回谓词列表并全部下推），worker 在 `make demo-reset` 后持有陈旧 Project 会写审计失败（`run_all` 重读项目并逐项容错）；修复后 worker 每轮仅触发 1 条通知并稳定幂等。
+  - **手册同步**：03 章改写「业务自动化（FDE）」+ 截图 93；01/09/10/README 页签、端点、计数同步；PRD §5.17.3 / E3 / §11.8 校正。
+
 - **四场景串联演示与自动彩排（2026-12-05，演示可重复性收口）**：
   - `docs/demo-walkthrough.md` 重写为 20 分钟 S1–S4 串联脚本：质量事故 `QI-00001` → 供应链风险 `PO-00005` → 预测性维护 `MCH-00001` → 订单履约 `SO-01992`，保留同步失败 / 写回失败 / 审批拒绝三项失败演练；修正过时对象计数（15/50/50/2000/5000/20000）与"审批 UI 未接入"说明（审批箱与执行详情均有批准/拒绝按钮）。
   - `scripts/demo_rehearsal.py` 新增 4 个闭环页 smoke、4 个调查端点证据检查（锚点对象 + 本体查询证据 + 闭环清单 + closurePct）、4 条受治理动作链闭环检查（服务层独立审批人 subject，绕开 dev 模式同 principal 自批限制）；修复 `--outage-exclusion` 解析后未生效；失败细节带参数校验码。
@@ -2907,6 +2916,7 @@ npm run build
 - [x] 设备预测性维护闭环（2026-12-03：EquipmentRisk + 4 动作 + OEE 证据 + 排程审批/维修完成/验证 + 截图 91，全量 858 passed；客户场景强化）
 - [x] 订单履约风险闭环（2026-12-04：FulfillmentRisk + 4 动作 + 履约查询证据 + 生产加急审批/客户承诺/关闭 + 截图 92，全量 862 passed；客户场景强化）
 - [x] 四场景串联演示与自动彩排（2026-12-05：20 分钟脚本 + 四场景调查/闭环自动验收 + 失败演练可重复 + 干净快照基线，全量 863 passed，实跑彩排 35/35）
+- [x] FDE 自动化交付闭环（2026-12-05：时间窗/数据集刷新/组合条件 + 动作/函数/通知/回退 + 暂停静默/手动执行/历史 + 4 端点 + Web 页截图 93 + llms.txt 补 semantic_search，全量 867 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

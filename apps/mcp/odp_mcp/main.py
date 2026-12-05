@@ -195,6 +195,7 @@ def _llms_document(endpoint: str) -> str:
         ("list_object_types", "List published object types."),
         ("describe_object_type", "Describe properties, links, and actions for one type."),
         ("query_objects", "Search and filter object instances."),
+        ("semantic_search", "Vector search over indexed objects (falls back to query_objects)."),
         ("get_object", "Fetch one object by primary key."),
         ("list_links", "List linked objects for an instance."),
         ("list_actions", "List action contracts and MCP tool names."),

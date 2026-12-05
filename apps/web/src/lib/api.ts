@@ -2500,6 +2500,73 @@ export type ExportJob = {
   updatedAt: string;
 };
 
+export type AutomationRuntime = { paused: boolean; silenced: boolean };
+
+export type AutomationConfig = {
+  apiName: string;
+  displayName: string;
+  objectType: string;
+  enabled?: boolean;
+  condition: { kind: string; [key: string]: unknown };
+  effects: Array<{ type: string; action?: string; function?: string; title?: string }>;
+  fallback?: Array<{ type: string; action?: string; function?: string; title?: string }>;
+  runtime?: AutomationRuntime;
+};
+
+export type AutomationHistoryEvent = {
+  eventType: string;
+  createdAt: string;
+  triggeredBy?: string;
+  reason?: string;
+  effect?: string;
+  error?: string;
+};
+
+export async function fetchAutomations(projectId: string): Promise<AutomationConfig[]> {
+  const payload = await requestJson<{ items: AutomationConfig[] }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/automations`,
+  );
+  return payload.items ?? [];
+}
+
+export async function fetchAutomationHistory(
+  projectId: string,
+  name: string,
+): Promise<AutomationHistoryEvent[]> {
+  const payload = await requestJson<{ items: AutomationHistoryEvent[] }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/automations/${encodeURIComponent(
+      name,
+    )}/history`,
+  );
+  return payload.items ?? [];
+}
+
+async function automationAction<T>(
+  projectId: string,
+  name: string,
+  action: "run" | "pause" | "resume",
+  init?: RequestInit,
+): Promise<T> {
+  return requestJson<T>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/automations/${encodeURIComponent(
+      name,
+    )}/${action}`,
+    { method: "POST", ...init },
+  );
+}
+
+export function runAutomation(projectId: string, name: string): Promise<unknown> {
+  return automationAction(projectId, name, "run");
+}
+
+export function pauseAutomation(projectId: string, name: string): Promise<unknown> {
+  return automationAction(projectId, name, "pause");
+}
+
+export function resumeAutomation(projectId: string, name: string): Promise<unknown> {
+  return automationAction(projectId, name, "resume");
+}
+
 export async function listTenantExports(tenantId: string): Promise<ExportJob[]> {
   const payload = await requestJson<{ items: ExportJob[] }>(
     `/api/v1/tenants/${encodeURIComponent(tenantId)}/exports`,

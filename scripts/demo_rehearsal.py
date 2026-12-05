@@ -56,6 +56,7 @@ SMOKE_PAGES = (
     "/w/acme/p/manufacturing-demo/quality",
     "/w/acme/p/manufacturing-demo/supply-risk",
     "/w/acme/p/manufacturing-demo/ontology",
+    "/w/acme/p/manufacturing-demo/ontology/automations",
     "/w/acme/p/manufacturing-demo/orders",
     "/w/acme/p/manufacturing-demo/orders/SO-00851",
 ) + SCENARIO_PAGES
@@ -165,23 +166,32 @@ def check_scenario_investigations() -> list[Check]:
     pid = project_id()
     for name, endpoint, required_key, evidence_key in SCENARIO_INVESTIGATIONS:
         url = f"{API_BASE}/api/v1/projects/{pid}/{endpoint}"
-        try:
-            with urllib.request.urlopen(url, timeout=30) as response:
-                payload = json.loads(response.read())
-        except Exception as exc:  # pragma: no cover - harness-level failure detail
-            checks.append(Check(f"{name} investigation", False, str(exc)))
-            continue
-        ok = (
-            payload.get(required_key) is not None
-            and payload.get(evidence_key) is not None
-            and isinstance(payload.get("checklist"), list)
-            and isinstance(payload.get("closurePct"), (int, float))
-        )
+        last_error = ""
+        ok = False
+        payload: dict[str, Any] = {}
+        # A fresh snapshot restore can leave the evidence query cold; retry once.
+        for attempt in range(2):
+            try:
+                with urllib.request.urlopen(url, timeout=90) as response:
+                    payload = json.loads(response.read())
+                ok = (
+                    payload.get(required_key) is not None
+                    and payload.get(evidence_key) is not None
+                    and isinstance(payload.get("checklist"), list)
+                    and isinstance(payload.get("closurePct"), (int, float))
+                )
+            except Exception as exc:  # pragma: no cover - harness-level failure detail
+                last_error = str(exc)
+                ok = False
+            if ok:
+                break
+            if attempt == 0:
+                time.sleep(2)
         checks.append(
             Check(
                 f"{name} investigation",
                 bool(ok),
-                f"closure={payload.get('closurePct')}%",
+                f"closure={payload.get('closurePct')}%" if ok else last_error,
             )
         )
     return checks

@@ -16,6 +16,7 @@ from odp_core.auth import AuthenticationError, AuthorizationError
 from odp_core.ids import uuid7
 from odp_db.api_key_service import ApiKeyServiceError
 from odp_db.auth_service import AuthServiceError
+from odp_db.automation_service import AutomationDisabled, AutomationNotFound
 from odp_db.notification_service import NotificationServiceError
 from odp_db.ontology_service import OntologyServiceError
 from odp_db.revert_service import RevertServiceError
@@ -77,6 +78,8 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AuthServiceError, auth_service_error_handler)
     app.add_exception_handler(ApiKeyServiceError, auth_service_error_handler)
     app.add_exception_handler(OntologyServiceError, ontology_service_error_handler)
+    app.add_exception_handler(AutomationNotFound, domain_error_handler)
+    app.add_exception_handler(AutomationDisabled, domain_error_handler)
     app.add_exception_handler(RevertServiceError, revert_service_error_handler)
     app.add_exception_handler(NotificationServiceError, notification_error_handler)
     app.add_exception_handler(SupportGrantError, support_grant_error_handler)
@@ -123,6 +126,15 @@ async def authorization_error_handler(request: Request, exc: Exception) -> JSONR
         code=exc.code,
         message=exc.message,
         details=details,
+    )
+
+
+async def domain_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    return _error_response(
+        request,
+        status_code=getattr(exc, "status_code", 400),
+        code=getattr(exc, "code", "DOMAIN_ERROR"),
+        message=str(exc),
     )
 
 

@@ -398,39 +398,63 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                     path="spec.automations",
                 )
             )
-        condition = cast(dict[str, Any], automation.get("condition") or {})
-        if condition.get("kind") == "threshold":
-            target = object_map.get(object_type) if isinstance(object_type, str) else None
-            property_name = condition.get("property")
-            available_properties = (
-                {
-                    item["apiName"]
-                    for item in _dict_items(target.get("properties"))
-                    if isinstance(item.get("apiName"), str)
-                }
-                if target is not None
-                else set()
-            )
-            if isinstance(property_name, str) and property_name not in available_properties:
-                issues.append(
-                    _issue(
-                        stage,
-                        "AUTOMATION_PROPERTY_NOT_FOUND",
-                        f"automation {automation_name}: property {property_name!r} not found",
-                        path="spec.automations",
-                    )
+        def check_conditions(
+            node: dict[str, Any],
+            *,
+            name: Any = automation_name,
+            obj_type: Any = object_type,
+        ) -> None:
+            if node.get("kind") == "threshold":
+                target = object_map.get(obj_type) if isinstance(obj_type, str) else None
+                property_name = node.get("property")
+                available_properties = (
+                    {
+                        item["apiName"]
+                        for item in _dict_items(target.get("properties"))
+                        if isinstance(item.get("apiName"), str)
+                    }
+                    if target is not None
+                    else set()
                 )
-        for effect in _dict_items(automation.get("effects")):
-            action = effect.get("action")
-            if isinstance(action, str) and action not in action_names:
-                issues.append(
-                    _issue(
-                        stage,
-                        "AUTOMATION_ACTION_NOT_FOUND",
-                        f"automation {automation_name}: action {action!r} not found",
-                        path="spec.automations",
+                if isinstance(property_name, str) and property_name not in available_properties:
+                    issues.append(
+                        _issue(
+                            stage,
+                            "AUTOMATION_PROPERTY_NOT_FOUND",
+                            f"automation {name}: property {property_name!r} not found",
+                            path="spec.automations",
+                        )
                     )
-                )
+            for nested in _dict_items(node.get("conditions")):
+                check_conditions(nested, name=name, obj_type=obj_type)
+
+        check_conditions(cast(dict[str, Any], automation.get("condition") or {}))
+
+        def check_effects(items: Any, *, name: Any = automation_name) -> None:
+            for effect in _dict_items(items):
+                action = effect.get("action")
+                if isinstance(action, str) and action not in action_names:
+                    issues.append(
+                        _issue(
+                            stage,
+                            "AUTOMATION_ACTION_NOT_FOUND",
+                            f"automation {name}: action {action!r} not found",
+                            path="spec.automations",
+                        )
+                    )
+                function = effect.get("function")
+                if isinstance(function, str) and function not in function_names:
+                    issues.append(
+                        _issue(
+                            stage,
+                            "AUTOMATION_FUNCTION_NOT_FOUND",
+                            f"automation {name}: function {function!r} not found",
+                            path="spec.automations",
+                        )
+                    )
+
+        check_effects(automation.get("effects"))
+        check_effects(automation.get("fallback"))
 
     for type_group in type_groups:
         group_name = type_group.get("apiName")

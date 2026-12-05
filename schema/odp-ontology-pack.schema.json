@@ -257,6 +257,82 @@
       },
       "additionalProperties": false
     },
+    "automationCondition": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["threshold", "filter", "datasetRefresh", "timeWindow", "allOf", "anyOf"]
+        },
+        "property": { "$ref": "#/$defs/apiName" },
+        "operator": {
+          "type": "string",
+          "enum": ["eq", "neq", "gt", "gte", "lt", "lte", "contains"]
+        },
+        "value": { "type": "string" },
+        "filter": { "type": "string", "minLength": 1 },
+        "dataset": { "type": "string", "minLength": 1 },
+        "notBefore": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+        "notAfter": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+        "conditions": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/automationCondition" }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "threshold" } } },
+          "then": { "required": ["property", "operator", "value"] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "filter" } } },
+          "then": { "required": ["filter"] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "datasetRefresh" } } },
+          "then": { "required": ["dataset"] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "timeWindow" } } },
+          "then": { "anyOf": [{ "required": ["notBefore"] }, { "required": ["notAfter"] }] }
+        },
+        {
+          "if": { "properties": { "kind": { "enum": ["allOf", "anyOf"] } } },
+          "then": { "required": ["conditions"] }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "automationEffect": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string", "enum": ["action", "function", "notify"] },
+        "action": { "$ref": "#/$defs/typeName" },
+        "function": { "$ref": "#/$defs/apiName" },
+        "parameters": { "type": "object" },
+        "title": { "type": "string", "minLength": 1 },
+        "message": { "type": "string" },
+        "recipients": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "action" } } },
+          "then": { "required": ["action"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "function" } } },
+          "then": { "required": ["function"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "notify" } } },
+          "then": { "required": ["title"] }
+        }
+      ],
+      "additionalProperties": false
+    },
     "automation": {
       "type": "object",
       "required": ["apiName", "displayName", "objectType", "condition", "effects"],
@@ -266,44 +342,17 @@
         "description": { "type": "string" },
         "objectType": { "$ref": "#/$defs/typeName" },
         "enabled": { "type": "boolean", "default": true },
-        "condition": {
-          "type": "object",
-          "required": ["kind"],
-          "properties": {
-            "kind": { "type": "string", "enum": ["threshold", "filter"] },
-            "property": { "$ref": "#/$defs/apiName" },
-            "operator": {
-              "type": "string",
-              "enum": ["eq", "neq", "gt", "gte", "lt", "lte", "contains"]
-            },
-            "value": { "type": "string" },
-            "filter": { "type": "string", "minLength": 1 }
-          },
-          "allOf": [
-            {
-              "if": { "properties": { "kind": { "const": "threshold" } } },
-              "then": { "required": ["property", "operator", "value"] }
-            },
-            {
-              "if": { "properties": { "kind": { "const": "filter" } } },
-              "then": { "required": ["filter"] }
-            }
-          ],
-          "additionalProperties": false
-        },
+        "pausedUntil": { "type": "string", "format": "date-time" },
+        "silenceUntil": { "type": "string", "format": "date-time" },
+        "condition": { "$ref": "#/$defs/automationCondition" },
         "effects": {
           "type": "array",
           "minItems": 1,
-          "items": {
-            "type": "object",
-            "required": ["type", "action"],
-            "properties": {
-              "type": { "const": "action" },
-              "action": { "$ref": "#/$defs/typeName" },
-              "parameters": { "type": "object" }
-            },
-            "additionalProperties": false
-          }
+          "items": { "$ref": "#/$defs/automationEffect" }
+        },
+        "fallback": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/automationEffect" }
         }
       },
       "additionalProperties": false

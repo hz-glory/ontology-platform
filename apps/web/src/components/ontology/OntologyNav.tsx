@@ -9,6 +9,7 @@ const tabs = [
   { label: "图谱", segment: "map" },
   { label: "数据", segment: "data" },
   { label: "视图", segment: "views" },
+  { label: "自动化", segment: "automations" },
   { label: "导入", segment: "imports" },
   { label: "指标", segment: "kpis" },
   { label: "隔离区", segment: "quarantine" },

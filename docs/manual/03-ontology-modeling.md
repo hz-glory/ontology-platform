@@ -188,9 +188,21 @@ spec:
             refund: "$object"
 ```
 
-`kind` 支持 `threshold`（属性 + 算子 + 值）与 `filter`（对象列表筛选语法）；`effects` 当前支持提交动作，`$object` 会被解析为命中对象的 objectRef，其他参数按字面传递。worker 周期性巡检，幂等键为 `automation:<name>:<主键>:<日期>`，因此同一对象同一天只会触发一次；每次触发写 `automation.triggered` 审计。自动化提交的动作走与人工相同的权限、审批与治理链路，不会绕过审批。
+`condition.kind` 支持 `threshold`（属性 + 算子 + 值）、`filter`（对象列表筛选语法）、`timeWindow`（`notBefore` / `notAfter` 的 `HH:MM` 窗口）、`datasetRefresh`（数据集最近一次 `succeeded`/`partial` 同步晚于上次自动化触发），以及 `allOf` / `anyOf` 组合；组合条件里不产生对象谓词的窗口/刷新条件只作为门禁。
 
-**API**：`GET /api/v1/projects/{id}/automations` 列出已发布自动化定义。
+`effects` 按顺序执行，支持三类效果：
+
+- `action`：提交已发布动作，`$object` 解析为命中对象的 objectRef，`$object.<property>` 解析为字段值，其他参数按字面传递。
+- `function`：只读调用已发布受限命名函数，参数解析规则同上。
+- `notify`：写站内通知；`recipients` 可填用户 UUID 或角色（`owner` / `admin` / …），省略则项目内可见。
+
+任一效果失败时执行 `fallback` 中声明的效果。worker 周期性巡检；动作幂等键为 `automation:<name>:<主键>:<日期>:<action>`，同一对象同一天同一动作只触发一次。每次触发、失败、回退、跳过、暂停/恢复都写 `automation.*` 审计，记录触发身份（worker 为 `system:automation`，手动执行为操作者）。
+
+规则可声明 `pausedUntil` / `silenceUntil` 做计划性暂停/静默；也可在「Ontology · 自动化」页手动执行、暂停、恢复并查看执行历史——手动执行使用操作者身份且仍走同一审批链路。客户侧不提供规则编辑器，只使用由配置生成的日常界面。
+
+![自动化交付](./images/93-automation-runtime.png)
+
+**API**：`GET /api/v1/projects/{id}/automations` 列出定义与运行时状态、`GET .../automations/{name}/history` 查看审计历史、`POST .../automations/{name}/run` 手动执行、`POST .../automations/{name}/pause?silence=true&until=...` 暂停/静默、`POST .../automations/{name}/resume` 恢复。
 
 ## 场景推演（what-if）
 

@@ -291,6 +291,43 @@ def test_automations_validate_references() -> None:
     )
     assert validate_pack_document(valid).ok
 
+    # R3+ conditions and effects: composite conditions, dataset/time windows,
+    # function/notify effects, fallback and runtime silence windows.
+    extended = copy.deepcopy(valid)
+    extended["spec"]["functions"] = [
+        {
+            "apiName": "riskScore",
+            "displayName": "风险评分",
+            "language": "cel",
+            "expression": "1 + 1",
+        }
+    ]
+    automation = extended["spec"]["automations"][0]
+    automation["condition"] = {
+        "kind": "allOf",
+        "conditions": [
+            {"kind": "threshold", "property": "riskTier", "operator": "eq", "value": "high"},
+            {"kind": "timeWindow", "notBefore": "08:00", "notAfter": "18:00"},
+        ],
+    }
+    automation["effects"] = [
+        {"type": "function", "function": next(item["apiName"] for item in extended["spec"]["functions"])},
+        {"type": "notify", "title": "风险提醒", "message": "$primaryKey", "recipients": ["owner"]},
+    ]
+    automation["fallback"] = [
+        {
+            "type": "action",
+            "action": next(item["apiName"] for item in extended["spec"]["actionTypes"]),
+            "parameters": {},
+        }
+    ]
+    automation["silenceUntil"] = "2026-12-31T00:00:00Z"
+    assert validate_pack_document(extended).ok
+
+    bad_function = copy.deepcopy(extended)
+    bad_function["spec"]["automations"][0]["effects"][0]["function"] = "missingFunction"
+    assert "AUTOMATION_FUNCTION_NOT_FOUND" in issue_codes(validate_pack_document(bad_function))
+
 
 def test_object_views_validate_references() -> None:
     pack = load_pack()

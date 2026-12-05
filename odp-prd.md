@@ -1126,7 +1126,7 @@ tenants 1 ── * outbox_events
 
 #### 5.17.1 R1：语义表达力（属性与关系）
 
-> **进度（2026-11-26）**：R1-1 已交付——Value Type 声明/语义校验、`editOnly` / `valueFormatting` / `conditionalFormatting` 属性元数据、发布时嵌入 `_valueTypeConfig`、运行时 `editOnly` 与值类型约束执行（全量 742 passed）。R1-2 已交付——受限算术派生表达式的 SQL 编译，列表筛选/排序、CSV 导出、分面与聚合（group_by + count/sum/avg/min/max）均可用；跨关系聚合（`derived.aggregate`）支持详情与列表读取，可选表达式可用 `aggregate` 变量加工；发布复杂度门禁（全量 750 passed）。R1-3 已交付——type groups 与 link properties（迁移 0035，关系实例属性可写入/读取/审计；未声明属性的链接类型兼容自由数据），**R1 语义深度批次完成**（全量 753 passed）。R2-1 已交付——命名 CEL 函数注册表（`spec.functions`）、发布校验、只读调用 API 与 `function.called` 审计（全量 756 passed）。R2-2 已交付——动作 `function` 规则在执行与影响预览双路径展开为原始编辑，共用单事务/校验/审计/幂等（全量 757 passed）。R2-3 已交付——函数自定义聚合（逐行求值 + sum/avg/min/max/count 归约 + API），**R2 业务逻辑批次完成**（全量 758 passed，OpenAPI 164 paths / 199 operations）。R3-1a/b 已交付——`spec.objectViews` 定义、校验、读取 API 与通用渲染页（截图 78/79）；R3-2 已交付——`spec.automations` 条件→动作自动化、worker 巡检、当日幂等与审计；R3-3 已交付——批量只读 scenario what-if（`POST /scenarios/preview`），**R3 FDE 视图与自动化交付批次完成**（全量 765 passed，OpenAPI 168 paths / 203 operations）。R4-1 已交付——发布前影响分析（`GET /ontology/impact`，列出受影响动作/视图/自动化/同步）；R4-2 已交付——`spec.objectPolicies` 对象级策略在列表/详情/分面/聚合/导出统一执行；R4-3 已交付——从已发布本体生成 TypeScript/Python 类型化 SDK 与 `GET /sdk`；R4-4a 已交付——`spec.qualityRules` 与只读质量评估 `GET /quality`；R4-4b 已交付——`spec.entityResolutions` 重复检测与 owner/admin 归档合并；R4-5a/b 已交付——`timeseries` 属性与范围查询、关联对象事件时间线；R4-6 已交付——L2/L3 Overlay plan/apply 与另存模板（复用本体导出）；R4-7 已交付——敏感字段标记展示（maskedFields API + Web）。**v0.3 R1–R4 全部完成**，全量 789 passed，OpenAPI 178 paths / 213 operations。
+> **进度（2026-11-26）**：R1-1 已交付——Value Type 声明/语义校验、`editOnly` / `valueFormatting` / `conditionalFormatting` 属性元数据、发布时嵌入 `_valueTypeConfig`、运行时 `editOnly` 与值类型约束执行（全量 742 passed）。R1-2 已交付——受限算术派生表达式的 SQL 编译，列表筛选/排序、CSV 导出、分面与聚合（group_by + count/sum/avg/min/max）均可用；跨关系聚合（`derived.aggregate`）支持详情与列表读取，可选表达式可用 `aggregate` 变量加工；发布复杂度门禁（全量 750 passed）。R1-3 已交付——type groups 与 link properties（迁移 0035，关系实例属性可写入/读取/审计；未声明属性的链接类型兼容自由数据），**R1 语义深度批次完成**（全量 753 passed）。R2-1 已交付——命名 CEL 函数注册表（`spec.functions`）、发布校验、只读调用 API 与 `function.called` 审计（全量 756 passed）。R2-2 已交付——动作 `function` 规则在执行与影响预览双路径展开为原始编辑，共用单事务/校验/审计/幂等（全量 757 passed）。R2-3 已交付——函数自定义聚合（逐行求值 + sum/avg/min/max/count 归约 + API），**R2 业务逻辑批次完成**（全量 758 passed，OpenAPI 164 paths / 199 operations）。R3-1a/b 已交付——`spec.objectViews` 定义、校验、读取 API 与通用渲染页（截图 78/79）；R3-2 已交付——`spec.automations` 条件→动作自动化、worker 巡检、当日幂等与审计（2026-12-05 补齐：时间窗/数据集刷新/组合条件、函数/通知/回退效果、暂停静默、手动执行与审计历史，截图 93）；R3-3 已交付——批量只读 scenario what-if（`POST /scenarios/preview`），**R3 FDE 视图与自动化交付批次完成**（全量 765 passed，OpenAPI 168 paths / 203 operations）。R4-1 已交付——发布前影响分析（`GET /ontology/impact`，列出受影响动作/视图/自动化/同步）；R4-2 已交付——`spec.objectPolicies` 对象级策略在列表/详情/分面/聚合/导出统一执行；R4-3 已交付——从已发布本体生成 TypeScript/Python 类型化 SDK 与 `GET /sdk`；R4-4a 已交付——`spec.qualityRules` 与只读质量评估 `GET /quality`；R4-4b 已交付——`spec.entityResolutions` 重复检测与 owner/admin 归档合并；R4-5a/b 已交付——`timeseries` 属性与范围查询、关联对象事件时间线；R4-6 已交付——L2/L3 Overlay plan/apply 与另存模板（复用本体导出）；R4-7 已交付——敏感字段标记展示（maskedFields API + Web）。**v0.3 R1–R4 全部完成**，全量 789 passed，OpenAPI 178 paths / 213 operations。
 
 **Value Type（可复用值类型）**
 
@@ -2511,7 +2511,7 @@ FEATURE_MULTI_STEP_APPROVAL=false
 |---|---|---|---|---|---|
 | E1 | 在页面创建/撤销 API Key | 只有 API；Settings 无入口 | 开发者无法自助接入；旅程 A 第 11 步断裂 | P0 | M |
 | E2 | 复制 MCP 配置并在线试工具 | 无开发者控制台；OpenAPI/schema 导出/MCP 测试台/`llms.txt` 入口均缺 | Agent 接入成本高，演示只能靠 curl | P0 | M |
-| E3 | 让 LLM 正确发现能力 | 主体已修正（§9.69）：`llms.txt` 已含读/写工具与认证说明；仍漏列 `semantic_search`，以 `tools/list` 为准 | Agent 按文档接入可能漏掉语义检索工具 | P0（部分交付，待补语义检索条目） | S |
+| E3 | 让 LLM 正确发现能力 | 已交付：`llms.txt` 含读/写工具、认证说明与 `semantic_search`（2026-12-05 补齐；以 `tools/list` 为准） | Agent 可按文档发现语义检索工具 | P0（已交付） | S |
 | E4 | 限制/观察 API、MCP、动作配额 | 仅登录失败限流；§5.13 的 60/10 req/min 未实现 | 公开 Agent 场景有滥用与成本风险 | P1 | M |
 | E5 | 配置模型、查看 token/成本 | 只有 project model-config API；Copilot 内部读取；无设置页/用量页 | 客户无法切换模型、无法解释 AI 成本 | P1 | M |
 | E6 | 控制 Agent 自主度与预算 | schema 有 `maxLevel` 展示；无运行时预算/降级 | “AI 自动执行”无法安全放量 | P1 | L |
@@ -2652,6 +2652,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - N3 明确不做：接口继承与接口级动作约束、属性格式表达式的任意代码执行、typeGroups 的 overlay patch。
 - N4 明确不做：真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器、跨记录 `unique` 规则的自动判定。
 - N5 明确不做：OCR/VLM 文档抽取（需外部模型）、Agent Builder/Manager、真实提供方的 LLM-as-judge 回归评测。
+- **FDE 自动化交付闭环（2026-12-05，补齐 §5.17.3 R3）**：`spec.automations` 支持阈值/筛选/时间窗/数据集刷新/组合条件，动作/函数/通知/回退效果，暂停静默与手动执行；4 个管理端点 + Web「Ontology · 自动化」页（截图 93），演示包加入关键缺陷通知规则并刷新快照。`llms.txt` 补齐 `semantic_search`。OpenAPI 217 路径 / 259 操作，全量 870 passed。
 - **四场景串联演示与自动彩排（2026-12-05）**：`docs/demo-walkthrough.md` 改为 20 分钟 S1–S4 闭环 + 三项失败场景脚本；`scripts/demo_rehearsal.py` 增加四场景页面、调查证据与动作链闭环检查（独立审批人 subject），修复 `--outage-exclusion` 未生效；证据本体查询超时放宽到 60s。实跑一轮 35/35 通过、四场景均 100% 闭环，演示库重拍为无运行时事故对象的干净基线；无新页面/端点，截图保持 92。
 - N1–N5 与客户场景 S1/S2/S3/S4 已完成；四个客户场景均达 100% 可演示闭环，并已串联为可一键复位的 20 分钟演示与自动彩排，后续扩展以客户实际场景驱动，详见复审文档 §5 与 §6 开放问题。
 

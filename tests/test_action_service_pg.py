@@ -3544,3 +3544,147 @@ def test_function_rule_applies_staged_writes_and_is_audited(
             )
         )
         assert function_audit is not None
+
+
+def _publish_extended_automation(project_id: uuid.UUID, principal: Principal) -> None:
+    with _session() as session:
+        ontology = OntologyService(session)
+        draft = ontology.get_draft(project_id, principal)
+        pack = copy.deepcopy(draft.schema_json)
+        spec = pack["spec"]
+        spec["actionTypes"].append(
+            {
+                "apiName": "ApproveRefundAutomated",
+                "displayName": "自动批准退款",
+                "status": "active",
+                "parameters": [
+                    {
+                        "name": "refund",
+                        "displayName": "退款",
+                        "dataType": {"type": "objectRef", "objectType": "Refund"},
+                        "required": True,
+                    }
+                ],
+                "rules": [
+                    {
+                        "type": "modifyObject",
+                        "object": "$refund",
+                        "assignments": {"status": "approved"},
+                    }
+                ],
+                "permissions": {"execute": {"roles": ["owner"]}},
+            }
+        )
+        spec["automations"] = [
+            {
+                "apiName": "refundOperations",
+                "displayName": "退款运营自动化",
+                "objectType": "Refund",
+                "condition": {
+                    "kind": "allOf",
+                    "conditions": [
+                        {
+                            "kind": "threshold",
+                            "property": "status",
+                            "operator": "eq",
+                            "value": "pending",
+                        },
+                        {"kind": "timeWindow", "notBefore": "00:00", "notAfter": "23:59"},
+                    ],
+                },
+                "effects": [
+                    {
+                        "type": "notify",
+                        "title": "待处理退款",
+                        "message": "$primaryKey",
+                        "recipients": ["owner"],
+                    },
+                    {
+                        "type": "action",
+                        "action": "ApproveRefundAutomated",
+                        "parameters": {"refund": "$object"},
+                    },
+                    {
+                        "type": "action",
+                        "action": "ApproveRefundAutomated",
+                        "parameters": {
+                            "refund": {"objectType": "Refund", "primaryKey": "MISSING"}
+                        },
+                    },
+                ],
+                "fallback": [
+                    {"type": "notify", "title": "自动化回退", "message": "$primaryKey"}
+                ],
+            },
+            {
+                "apiName": "refundNotice",
+                "displayName": "退款值守通知",
+                "objectType": "Refund",
+                "condition": {
+                    "kind": "threshold",
+                    "property": "status",
+                    "operator": "eq",
+                    "value": "pending",
+                },
+                "effects": [
+                    {"type": "notify", "title": "退款值守通知", "message": "$primaryKey"}
+                ],
+            },
+        ]
+        updated = ontology.put_draft(project_id, pack, draft.revision, principal)
+        ontology.publish(project_id, updated.revision, principal)
+
+
+def test_automation_effects_fallback_history_and_runtime_control(
+    project_context: ProjectContext,
+) -> None:
+    _publish_extended_automation(project_context.project_id, project_context.principal)
+    pid = project_context.project_id
+    principal = project_context.principal
+
+    with _session() as session:
+        project = session.scalar(select(Project).where(Project.id == pid))
+        assert project is not None
+        service = AutomationService(session)
+        item = service.get_automation(pid, "refundOperations", principal)
+        assert item["runtime"] == {"paused": False, "silenced": False}
+
+        # Notify effects are idempotent per object/effect/day, and a manual run
+        # executes only the named automation.
+        assert service.run_named(pid, "refundNotice", principal)["triggered"] == 1
+        assert service.run_named(pid, "refundNotice", principal)["triggered"] == 0
+        notice_rows = session.scalars(
+            select(Notification).where(
+                Notification.project_id == pid,
+                Notification.kind == "automation",
+                Notification.title == "退款值守通知",
+            )
+        ).all()
+        assert len(notice_rows) == 1
+
+        until = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+        service.pause(pid, "refundOperations", principal, until=until, silence=True)
+        paused = service.get_automation(pid, "refundOperations", principal)
+        assert paused["runtime"]["silenced"] is True
+        assert service.run_project(project)["triggered"] == 0
+
+        service.resume(pid, "refundOperations", principal)
+        result = service.run_named(pid, "refundOperations", principal)
+        assert result["triggered"] >= 2
+        assert result["triggeredBy"] == principal.subject
+
+        notifications = session.scalars(
+            select(Notification).where(
+                Notification.project_id == pid,
+                Notification.kind == "automation",
+            )
+        ).all()
+        titles = {row.title for row in notifications}
+        assert "待处理退款" in titles
+        assert "自动化回退" in titles
+
+        events = {row["eventType"] for row in service.history(pid, "refundOperations", principal)}
+        assert {"automation.skipped", "automation.failed", "automation.fallback"} <= events
+
+        refund = ObjectService(session).get_object(pid, "Refund", "RF-1", principal)
+        assert refund.data["status"] == "approved"
