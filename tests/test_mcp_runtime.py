@@ -329,6 +329,12 @@ def test_catalog_is_derived_from_published_schema(runtime: McpRuntime) -> None:
         "create_object",
         "update_object",
         "release_work_order",
+        "get_ontology_draft",
+        "update_ontology_draft",
+        "validate_ontology_draft",
+        "diff_ontology_draft",
+        "submit_publish_proposal",
+        "list_publish_proposals",
     ]
     query = next(tool for tool in tools if tool.name == "query_objects")
     assert "WorkOrder" in query.description

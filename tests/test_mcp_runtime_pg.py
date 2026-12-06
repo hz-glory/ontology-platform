@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import uuid
 from collections.abc import Iterator
@@ -20,7 +21,7 @@ from odp_core.ontology import load_document
 from odp_db.action_service import ActionService
 from odp_db.api_key_service import ApiKeyService
 from odp_db.embedding_service import SemanticSearchService
-from odp_db.mcp_runtime import McpRuntime, McpToolFailure, ScopedMcpRuntime
+from odp_db.mcp_runtime import BUILDER_TOOL_NAMES, McpRuntime, McpToolFailure, ScopedMcpRuntime
 from odp_db.models import (
     ActionApproval,
     ActionExecution,
@@ -244,6 +245,12 @@ def test_catalog_uses_published_retail_ontology(context: Context) -> None:
         "create_object",
         "update_object",
         "approve_refund",
+        "get_ontology_draft",
+        "update_ontology_draft",
+        "validate_ontology_draft",
+        "diff_ontology_draft",
+        "submit_publish_proposal",
+        "list_publish_proposals",
     ]
     query = next(tool for tool in tools if tool.name == "query_objects")
     assert "Order" in query.description
@@ -709,3 +716,68 @@ def test_api_key_data_write_scope_gates(context: Context) -> None:
             idempotency_key="mcp-action-key-1",
         )
     assert action_exc.value.code == "SCOPE_REQUIRED"
+
+
+def test_builder_profile_tools_govern_draft_and_proposal(context: Context) -> None:
+    viewer = Principal(
+        subject="mcp-integration-viewer",
+        actor_type=ActorType.DEVELOPMENT,
+        roles=frozenset({Role.VIEWER}),
+        tenant_id=context.tenant_id,
+        is_development=True,
+    )
+    with _session() as session:
+        runtime = McpRuntime(session)
+        names = {tool.name for tool in runtime.list_tools(context.project_id, context.principal)}
+        assert set(BUILDER_TOOL_NAMES) <= names
+        assert "publish" not in names
+        assert "get_ontology_draft" not in {
+            tool.name for tool in runtime.list_tools(context.project_id, viewer)
+        }
+
+        draft = runtime.call_tool(
+            context.project_id, "get_ontology_draft", {}, context.principal
+        )
+        revision = int(draft["draftRevision"])
+        pack = copy.deepcopy(draft["schema"])
+        pack["metadata"]["description"] = "updated through mcp builder profile"
+        updated = runtime.call_tool(
+            context.project_id,
+            "update_ontology_draft",
+            {"pack": pack, "expectedRevision": revision},
+            context.principal,
+        )
+        assert updated["draftRevision"] > revision
+        revision = int(updated["draftRevision"])
+
+        validation = runtime.call_tool(
+            context.project_id, "validate_ontology_draft", {}, context.principal
+        )
+        assert "ok" in validation
+        diff = runtime.call_tool(
+            context.project_id, "diff_ontology_draft", {}, context.principal
+        )
+        assert "summary" in diff
+
+        proposal = runtime.call_tool(
+            context.project_id,
+            "submit_publish_proposal",
+            {"expectedRevision": revision, "note": "proposed by MCP builder"},
+            context.principal,
+        )
+        assert proposal["published"] is False
+        assert proposal["status"] == "pending"
+        listed = runtime.call_tool(
+            context.project_id, "list_publish_proposals", {}, context.principal
+        )
+        assert any(item["id"] == proposal["id"] for item in listed["items"])
+
+        with pytest.raises(McpToolFailure) as viewer_exc:
+            runtime.call_tool(
+                context.project_id, "get_ontology_draft", {}, viewer
+            )
+        assert viewer_exc.value.code == "BUILDER_PROFILE_REQUIRED"
+
+        with pytest.raises(McpToolFailure) as publish_exc:
+            runtime.call_tool(context.project_id, "publish", {}, context.principal)
+        assert publish_exc.value.code == "TOOL_NOT_FOUND"

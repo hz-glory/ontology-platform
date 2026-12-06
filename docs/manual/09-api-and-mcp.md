@@ -237,7 +237,7 @@ assert hmac.compare_digest(expected, request.headers["X-ODP-Signature"])
 - **认证**：生产模式用 `X-API-Key`（Settings · 开发者创建）或 `Authorization: Bearer <session token>`；开发模式为 development owner。`llms.txt` 提供模型/人可读的工具说明。
 - **工具目录（Web/REST）**：`GET /api/v1/projects/{id}/mcp/tools` 返回当前项目可见的工具及参数 schema——先查目录再调用，避免猜工具名。
 
-静态工具共 12 个，按权限动态可见：
+静态工具共 18 个（其中 6 个 builder profile 工具），按权限动态可见：
 
 | 类别 | 工具 | 说明 |
 | --- | --- | --- |
@@ -247,6 +247,7 @@ assert hmac.compare_digest(expected, request.headers["X-ODP-Signature"])
 | 治理只读 | `get_action_execution`、`list_audit_events` | 查执行状态与审计轨迹 |
 | 数据录入 | `create_object`、`update_object` | 必填 `objectType`、属性 `data`、幂等键 `idempotencyKey`；更新另需 `primaryKey` 与 `expectedRevision` 乐观锁。与 REST 共用 service 层（角色门、校验、审计一致），写 `mcp.tool_called` 审计；`data:write` scope 的 API Key 可录数据但不能执行动作（需 `write`） |
 | 动作 | 每个启用的动作类型一个工具 | 名称取 `projections.mcp.toolName`，未配置时取动作 API 名的 snake_case（如 `approve_refund`）；仅 `projections.mcp.enabled=true` 的动作会暴露。提交后进入与人工完全相同的审批状态机——**Agent 没有审批工具，不能自批**（见 [05](./05-actions-governance.md)） |
+| Builder profile | `get_ontology_draft`、`update_ontology_draft`、`validate_ontology_draft`、`diff_ontology_draft`、`submit_publish_proposal`、`list_publish_proposals` | 仅 builder+ 角色或持 `ontology:write_draft` 支持授权的调用方可见。读写草稿、做 schema/语义/兼容性校验与 diff，并把草稿提交为**待客户审批的发布提案**；**没有 `publish` 工具**——Agent 可以改本体但不能自行发布 |
 
 > 注意：`query_objects` 是**对象实例筛选工具**，不是 SQL 查询类型；SQL/聚合查询类型是独立的 REST 能力（见下节）。
 

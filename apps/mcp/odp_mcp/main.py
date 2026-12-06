@@ -249,6 +249,20 @@ def _llms_document(endpoint: str) -> str:
     lines.extend(f"- {name}: {description}" for name, description in write_tools)
     lines.extend(
         [
+            "",
+            "## Builder profile tools",
+            "",
+            "- get_ontology_draft: Read the editable draft pack and revision.",
+            "- update_ontology_draft: Replace the draft with a complete pack (optimistic revision).",
+            "- validate_ontology_draft: Schema/semantic/publish-compatibility validation.",
+            "- diff_ontology_draft: Diff the draft against the latest published version.",
+            "- submit_publish_proposal: Submit the draft for a human owner/admin review.",
+            "- list_publish_proposals: List proposal statuses.",
+            "",
+            "Builder tools are listed only for builders or an active "
+            "`ontology:write_draft` support grant. There is deliberately no "
+            "`publish` tool: the agent can propose changes but cannot publish them.",
+            "",
             "Write tools are listed only when the caller's roles allow object writes. "
             "Both require `idempotencyKey`; `update_object` also requires "
             "`primaryKey` and `expectedRevision`.",

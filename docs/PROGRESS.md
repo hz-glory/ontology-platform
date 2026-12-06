@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **MCP builder profile（2026-12-06，补齐 PRD §5.13 明文 MVP 要求）**：
+  - `McpRuntime.list_tools` 按 `BUILDER_ROLES` / `ontology:write_draft` 授权动态暴露 6 个 builder 工具：读草稿、替换草稿（乐观 revision）、校验、与已发布版本 diff、提交发布提案、列出提案；**没有 `publish` 工具**，`publish` 调用返回 `TOOL_NOT_FOUND`。
+  - 工具走既有 `OntologyService` 的 draft/proposal 服务层，不重复实现业务逻辑；写操作统一写 `mcp.tool_called` 审计（resourceType `ontology_draft`）。viewer 调用的 builder 工具不出现在目录，直接调用返回 `BUILDER_PROFILE_REQUIRED`。
+  - `llms.txt` 增加 Builder profile 工具说明与"不能自行发布"边界；REST 的 `GET .../mcp/tools` 自动反映同一目录。无新 REST 端点，OpenAPI 计数保持 **217/259**。
+  - **验证**：MCP 协议/发现测试 + 1 项 PG builder 闭环测试（读草稿→改草稿→校验→diff→提提案→列提案→viewer 拒绝→publish 不存在）；全量 **872 passed**；ruff/mypy / schema 全绿。
+  - **手册同步**：09 章 MCP 工具表新增 builder 行与 18 静态工具计数，10 章 FDE 第 10 步、README MCP 描述、PRD §5.13 交付状态同步。无新页面/新端点，截图保持 93。
+
 - **FDE 自动化交付闭环（2026-12-05，需求审计后补齐 §5.17.3 R3 子能力）**：
   - **需求审计**：R1–R4 / N1–N5 / S1–S4 主体功能均已交付；未闭合项集中在 R3 自动化效果、MCP builder、值级语义/物化、markings/多源视图、自动实体裁决等子能力。本轮先补齐最贴近 FDE 交付的自动化闭环，并修掉 `llms.txt` 漏列 `semantic_search`。
   - **条件**：`threshold` / `filter` 之外新增 `timeWindow`（`HH:MM` 窗口）、`datasetRefresh`（最新成功同步晚于上次触发）与 `allOf` / `anyOf` 组合；不产生对象谓词的门禁条件以 `_CONDITION_MET` 哨兵参与组合。
@@ -2916,7 +2923,8 @@ npm run build
 - [x] 设备预测性维护闭环（2026-12-03：EquipmentRisk + 4 动作 + OEE 证据 + 排程审批/维修完成/验证 + 截图 91，全量 858 passed；客户场景强化）
 - [x] 订单履约风险闭环（2026-12-04：FulfillmentRisk + 4 动作 + 履约查询证据 + 生产加急审批/客户承诺/关闭 + 截图 92，全量 862 passed；客户场景强化）
 - [x] 四场景串联演示与自动彩排（2026-12-05：20 分钟脚本 + 四场景调查/闭环自动验收 + 失败演练可重复 + 干净快照基线，全量 863 passed，实跑彩排 35/35）
-- [x] FDE 自动化交付闭环（2026-12-05：时间窗/数据集刷新/组合条件 + 动作/函数/通知/回退 + 暂停静默/手动执行/历史 + 4 端点 + Web 页截图 93 + llms.txt 补 semantic_search，全量 867 passed）
+- [x] FDE 自动化交付闭环（2026-12-05：时间窗/数据集刷新/组合条件 + 动作/函数/通知/回退 + 暂停静默/手动执行/历史 + 4 端点 + Web 页截图 93 + llms.txt 补 semantic_search，全量 870 passed）
+- [x] MCP builder profile（2026-12-06：6 个草稿/校验/diff/提案工具 + builder 权限门 + llms.txt 说明，无 publish 工具，全量 872 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

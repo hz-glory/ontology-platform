@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from odp_core.auth import AuthenticationError, AuthorizationError, Principal
-from odp_core.enums import Role
+from odp_core.enums import BUILDER_ROLES, GrantScope, Role
 from odp_db.action_service import ActionExecutionView, ActionService
 from odp_db.embedding_service import SemanticSearchService
 from odp_db.models import AuditEvent, Project
@@ -44,6 +44,21 @@ _MAX_LIMIT = 200
 _MAX_IDEMPOTENCY_KEY_LENGTH = 255
 _DESTRUCTIVE_RISK_TIERS = frozenset({"high", "critical"})
 _OPERATOR_ROLES = frozenset({Role.OWNER, Role.ADMIN, Role.BUILDER, Role.OPERATOR})
+
+BUILDER_TOOL_NAMES = (
+    "get_ontology_draft",
+    "update_ontology_draft",
+    "validate_ontology_draft",
+    "diff_ontology_draft",
+    "submit_publish_proposal",
+    "list_publish_proposals",
+)
+
+
+def _is_builder(principal: Principal) -> bool:
+    return bool(principal.roles & BUILDER_ROLES) or (
+        GrantScope.ONTOLOGY_WRITE_DRAFT.value in principal.grant_scopes
+    )
 
 
 def _object_type_primary_key(row: ObjectTypeIndex) -> str:
@@ -496,7 +511,89 @@ class McpRuntime:
                 continue
             tools.append(tool)
             names.add(tool.name)
+
+        if _is_builder(principal):
+            tools.extend(self._builder_tools())
         return tools
+
+    def _builder_tools(self) -> list[McpTool]:
+        """Tools for the FDE builder profile; publishing is deliberately absent."""
+
+        revision = {
+            "expectedRevision": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Current draft revision; a mismatch returns VERSION_CONFLICT.",
+            }
+        }
+        return [
+            McpTool(
+                name="get_ontology_draft",
+                title="Get ontology draft",
+                description=(
+                    "Read the current editable ontology draft pack and its revision. "
+                    "Builder profile only; it never publishes anything."
+                ),
+                input_schema=_schema({}),
+            ),
+            McpTool(
+                name="update_ontology_draft",
+                title="Update ontology draft",
+                description=(
+                    "Replace the current draft with a complete ontology pack using an "
+                    "expectedRevision optimistic lock. Changes stay in draft until a "
+                    "human owner/admin publishes them."
+                ),
+                input_schema=_schema(
+                    {
+                        "pack": {"type": "object", "description": "Complete ontology pack."},
+                        **revision,
+                    },
+                    required=["pack", "expectedRevision"],
+                ),
+                read_only=False,
+            ),
+            McpTool(
+                name="validate_ontology_draft",
+                title="Validate ontology draft",
+                description=(
+                    "Run schema, semantic, and publish-compatibility validation on the "
+                    "current draft without changing it."
+                ),
+                input_schema=_schema({}),
+            ),
+            McpTool(
+                name="diff_ontology_draft",
+                title="Diff ontology draft",
+                description=(
+                    "Compare the current draft with the latest published ontology and "
+                    "return the grouped resource diff."
+                ),
+                input_schema=_schema({}),
+            ),
+            McpTool(
+                name="submit_publish_proposal",
+                title="Submit publish proposal",
+                description=(
+                    "Submit the current draft as a pending publish proposal for a human "
+                    "owner/admin to approve. This tool cannot publish the ontology."
+                ),
+                input_schema=_schema(
+                    {
+                        **revision,
+                        "note": {"type": "string", "description": "Change summary for reviewers."},
+                    },
+                    required=["expectedRevision"],
+                ),
+                read_only=False,
+            ),
+            McpTool(
+                name="list_publish_proposals",
+                title="List publish proposals",
+                description="List publish proposals and their review status for this project.",
+                input_schema=_schema({}),
+            ),
+        ]
 
     def _action_tool(
         self,
@@ -615,6 +712,154 @@ class McpRuntime:
             idempotency_key=idempotency_key,
         )
         return payload
+
+    # ------------------------------------------------------------------
+    # Builder profile
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _builder_guard(principal: Principal) -> None:
+        if not _is_builder(principal):
+            raise McpToolFailure(
+                "BUILDER_PROFILE_REQUIRED",
+                "this tool requires a builder role or an ontology:write_draft grant",
+            )
+
+    @staticmethod
+    def _required_revision(arguments: dict[str, Any]) -> int:
+        value = arguments.get("expectedRevision")
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            raise McpToolFailure(
+                "INVALID_ARGUMENTS",
+                "expectedRevision must be a positive integer",
+                details=[{"field": "expectedRevision"}],
+            )
+        return value
+
+    def _get_ontology_draft(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        self._builder_guard(principal)
+        draft = self._ontology.get_draft(project_id, principal)
+        return {
+            "tool": "get_ontology_draft",
+            "draftRevision": draft.revision,
+            "changeSummary": draft.change_summary,
+            "schema": copy.deepcopy(draft.schema_json),
+        }
+
+    def _update_ontology_draft(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        self._builder_guard(principal)
+        pack = arguments.get("pack")
+        if not isinstance(pack, dict):
+            raise McpToolFailure(
+                "INVALID_ARGUMENTS",
+                "pack must be a complete ontology pack object",
+                details=[{"field": "pack"}],
+            )
+        revision = self._required_revision(arguments)
+        updated = self._ontology.put_draft(project_id, pack, revision, principal)
+        self._record_builder_tool_call(
+            project_id,
+            principal,
+            tool_name="update_ontology_draft",
+            metadata={"draftRevision": updated.revision},
+        )
+        return {"tool": "update_ontology_draft", "draftRevision": updated.revision}
+
+    def _validate_ontology_draft(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        self._builder_guard(principal)
+        result = self._ontology.validate_draft(project_id, principal)
+        return {"tool": "validate_ontology_draft", **result.to_dict()}
+
+    def _diff_ontology_draft(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        self._builder_guard(principal)
+        diff = self._ontology.diff_draft(project_id, principal)
+        return {"tool": "diff_ontology_draft", **diff.to_dict()}
+
+    def _submit_publish_proposal(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        self._builder_guard(principal)
+        revision = self._required_revision(arguments)
+        note = arguments.get("note")
+        proposal = self._ontology.submit_publish_proposal(
+            project_id,
+            revision,
+            principal,
+            note=note if isinstance(note, str) else None,
+        )
+        self._record_builder_tool_call(
+            project_id,
+            principal,
+            tool_name="submit_publish_proposal",
+            metadata={"proposalId": str(proposal.id), "status": proposal.status},
+        )
+        return {"tool": "submit_publish_proposal", "published": False, **proposal.to_dict()}
+
+    def _list_publish_proposals(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        self._builder_guard(principal)
+        proposals = self._ontology.list_publish_proposals(project_id, principal)
+        return {
+            "tool": "list_publish_proposals",
+            "items": [proposal.to_dict() for proposal in proposals],
+        }
+
+    def _record_builder_tool_call(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        tool_name: str,
+        metadata: dict[str, Any],
+    ) -> None:
+        try:
+            project = self._session.get(Project, project_id)
+            if project is None:
+                return
+            self._session.add(
+                AuditEvent(
+                    tenant_id=project.tenant_id,
+                    project_id=project.id,
+                    actor_type=principal.actor_type.value,
+                    actor_id=principal.actor_id,
+                    grant_id=principal.grant_id,
+                    event_type="mcp.tool_called",
+                    resource_type="ontology_draft",
+                    resource_id=tool_name,
+                    event_metadata={"tool": tool_name, **metadata},
+                )
+            )
+            self._session.commit()
+        except Exception:
+            logger.exception("mcp.tool_called_audit_failed", extra={"tool": tool_name})
+            with suppress(Exception):
+                self._session.rollback()
 
     def _record_tool_call(
         self,
@@ -1450,4 +1695,10 @@ _HANDLERS = {
     "describe_action": McpRuntime._describe_action,
     "get_action_execution": McpRuntime._get_action_execution,
     "list_audit_events": McpRuntime._list_audit_events,
+    "get_ontology_draft": McpRuntime._get_ontology_draft,
+    "update_ontology_draft": McpRuntime._update_ontology_draft,
+    "validate_ontology_draft": McpRuntime._validate_ontology_draft,
+    "diff_ontology_draft": McpRuntime._diff_ontology_draft,
+    "submit_publish_proposal": McpRuntime._submit_publish_proposal,
+    "list_publish_proposals": McpRuntime._list_publish_proposals,
 }

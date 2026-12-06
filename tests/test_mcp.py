@@ -15,7 +15,7 @@ from odp_api.dependencies import get_principal as get_api_principal
 from odp_api.main import app as api_app
 from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
-from odp_db.mcp_runtime import McpTool, McpToolFailure
+from odp_db.mcp_runtime import BUILDER_TOOL_NAMES, McpTool, McpToolFailure
 from odp_mcp.main import app as mcp_app
 from odp_mcp.main import get_mcp_runtime, get_principal
 from odp_mcp.protocol import ProtocolOptions, handle_message
@@ -302,7 +302,16 @@ def test_llms_txt_lists_transport_and_tools() -> None:
     assert "X-Project-Id" in response.text
     assert "query_objects" in response.text
     assert "semantic_search" in response.text
+    assert "get_ontology_draft" in response.text
+    assert "submit_publish_proposal" in response.text
+    assert "no `publish` tool" in response.text
     assert "/mcp" in response.text
+
+
+def test_builder_profile_has_no_publish_tool() -> None:
+    assert len(BUILDER_TOOL_NAMES) == 6
+    assert "submit_publish_proposal" in BUILDER_TOOL_NAMES
+    assert not any(name == "publish" or name.startswith("publish_") for name in BUILDER_TOOL_NAMES)
 
 
 def test_protocol_rejects_missing_project_for_tools() -> None:

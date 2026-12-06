@@ -85,6 +85,7 @@
 7. **到期或撤销**：授权到期由后台任务自动过期（惰性校验保证即时拒绝）；客户点撤销时你的会话**当场失效**（下一个请求 401 `SESSION_REVOKED`），成员资格停用。需要继续支持就请管理员再开一张。
 8. **演示彩排**：交付前按 [`docs/demo-walkthrough.md`](../demo-walkthrough.md) 的 20 分钟四场景脚本走查，并用 `make demo-reset` / `make demo-rehearsal` 验证可重复性；闭环页锚点（`QI-00001` / `PO-00005` / `MCH-00001` / `SO-01992`）与失败注入命令见 [06 业务应用](./06-business-apps.md#四场景串联演示与自动彩排fde)。
 9. **自动化交付**：在 pack 的 `spec.automations` 声明条件（阈值/筛选/时间窗/数据集刷新/组合）与效果（动作/函数/通知/回退）并随本体发布；在「Ontology · 自动化」页手动执行、暂停/恢复并查看审计历史，客户侧不提供规则编辑器（[03](./03-ontology-modeling.md#业务自动化fde)）。
+10. **MCP builder profile**：FDE 也可通过 MCP 用 `get_ontology_draft` / `update_ontology_draft` / `validate_ontology_draft` / `diff_ontology_draft` 改草稿并提交 `submit_publish_proposal`；只有 owner/admin 能在 Web 批准发布，MCP 侧没有 `publish` 工具（[09](./09-api-and-mcp.md#mcp-工具服务端口-8001)）。
 
 ## API 与集成开发者
 

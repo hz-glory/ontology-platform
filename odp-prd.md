@@ -1073,6 +1073,8 @@ tenants 1 ── * outbox_events
 - 工具调用写审计（`mcp.tool_called`，可采样）。
 - 跨项目 key 不能查询其他项目。
 
+**交付状态（2026-12-06）**：两种 profile 均已交付。`runtime` 为对象/动作/审计工具；`builder` 增加 `get_ontology_draft` / `update_ontology_draft` / `validate_ontology_draft` / `diff_ontology_draft` / `submit_publish_proposal` / `list_publish_proposals`，仅 builder+ 角色或 `ontology:write_draft` 支持授权可见；MCP 侧不存在 `publish` 工具，发布仍由 owner/admin 在 Web 决策。未做：API Key 的 builder scope（Agent 用 API Key 时仍为 runtime profile，builder profile 走人类会话或支持授权）。
+
 ### 5.14 FDE Support Grant
 
 **要求**：
