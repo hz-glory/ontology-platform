@@ -259,3 +259,39 @@ def test_value_type_constraints_are_enforced() -> None:
         allow_form_hidden=True,
     )
     assert "VALUE_TYPE_MAX" in _codes(issues)
+
+
+def test_value_type_precision_and_date_semantics_are_enforced() -> None:
+    config = {
+        "apiName": "Invoice",
+        "primaryKey": "invoiceId",
+        "titleKey": "invoiceId",
+        "properties": [
+            {"apiName": "invoiceId", "dataType": {"type": "string"}, "required": True},
+            {
+                "apiName": "total",
+                "dataType": {"type": "decimal"},
+                "_valueTypeConfig": {
+                    "apiName": "money",
+                    "baseType": "decimal",
+                    "precision": 5,
+                    "scale": 2,
+                    "unit": "CNY",
+                },
+            },
+            {
+                "apiName": "issuedOn",
+                "dataType": {"type": "date"},
+                "_valueTypeConfig": {"apiName": "businessDate", "baseType": "date"},
+            },
+        ],
+    }
+    _, issues = build_object_data(
+        config,
+        {},
+        {"invoiceId": "I-1", "total": 12345.67, "issuedOn": "not-a-date"},
+        allow_form_hidden=True,
+    )
+    codes = _codes(issues)
+    assert "VALUE_TYPE_PRECISION" in codes
+    assert "VALUE_TYPE_DATE_INVALID" in codes

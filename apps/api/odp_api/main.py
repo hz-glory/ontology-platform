@@ -22,6 +22,7 @@ from odp_api.routers import (
     auth,
     automations,
     delegations,
+    derived,
     dev,
     documents,
     entity_resolution,
@@ -218,6 +219,7 @@ def create_app() -> FastAPI:
     app.include_router(impact.router)
     app.include_router(scenarios.router)
     app.include_router(automations.router)
+    app.include_router(derived.router)
     app.include_router(object_views.router)
     app.include_router(functions.router)
     app.include_router(exports.router)

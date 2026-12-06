@@ -143,7 +143,7 @@ spec:
               tone: warning
 ```
 
-- `baseType` 必须与属性的 `dataType.type` 一致（发布时校验）；`minimum`/`maximum`/`scale` 在写入时执行，超限返回字段级 `VALUE_TYPE_MIN/MAX/SCALE`。
+- `baseType` 必须与属性的 `dataType.type` 一致（发布时校验）；`minimum`/`maximum`/`precision`/`scale` 与 `date`/`timestamp` 的 ISO 格式在写入时执行，超限返回字段级 `VALUE_TYPE_MIN/MAX/PRECISION/SCALE/DATE_INVALID/TIMESTAMP_INVALID`。`unit` / `displayFormat` 仍是展示元数据，不改变存储值。
 - `editOnly: true` 的属性**不能在新建对象时提供**（返回 `EDIT_ONLY_ON_CREATE`），但允许在后续更新时写入；若同时 `required`，必须声明 `default`。适合"审批后回填"的字段（如 `approvedBy`、`closedAt`）。
 - `valueFormatting` / `conditionalFormatting` 只影响展示，不改变存储值或校验结果。
 - 值类型随本体版本发布与 diff；FDE 用 YAML 定义即可，无需额外界面。
@@ -162,9 +162,11 @@ derived:
     property: leadTimeDays
 ```
 
-`direction` 为 `outgoing` / `incoming`，`function` 为 `sum` / `avg` / `min` / `max` / `count`，`property` 必须是关联对象类型上的数值属性。详情与列表会自动按页批量读取关联对象并计算；如需在汇总后再加工，可同时写 `expression`（如 `aggregate / 7`），聚合结果以 `aggregate` 变量进入表达式。跨关系聚合值是**只读展示**字段，暂不支持筛选/排序/分面/聚合查询，也不参与 CSV 导出。
+`direction` 为 `outgoing` / `incoming`，`function` 为 `sum` / `avg` / `min` / `max` / `count`，`property` 必须是关联对象类型上的数值属性。详情与列表会自动按页批量读取关联对象并计算；如需在汇总后再加工，可同时写 `expression`（如 `aggregate / 7`），聚合结果以 `aggregate` 变量进入表达式。
 
-**API**：值类型随 `GET/PUT .../ontology/draft`、`GET .../ontology/export` 与发布版本一起读写，不单独占端点。
+**物化派生**：在 `derived` 上声明 `materialized: true` 后，派生值会写入对象数据的同名字段，像普通属性一样参与筛选、排序、分面、聚合与 CSV 导出；调用方不能手工写入该字段。表达式型物化在每次对象写入（手工 / CSV / 同步 / 动作 / MCP）时自动重算；跨关系聚合型物化需在关联对象或链接变化后显式刷新，刷新写 `derived.materialized` 审计并带 before/after。
+
+**API**：值类型随 `GET/PUT .../ontology/draft`、`GET .../ontology/export` 与发布版本一起读写，不单独占端点；物化刷新用 `POST /api/v1/projects/{id}/ontology/derived/refresh?objectType=...&primaryKey=...`（builder+）。
 
 ## 业务自动化（FDE）
 

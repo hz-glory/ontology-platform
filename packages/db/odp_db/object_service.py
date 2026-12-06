@@ -1412,6 +1412,40 @@ def apply_derived_properties(
     return resolved
 
 
+def apply_materialized_derived_properties(
+    config: dict[str, Any],
+    data: dict[str, Any],
+    *,
+    link_values: dict[tuple[str, str], list[dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """Persist materialized derived values into the object's data document.
+
+    Only properties declared with ``derived.materialized: true`` are written;
+    read-time derived properties stay computed on read. Expression-based
+    materializations are refreshed on every write through ``build_object_data``;
+    cross-link aggregates can be refreshed explicitly with the derived
+    materialization service once their links exist.
+    """
+
+    names = {
+        name
+        for name, derived in derived_property_map(config).items()
+        if derived.get("materialized") is True
+    }
+    if not names:
+        return data
+    subset = copy.deepcopy(config)
+    properties = subset.get("properties")
+    if isinstance(properties, list):
+        subset["properties"] = [
+            item for item in properties if isinstance(item, dict) and item.get("apiName") in names
+        ]
+    computed = apply_derived_properties(subset, data, link_values=link_values)
+    for name in names:
+        data[name] = computed.get(name)
+    return data
+
+
 def _sensitive_fields(config: dict[str, Any]) -> tuple[str, ...]:
     properties = _property_map(config)
     fields: list[str] = []
@@ -1648,6 +1682,22 @@ def _validate_value_type(
                     )
             except InvalidOperation:
                 pass
+        precision = config.get("precision")
+        if isinstance(precision, int):
+            try:
+                digits = len(Decimal(str(value)).normalize().as_tuple().digits)
+                if digits > precision:
+                    issues.append(
+                        _issue(path, "VALUE_TYPE_PRECISION", f"value exceeds precision {precision}")
+                    )
+            except InvalidOperation:
+                pass
+
+    base_type = config.get("baseType")
+    if base_type == "date" and not _valid_date(value):
+        issues.append(_issue(path, "VALUE_TYPE_DATE_INVALID", "value is not an ISO date"))
+    elif base_type == "timestamp" and not _valid_timestamp(value):
+        issues.append(_issue(path, "VALUE_TYPE_TIMESTAMP_INVALID", "value is not an ISO timestamp"))
 
 
 def _is_number(value: Any) -> bool:
@@ -2002,6 +2052,7 @@ def build_object_data(
                 )
             )
 
+    data = apply_materialized_derived_properties(config, data)
     return data, issues
 
 

@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **值级语义与物化派生（2026-12-06，补齐 §5.17.1 R1 子能力）**：
+  - **值级语义**：`_validate_value_type` 在既有 min/max/scale 之外执行 `precision`（有效数字位）与 `baseType=date/timestamp` 的 ISO 格式校验，返回 `VALUE_TYPE_PRECISION` / `VALUE_TYPE_DATE_INVALID` / `VALUE_TYPE_TIMESTAMP_INVALID`；仍经 `build_object_data` 覆盖手工、CSV、同步、动作、MCP 全部写入路径。`unit` / `displayFormat` 明确为展示元数据，不改变存储值。
+  - **物化派生**：移除发布门禁对 `derived.materialized` 的拒绝；`apply_materialized_derived_properties` 在每次对象写入时只重算声明物化的属性并写入对象数据，普通派生仍只读计算。物化字段像普通属性一样参与筛选/排序/分面/聚合/CSV 导出。
+  - **跨关系聚合刷新**：新增 `DerivedMaterializationService.refresh_object` 与 `POST /projects/{id}/ontology/derived/refresh?objectType=...&primaryKey=...`（builder+），遍历链接取关联对象数据重算并写 `derived.materialized` 审计（含 before/after 与 revision 递增）。
+  - **验证**：语义校验/物化计算单测、1 项 PG 端到端（发布物化属性→写入→按物化字段筛选）、1 项 API 测试；全量 **877 passed**；ruff/mypy / schema 全绿。OpenAPI **218/260**。
+  - **手册同步**：03 章值类型与派生属性两节改写并补刷新 API；09 端点速查 + 09/10/README 计数更新；PRD §11.8 新增完成记录。无新页面，截图保持 93。
+
 - **MCP builder profile（2026-12-06，补齐 PRD §5.13 明文 MVP 要求）**：
   - `McpRuntime.list_tools` 按 `BUILDER_ROLES` / `ontology:write_draft` 授权动态暴露 6 个 builder 工具：读草稿、替换草稿（乐观 revision）、校验、与已发布版本 diff、提交发布提案、列出提案；**没有 `publish` 工具**，`publish` 调用返回 `TOOL_NOT_FOUND`。
   - 工具走既有 `OntologyService` 的 draft/proposal 服务层，不重复实现业务逻辑；写操作统一写 `mcp.tool_called` 审计（resourceType `ontology_draft`）。viewer 调用的 builder 工具不出现在目录，直接调用返回 `BUILDER_PROFILE_REQUIRED`。
@@ -2925,6 +2932,7 @@ npm run build
 - [x] 四场景串联演示与自动彩排（2026-12-05：20 分钟脚本 + 四场景调查/闭环自动验收 + 失败演练可重复 + 干净快照基线，全量 863 passed，实跑彩排 35/35）
 - [x] FDE 自动化交付闭环（2026-12-05：时间窗/数据集刷新/组合条件 + 动作/函数/通知/回退 + 暂停静默/手动执行/历史 + 4 端点 + Web 页截图 93 + llms.txt 补 semantic_search，全量 870 passed）
 - [x] MCP builder profile（2026-12-06：6 个草稿/校验/diff/提案工具 + builder 权限门 + llms.txt 说明，无 publish 工具，全量 872 passed）
+- [x] 值级语义与物化派生（2026-12-06：precision/date/timestamp 语义 + materialized 写入与筛选 + 跨关系聚合刷新端点，全量 877 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

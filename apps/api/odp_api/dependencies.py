@@ -25,6 +25,7 @@ from odp_db.audit_retention_service import AuditRetentionService
 from odp_db.audit_service import AuditService
 from odp_db.auth_service import AuthService
 from odp_db.automation_service import AutomationService
+from odp_db.derived_materialization_service import DerivedMaterializationService
 from odp_db.document_intelligence_service import DocumentIntelligenceService
 from odp_db.embedding_service import SemanticSearchService
 from odp_db.entity_resolution_service import EntityResolutionService
@@ -491,6 +492,17 @@ AuditServiceDep = Annotated[AuditService, Depends(get_audit_service)]
 FunctionServiceDep = Annotated[FunctionService, Depends(get_function_service)]
 ObjectViewServiceDep = Annotated[ObjectViewService, Depends(get_object_view_service)]
 AutomationServiceDep = Annotated[AutomationService, Depends(get_automation_service)]
+
+
+def get_derived_materialization_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> DerivedMaterializationService:
+    return DerivedMaterializationService(session)
+
+
+DerivedMaterializationServiceDep = Annotated[
+    DerivedMaterializationService, Depends(get_derived_materialization_service)
+]
 
 
 def get_scenario_service(

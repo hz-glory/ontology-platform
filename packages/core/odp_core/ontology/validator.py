@@ -734,15 +734,6 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                         path=derived_path,
                     )
                 )
-            if derived_config.get("materialized") is True:
-                issues.append(
-                    _issue(
-                        stage,
-                        "DERIVED_MATERIALIZATION_UNSUPPORTED",
-                        f"{where}: materialized derived properties are not implemented",
-                        path=derived_path,
-                    )
-                )
             expression = derived_config.get("expression")
             if not isinstance(expression, str) or not expression.strip():
                 if not isinstance(aggregate, dict):

@@ -8,7 +8,7 @@ from typing import Any
 
 from odp_core.cel import cel_identifiers
 from odp_core.ontology import load_document, validate_pack_semantics
-from odp_db.object_service import apply_derived_properties
+from odp_db.object_service import apply_derived_properties, apply_materialized_derived_properties
 
 PACK_PATH = (
     Path(__file__).resolve().parents[1]
@@ -162,6 +162,29 @@ def test_cross_link_aggregate_computation() -> None:
     assert empty["supplierLeadTime"] is None
 
 
+def test_materialized_derived_properties_are_computed_on_write() -> None:
+    config = {
+        "primaryKey": "orderId",
+        "properties": [
+            {"apiName": "orderId", "dataType": {"type": "string"}},
+            {"apiName": "leadTimeDays", "dataType": {"type": "double"}},
+            {
+                "apiName": "leadTimeMonths",
+                "dataType": {"type": "double"},
+                "derived": {"language": "cel", "expression": "leadTimeDays / 30.0", "materialized": True},
+            },
+            {
+                "apiName": "leadTimeWeeks",
+                "dataType": {"type": "double"},
+                "derived": {"language": "cel", "expression": "leadTimeDays / 7.0"},
+            },
+        ],
+    }
+    data = apply_materialized_derived_properties(config, {"orderId": "O-1", "leadTimeDays": 60})
+    assert data["leadTimeMonths"] == 2.0
+    assert "leadTimeWeeks" not in data
+
+
 def test_overly_complex_derived_expression_is_reported() -> None:
     pack = _pack()
     expression = " + ".join(["leadTimeDays"] * 60)
@@ -195,18 +218,20 @@ def test_primary_and_title_keys_cannot_be_derived() -> None:
     assert "DERIVED_KEY_PROPERTY" in _codes(pack)
 
 
-def test_unsupported_derived_language_and_materialization_are_reported() -> None:
+def test_unsupported_derived_language_is_reported() -> None:
     pack = _pack()
     sql_property = _derived("leadTimeWeeks", "leadTimeDays / 7.0")
     sql_property["derived"]["language"] = "sql"
+    _append(pack, sql_property)
+    assert "DERIVED_LANGUAGE_UNSUPPORTED" in _codes(pack)
+
+
+def test_materialized_derived_property_is_supported() -> None:
+    pack = _pack()
     materialized = _derived("leadTimeMonths", "leadTimeDays / 30.0")
     materialized["derived"]["materialized"] = True
-    _append(pack, sql_property, materialized)
-
-    codes = _codes(pack)
-
-    assert "DERIVED_LANGUAGE_UNSUPPORTED" in codes
-    assert "DERIVED_MATERIALIZATION_UNSUPPORTED" in codes
+    _append(pack, materialized)
+    assert validate_pack_semantics(pack).ok
 
 
 def test_complex_derived_output_types_are_rejected() -> None:

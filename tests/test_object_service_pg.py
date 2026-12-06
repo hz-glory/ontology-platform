@@ -1304,3 +1304,50 @@ def test_sensitive_properties_are_masked_for_non_privileged_roles(
             project_context.project_id, "Order", "O-MASK", project_context.principal
         )
     assert raw.data["totalAmount"] == {"amount": "120.00", "currency": "CNY"}
+
+
+def test_materialized_derived_property_is_stored_and_filterable(
+    project_context: ProjectContext,
+) -> None:
+    pid = project_context.project_id
+    principal = project_context.principal
+    with _session() as session:
+        service = OntologyService(session)
+        draft = service.get_draft(pid, principal)
+        pack = copy.deepcopy(draft.schema_json)
+        supplier = next(
+            item
+            for item in pack["spec"]["objectTypes"]
+            if item["apiName"] == "Supplier"
+        )
+        supplier["properties"].append(
+            {
+                "apiName": "leadTimeMonths",
+                "displayName": "Lead time months",
+                "dataType": {"type": "double"},
+                "derived": {
+                    "language": "cel",
+                    "expression": "leadTimeDays / 30.0",
+                    "materialized": True,
+                },
+            }
+        )
+        updated = service.put_draft(pid, pack, draft.revision, principal)
+        service.publish(pid, updated.revision, principal)
+
+    data = _supplier_data("S-MAT")
+    data["leadTimeDays"] = 60
+    with _session() as session:
+        ObjectService(session).create_object(
+            pid, "Supplier", data, principal, idempotency_key="mat-derived-1"
+        )
+        view = ObjectService(session).get_object(pid, "Supplier", "S-MAT", principal)
+        assert view.data["leadTimeMonths"] == 2.0
+        page = ObjectService(session).list_objects(
+            pid,
+            "Supplier",
+            principal,
+            filters=(ObjectFilter("leadTimeMonths", "eq", "2"),),
+            limit=10,
+        )
+        assert "S-MAT" in [item.primary_key for item in page.items]
