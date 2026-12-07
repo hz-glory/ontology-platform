@@ -2654,6 +2654,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - N3 明确不做：接口继承与接口级动作约束、属性格式表达式的任意代码执行、typeGroups 的 overlay patch。
 - N4 明确不做：真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器、跨记录 `unique` 规则的自动判定。
 - N5 明确不做：OCR/VLM 文档抽取（需外部模型）、Agent Builder/Manager、真实提供方的 LLM-as-judge 回归评测。
+- **真正 staged writes（2026-12-07，补齐 §5.17.2 R2 子能力）**：函数规则改为按声明顺序在执行时展开；对象写入进入暂存区，后续函数可用 `$staged.<对象类型>.<主键>.<字段>` 读己之写，全部编辑仍共用同一事务、审批、幂等与审计。全量 880 passed。
 - **语义索引自动重建（2026-12-07）**：对象写入、归档恢复、动作执行、CSV 导入、同步完成与本体发布均投递 `semantic_reindex` job（按项目+对象类型合并），worker 用当前状态重建向量索引；手动 reindex 端点保留。全量 879 passed。
 - **实体解析自动裁决（2026-12-07，补齐 §5.17.4 R4 子能力）**：`entityResolution` 新增 `sourcePriority` / `confidenceFields` / `confidenceThreshold` / `goldenFields` / `autoMerge`；`find_duplicates` 返回 suggestedSurvivor、confidence、goldenRecord，`merge` 支持来源优先级选 survivor 与黄金记录回填，`auto-merge` 端点 + worker 巡检批量裁决并写审计。OpenAPI 219 路径 / 261 操作，全量 878 passed。
 - **值级语义与物化派生（2026-12-06，补齐 §5.17.1 R1 子能力）**：`valueType` 的 `precision` 与 `date`/`timestamp` ISO 语义在写入时执行（`VALUE_TYPE_PRECISION/DATE_INVALID/TIMESTAMP_INVALID`）；`derived.materialized: true` 的值写入对象数据并可筛选/聚合/导出，表达式型每次写入重算、跨关系聚合型由 `POST /ontology/derived/refresh` 显式刷新并写审计。OpenAPI 218 路径 / 260 操作，全量 875 passed。

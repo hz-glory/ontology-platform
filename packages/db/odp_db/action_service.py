@@ -2810,6 +2810,7 @@ class ActionService:
         context: Mapping[str, Any],
         created: Mapping[str, dict[str, Any]],
         *,
+        staged: Mapping[str, Mapping[str, dict[str, Any]]] | None = None,
         audit: tuple[Project, Principal] | None = None,
     ) -> list[dict[str, Any]]:
         """Expand function rules into the primitive rules they produce.
@@ -2831,7 +2832,12 @@ class ActionService:
                 raise ActionRuleNotSupported(index, f"function:{name}")
             inputs = {
                 key: self._resolve_value(
-                    value, context, created, index=index, rule_type="function"
+                    value,
+                    context,
+                    created,
+                    index=index,
+                    rule_type="function",
+                    staged=staged,
                 )
                 for key, value in (rule.get("inputs") or {}).items()
                 if isinstance(key, str)
@@ -2889,14 +2895,31 @@ class ActionService:
         object_types = self._object_type_map(version)
         link_types = self._link_type_map(version)
         created: dict[str, dict[str, Any]] = {}
+        staged: dict[str, dict[str, dict[str, Any]]] = {}
         records: list[dict[str, Any]] = []
         links: list[dict[str, Any]] = []
         outcomes: list[dict[str, Any]] = []
 
-        expanded_rules = self._expand_function_rules(
-            version, contract.rules, context, created, audit=(project, principal)
-        )
-        for index, rule in enumerate(expanded_rules):
+        # Functions are expanded when reached, in declaration order, so a
+        # later function can read edits staged by an earlier rule
+        # (read-your-writes). All edits still share the one action transaction.
+        pending_rules: list[dict[str, Any]] = [dict(rule) for rule in contract.rules]
+        index = 0
+        while pending_rules:
+            rule = pending_rules.pop(0)
+            if rule.get("type") == "function":
+                pending_rules = [
+                    *self._expand_function_rules(
+                        version,
+                        [rule],
+                        context,
+                        created,
+                        staged=staged,
+                        audit=(project, principal),
+                    ),
+                    *pending_rules,
+                ]
+                continue
             rule_type = rule.get("type")
             if rule_type == "modifyObject":
                 record = self._rule_object(
@@ -2907,9 +2930,15 @@ class ActionService:
                     object_types,
                     index,
                     "modifyObject",
+                    staged=staged,
                 )
                 assignments = self._resolve_assignments(
-                    rule.get("assignments"), context, created, index, "modifyObject"
+                    rule.get("assignments"),
+                    context,
+                    created,
+                    index,
+                    "modifyObject",
+                    staged=staged,
                 )
                 type_index = object_types.get(record.object_type)
                 if type_index is None:
@@ -2935,6 +2964,7 @@ class ActionService:
                 )
                 now = datetime.now(UTC)
                 record.data = data
+                staged.setdefault(record.object_type, {})[record.primary_key] = copy.deepcopy(data)
                 record.title = title_for(type_index.config_json, data, primary_key)
                 record.search_vector = _search_vector_expression(
                     property_map(type_index.config_json),
@@ -2973,7 +3003,12 @@ class ActionService:
                 if type_index is None:
                     raise ObjectTypeNotFound(object_type)
                 assignments = self._resolve_assignments(
-                    rule.get("assignments"), context, created, index, "createObject"
+                    rule.get("assignments"),
+                    context,
+                    created,
+                    index,
+                    "createObject",
+                    staged=staged,
                 )
                 data, issues = build_object_data(
                     type_index.config_json,
@@ -2995,6 +3030,7 @@ class ActionService:
                         created,
                         index=index,
                         rule_type=rule_type,
+                        staged=staged,
                     )
                     try:
                         record_id = uuid.UUID(str(raw_id))
@@ -3043,6 +3079,7 @@ class ActionService:
                     before=None,
                 )
                 created[object_type] = self._object_context(record, type_index, shared_types)
+                staged.setdefault(object_type, {})[primary_key] = copy.deepcopy(data)
                 view = ObjectView.from_record(record).to_dict()
                 records.append(view)
                 outcomes.append(
@@ -3063,12 +3100,14 @@ class ActionService:
                     object_types,
                     index,
                     "deleteObject",
+                    staged=staged,
                 )
                 before = ObjectView.from_record(record)
                 now = datetime.now(UTC)
                 record.deleted_at = now
                 record.revision += 1
                 record.updated_at = now
+                staged.get(record.object_type, {}).pop(record.primary_key, None)
                 self.session.flush()
                 self._object_audit(
                     project,
@@ -3105,6 +3144,7 @@ class ActionService:
                     index,
                     rule_type,
                     expected_type=link_index.from_type,
+                    staged=staged,
                 )
                 to_record = self._rule_object(
                     rule.get("to"),
@@ -3115,6 +3155,7 @@ class ActionService:
                     index,
                     rule_type,
                     expected_type=link_index.to_type,
+                    staged=staged,
                 )
                 if from_record.object_type != link_index.from_type:
                     raise ActionRuleFailed(
@@ -3169,6 +3210,7 @@ class ActionService:
                 )
             else:
                 raise ActionRuleNotSupported(index, str(rule_type))
+            index += 1
 
         side_effects = self._write_side_effects(project, contract, execution, context, created)
         return {
@@ -3441,8 +3483,11 @@ class ActionService:
         rule_type: str,
         *,
         expected_type: str | None = None,
+        staged: Mapping[str, Mapping[str, dict[str, Any]]] | None = None,
     ) -> ObjectRecord:
-        value = self._resolve_value(expression, context, created, index=index, rule_type=rule_type)
+        value = self._resolve_value(
+            expression, context, created, index=index, rule_type=rule_type, staged=staged
+        )
         record_id: uuid.UUID | None = None
         primary_key: str | None = None
         object_type = expected_type
@@ -3505,12 +3550,19 @@ class ActionService:
         created: Mapping[str, dict[str, Any]],
         index: int,
         rule_type: str,
+        *,
+        staged: Mapping[str, Mapping[str, dict[str, Any]]] | None = None,
     ) -> dict[str, Any]:
         if not isinstance(assignments, dict):
             raise ActionRuleFailed(index, rule_type, "rule assignments must be an object")
         return {
             str(name): self._resolve_value(
-                value, context, created, index=index, rule_type=rule_type
+                value,
+                context,
+                created,
+                index=index,
+                rule_type=rule_type,
+                staged=staged,
             )
             for name, value in assignments.items()
         }
@@ -3523,17 +3575,30 @@ class ActionService:
         *,
         index: int,
         rule_type: str,
+        staged: Mapping[str, Mapping[str, dict[str, Any]]] | None = None,
     ) -> Any:
         if isinstance(value, dict):
             return {
                 str(name): self._resolve_value(
-                    item, context, created, index=index, rule_type=rule_type
+                    item,
+                    context,
+                    created,
+                    index=index,
+                    rule_type=rule_type,
+                    staged=staged,
                 )
                 for name, item in value.items()
             }
         if isinstance(value, list):
             return [
-                self._resolve_value(item, context, created, index=index, rule_type=rule_type)
+                self._resolve_value(
+                    item,
+                    context,
+                    created,
+                    index=index,
+                    rule_type=rule_type,
+                    staged=staged,
+                )
                 for item in value
             ]
         if not isinstance(value, str) or not value.startswith("$"):
@@ -3550,6 +3615,37 @@ class ActionService:
         root = parts[0]
         if root == "created":
             current: Any = created
+        elif root == "staged":
+            staged_data = staged or {}
+            if len(parts) < 3:
+                raise ActionRuleFailed(
+                    index,
+                    rule_type,
+                    "staged reference requires objectType and primaryKey",
+                )
+            object_type, primary_key = parts[1], parts[2]
+            value_data = staged_data.get(object_type, {}).get(primary_key)
+            if value_data is None:
+                raise ActionRuleFailed(
+                    index,
+                    rule_type,
+                    f"staged object not found: {object_type}/{primary_key}",
+                )
+            current = (
+                {"objectType": object_type, "primaryKey": primary_key, "data": value_data}
+                if len(parts) == 3
+                else value_data
+            )
+            for part in parts[3:]:
+                if isinstance(current, Mapping) and part in current:
+                    current = current[part]
+                else:
+                    raise ActionRuleFailed(
+                        index,
+                        rule_type,
+                        f"cannot resolve expression: {value}",
+                    )
+            return copy.deepcopy(current)
         elif root in created:
             current = created[root]
         elif root in context:

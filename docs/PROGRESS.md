@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **真正 staged writes / 读己之写（2026-12-07，补齐 §5.17.2 R2 子能力）**：
+  - 函数规则不再在规则循环开始前一次性展开，改为**执行到时才展开**：`_execute_rules` 用待处理队列按声明顺序展开函数，前序规则的对象编辑进入暂存区 `staged[objectType][primaryKey]`。
+  - `_resolve_value` 新增 `$staged.<对象类型>.<主键>[.<字段>]` 引用（三段时间返回带 `data` 的对象引用），函数 `inputs`、赋值、对象/链接规则目标均支持；`modifyObject` / `createObject` 写入后更新暂存区，`deleteObject` 移除暂存区。
+  - 所有编辑仍在同一事务中 flush/commit，任一步失败由 `_write()` 回滚；`function.called`、`object.*` 审计与幂等键不变。审批与风险门不受影响。
+  - **验证**：PG 端到端（两个函数规则：先写 reason，再从 `$staged` 读 reason 决定 status；断言两编辑审计与最终状态）；既有 72 项动作/批处理 API 测试全过；全量 **880 passed**；ruff/mypy / schema 全绿。无新端点/页面，OpenAPI 保持 219/261，截图 93。
+  - **手册同步**：05 章「函数驱动动作与自动化触发」补读己之写语法、事务边界与预览限制；PRD §11.8 新增完成记录。
+
 - **语义索引自动重建（2026-12-07，避免语义检索陈旧）**：
   - 新增 `semantic_index_jobs.enqueue_semantic_reindex`：以 `job_queue` 的 `semantic_reindex` 任务按「项目 + 对象类型」去重合并，无需新迁移。
   - 入队点覆盖对象手工写入/更新/归档/恢复、动作执行成功、CSV 导入完成、集成同步成功与本体发布（发布时为全部对象类型入队）。
@@ -2949,6 +2956,7 @@ npm run build
 - [x] 值级语义与物化派生（2026-12-06：precision/date/timestamp 语义 + materialized 写入与筛选 + 跨关系聚合刷新端点，全量 877 passed）
 - [x] 实体解析自动裁决（2026-12-07：sourcePriority 选 survivor + 黄金记录回填 + 置信度自动合并 + worker 巡检，全量 878 passed）
 - [x] 语义索引自动重建（2026-12-07：写入/动作/导入/同步/发布入队 + worker 重建 + 去重合并，全量 879 passed）
+- [x] 真正 staged writes（2026-12-07：函数规则按序展开 + $staged 读己之写 + 同事务原子提交，全量 880 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

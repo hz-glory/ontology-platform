@@ -3372,6 +3372,86 @@ def _publish_function_action(project_id: uuid.UUID, principal: Principal) -> Non
         service.publish(project_id, updated.revision, principal)
 
 
+def _publish_staged_action(project_id: uuid.UUID, principal: Principal) -> None:
+    with _session() as session:
+        service = OntologyService(session)
+        draft = service.get_draft(project_id, principal)
+        pack = copy.deepcopy(draft.schema_json)
+        spec = pack["spec"]
+        spec["functions"] = [
+            {
+                "apiName": "setStagedReason",
+                "displayName": "写入阶段原因",
+                "language": "cel",
+                "parameters": [
+                    {
+                        "name": "refund",
+                        "displayName": "退款",
+                        "dataType": {"type": "objectRef", "objectType": "Refund"},
+                    }
+                ],
+                "expression": (
+                    '{"type": "modifyObject", "object": refund, '
+                    '"assignments": {"reason": "staged reason"}}'
+                ),
+            },
+            {
+                "apiName": "deriveFromStagedReason",
+                "displayName": "读取阶段原因",
+                "language": "cel",
+                "parameters": [
+                    {
+                        "name": "refund",
+                        "displayName": "退款",
+                        "dataType": {"type": "objectRef", "objectType": "Refund"},
+                    },
+                    {
+                        "name": "currentReason",
+                        "displayName": "当前原因",
+                        "dataType": {"type": "string"},
+                    },
+                ],
+                "expression": (
+                    '{"type": "modifyObject", "object": refund, "assignments": {"status": '
+                    'currentReason == "staged reason" ? "approved" : "pending"}}'
+                ),
+            },
+        ]
+        spec["actionTypes"].append(
+            {
+                "apiName": "RefundStagedFlow",
+                "displayName": "退款读己之写流程",
+                "status": "active",
+                "parameters": [
+                    {
+                        "name": "refund",
+                        "displayName": "退款",
+                        "dataType": {"type": "objectRef", "objectType": "Refund"},
+                        "required": True,
+                    }
+                ],
+                "rules": [
+                    {
+                        "type": "function",
+                        "function": "setStagedReason",
+                        "inputs": {"refund": "$refund"},
+                    },
+                    {
+                        "type": "function",
+                        "function": "deriveFromStagedReason",
+                        "inputs": {
+                            "refund": "$refund",
+                            "currentReason": "$staged.Refund.RF-1.reason",
+                        },
+                    },
+                ],
+                "permissions": {"execute": {"roles": ["owner"]}},
+            }
+        )
+        updated = service.put_draft(project_id, pack, draft.revision, principal)
+        service.publish(project_id, updated.revision, principal)
+
+
 def _publish_automation(project_id: uuid.UUID, principal: Principal) -> None:
     with _session() as session:
         service = OntologyService(session)
@@ -3688,3 +3768,29 @@ def test_automation_effects_fallback_history_and_runtime_control(
 
         refund = ObjectService(session).get_object(pid, "Refund", "RF-1", principal)
         assert refund.data["status"] == "approved"
+
+
+def test_staged_writes_support_read_your_writes(project_context: ProjectContext) -> None:
+    _publish_staged_action(project_context.project_id, project_context.principal)
+    pid = project_context.project_id
+    principal = project_context.principal
+
+    with _session() as session:
+        execution = ActionService(session).execute(
+            pid,
+            "RefundStagedFlow",
+            {"refund": {"objectType": "Refund", "primaryKey": "RF-1"}},
+            principal,
+            idempotency_key="staged-writes-1",
+        )
+        assert execution.status == "succeeded"
+        refund = ObjectService(session).get_object(pid, "Refund", "RF-1", principal)
+        assert refund.data["reason"] == "staged reason"
+        assert refund.data["status"] == "approved"
+        function_calls = session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.project_id == pid,
+                AuditEvent.event_type == "function.called",
+            )
+        ).all()
+        assert len(function_calls) == 2
