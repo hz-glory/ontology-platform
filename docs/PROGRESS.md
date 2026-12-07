@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **语义索引自动重建（2026-12-07，避免语义检索陈旧）**：
+  - 新增 `semantic_index_jobs.enqueue_semantic_reindex`：以 `job_queue` 的 `semantic_reindex` 任务按「项目 + 对象类型」去重合并，无需新迁移。
+  - 入队点覆盖对象手工写入/更新/归档/恢复、动作执行成功、CSV 导入完成、集成同步成功与本体发布（发布时为全部对象类型入队）。
+  - worker 注册 `semantic_reindex` handler，用 system principal 调 `SemanticSearchService.reindex_object_type` 从当前对象状态重建，写 `semantic_index.rebuilt` 日志；手动 reindex 端点保留作强制重建。
+  - **验证**：PG 端到端（发布与写入入队、重复写入合并为 1 个待处理任务、重建后向量行数正确）；全量 **879 passed**；ruff/mypy / schema 全绿。无新 REST 端点，OpenAPI 保持 219/261。
+  - **手册同步**：09 章语义索引节补「自动重建」说明；PRD §11.8 新增完成记录。无新页面，截图保持 93。
+
 - **实体解析自动裁决（2026-12-07，补齐 §5.17.4 R4 子能力）**：
   - **规则配置**：`entityResolution` 新增 `sourcePriority`（来源优先级数组）、`confidenceFields` / `confidenceThreshold`（默认 0.8）、`goldenFields`、`autoMerge`；发布时校验字段引用与策略组合（缺优先级或 `autoMerge` 未配 `sourcePriority` 返回稳定错误码）。
   - **调查与裁决**：`find_duplicates` 返回来源、完整度、置信度、`suggestedSurvivor` 与逐字段黄金记录；`merge` 允许省略 survivor（按来源优先级 → 字段完整度 → 主键选），`goldenFields` 按优先级取首个非空值写入 survivor 并写 `entity.golden_record`（before/after + revision）。
@@ -2941,6 +2948,7 @@ npm run build
 - [x] MCP builder profile（2026-12-06：6 个草稿/校验/diff/提案工具 + builder 权限门 + llms.txt 说明，无 publish 工具，全量 872 passed）
 - [x] 值级语义与物化派生（2026-12-06：precision/date/timestamp 语义 + materialized 写入与筛选 + 跨关系聚合刷新端点，全量 877 passed）
 - [x] 实体解析自动裁决（2026-12-07：sourcePriority 选 survivor + 黄金记录回填 + 置信度自动合并 + worker 巡检，全量 878 passed）
+- [x] 语义索引自动重建（2026-12-07：写入/动作/导入/同步/发布入队 + worker 重建 + 去重合并，全量 879 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

@@ -74,6 +74,7 @@ from odp_db.ontology_service import (
     ProjectNotFound,
 )
 from odp_db.quality_gate_service import quarantine_payload
+from odp_db.semantic_index_jobs import enqueue_semantic_reindex
 
 _NUMERIC_PATTERN = re.compile(r"-?\d+(?:\.\d+)?")
 _JSON_SCALARS = (str, int, float, bool)
@@ -2883,6 +2884,7 @@ class ObjectService:
             )
             self._outbox(project, "object.created", view, action_type, idempotency_key)
             self._remember(project, action_type, idempotency_key, request_hash, view)
+            enqueue_semantic_reindex(self.session, project.id, object_type)
             return view
 
     def update_object(
@@ -2983,6 +2985,7 @@ class ObjectService:
             )
             self._outbox(project, "object.updated", view, action_type, idempotency_key)
             self._remember(project, action_type, idempotency_key, request_hash, view)
+            enqueue_semantic_reindex(self.session, project.id, object_type)
             return view
 
     def archive_object(
@@ -3036,6 +3039,7 @@ class ObjectService:
             )
             self._outbox(project, "object.archived", view, action_type, idempotency_key)
             self._remember(project, action_type, idempotency_key, request_hash, view)
+            enqueue_semantic_reindex(self.session, project.id, object_type)
             return view
 
     def restore_object(
@@ -3116,6 +3120,7 @@ class ObjectService:
             )
             self._outbox(project, "object.restored", view, action_type, idempotency_key)
             self._remember(project, action_type, idempotency_key, request_hash, view)
+            enqueue_semantic_reindex(self.session, project.id, object_type)
             return view
 
     # ------------------------------------------------------------------

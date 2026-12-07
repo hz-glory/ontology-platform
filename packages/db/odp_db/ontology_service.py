@@ -60,6 +60,7 @@ from odp_db.models import (
     Project,
 )
 from odp_db.publish_guard import InstanceInventory, validate_publish_compatibility
+from odp_db.semantic_index_jobs import enqueue_semantic_reindex
 
 
 class OntologyServiceError(Exception):
@@ -859,6 +860,9 @@ class OntologyService:
             draft.change_summary = change_summary
             self.session.flush()
             self._refresh_indexes(draft)
+            for item in (draft.schema_json.get("spec") or {}).get("objectTypes") or []:
+                if isinstance(item, dict) and isinstance(item.get("apiName"), str):
+                    enqueue_semantic_reindex(self.session, project.id, str(item["apiName"]))
             self.session.flush()
 
             new_draft = OntologyVersion(

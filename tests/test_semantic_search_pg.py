@@ -127,6 +127,10 @@ def context() -> Iterator[Context]:
         yield Context(tenant_id, project_id, principal, other_project_id)
     finally:
         with _engine.begin() as connection:  # type: ignore[union-attr]
+            connection.execute(
+                text("DELETE FROM job_queue WHERE payload->>'projectId' IN (:a, :b)"),
+                {"a": str(project_id), "b": str(other_project_id)},
+            )
             connection.execute(text("ALTER TABLE audit_events DISABLE TRIGGER USER"))
             connection.execute(
                 text("DELETE FROM audit_events WHERE tenant_id = :tenant_id"),
@@ -313,6 +317,51 @@ class TestReindexAndSearch:
                 service.search(
                     context.project_id, "Refund", "表面划伤", context.principal, min_score=1.5
                 )
+
+    def test_object_writes_enqueue_coalesced_reindex(self, context: Context) -> None:
+        from odp_db.models import JobQueue
+        from odp_db.semantic_index_jobs import SEMANTIC_REINDEX_JOB
+
+        with _session() as session:
+            current = ObjectService(session).get_object(
+                context.project_id, "Refund", "RF-SCRATCH", context.principal
+            )
+            ObjectService(session).update_object(
+                context.project_id,
+                "Refund",
+                "RF-SCRATCH",
+                {"reason": "表面划伤复检后返修"},
+                current.revision,
+                context.principal,
+                idempotency_key="rag-auto-reindex-1",
+            )
+            jobs = session.scalars(
+                select(JobQueue).where(
+                    JobQueue.type == SEMANTIC_REINDEX_JOB,
+                    JobQueue.payload["projectId"].astext == str(context.project_id),
+                    JobQueue.payload["objectType"].astext == "Refund",
+                )
+            ).all()
+            assert len(jobs) == 1
+            assert jobs[0].status == "pending"
+            all_jobs = session.scalars(
+                select(JobQueue).where(
+                    JobQueue.type == SEMANTIC_REINDEX_JOB,
+                    JobQueue.payload["projectId"].astext == str(context.project_id),
+                )
+            ).all()
+            assert len(all_jobs) > 1  # publish enqueued every object type
+
+            SemanticSearchService(session).reindex_object_type(
+                context.project_id, "Refund", context.principal
+            )
+            indexed = session.scalar(
+                select(func.count()).select_from(ObjectEmbedding).where(
+                    ObjectEmbedding.project_id == context.project_id,
+                    ObjectEmbedding.object_type == "Refund",
+                )
+            )
+            assert int(indexed or 0) >= 2
 
     def test_unknown_object_type_rejected(self, context: Context) -> None:
         from odp_db.embedding_service import EmbeddingServiceError

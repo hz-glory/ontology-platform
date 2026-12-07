@@ -35,11 +35,33 @@ from odp_db.import_service import (
 from odp_db.integration_service import IntegrationService, run_sync_job
 from odp_db.models import JobQueue, Project
 from odp_db.outbox_service import OutboxService
+from odp_db.semantic_index_jobs import SEMANTIC_REINDEX_JOB, job_payload
 from odp_db.session import SessionLocal
 from odp_db.support_grant_service import expire_due_support_grants
 from odp_db.webhook_service import WebhookService
 
 logger = logging.getLogger(__name__)
+
+def run_semantic_reindex_job(payload: dict[str, Any]) -> None:
+    """Rebuild one object type's embedding index from its current state."""
+
+    from odp_db.embedding_service import SemanticSearchService
+
+    project_id, object_type = job_payload(payload)
+    with SessionLocal() as session:
+        project = session.get(Project, project_id)
+        if project is None:
+            return
+        principal = Principal(
+            subject="system:semantic-index",
+            actor_type=ActorType.SYSTEM,
+            roles=frozenset({Role.OWNER}),
+            tenant_id=project.tenant_id,
+            is_development=True,
+        )
+        SemanticSearchService(session).reindex_object_type(project_id, object_type, principal)
+    logger.info("semantic_index.rebuilt", extra={"projectId": str(project_id), "objectType": object_type})
+
 
 Handler = Callable[[dict[str, Any]], None]
 HANDLERS: dict[str, Handler] = {
@@ -49,6 +71,7 @@ HANDLERS: dict[str, Handler] = {
     "sync_mapping": run_sync_job,
     "export_project": run_export_job,
     "export_tenant": run_export_job,
+    SEMANTIC_REINDEX_JOB: run_semantic_reindex_job,
 }
 
 

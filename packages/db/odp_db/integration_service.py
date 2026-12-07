@@ -86,6 +86,7 @@ from odp_db.ontology_service import (
     ProjectNotFound,
 )
 from odp_db.quality_gate_service import quarantine_payload
+from odp_db.semantic_index_jobs import enqueue_semantic_reindex
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
 _SECRET_KEYS = frozenset(
@@ -2634,6 +2635,7 @@ class IntegrationService:
                     },
                 )
             )
+            enqueue_semantic_reindex(self.session, mapping.project_id, mapping.object_type)
             self.session.commit()
             return SyncRunView.from_record(finished)
         except Exception as exc:

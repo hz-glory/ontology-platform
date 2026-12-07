@@ -73,6 +73,7 @@ from odp_db.ontology_service import (
     ProjectNotFound,
 )
 from odp_db.quality_gate_service import quarantine_payload
+from odp_db.semantic_index_jobs import enqueue_semantic_reindex
 
 logger = logging.getLogger(__name__)
 
@@ -774,6 +775,7 @@ class ImportService:
             status = "succeeded"
             if stats.failed:
                 status = "partial" if stats.created + stats.updated else "failed"
+            enqueue_semantic_reindex(self.session, project.id, job.object_type)
             self._finish_job(job, status, stats)
         except Exception as exc:
             logger.exception("import.failed import_id=%s", import_id)
