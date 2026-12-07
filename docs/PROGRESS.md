@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **完整 OSDK 包（2026-12-07，补齐 R4 OSDK 子能力）**：
+  - `SDKService.generate_package` 从最新已发布本体生成版本绑定 ZIP：`manifest.json`（本体版本、`sdkVersion=0.1.<version>`）、`README.md`，TypeScript 的 `package.json` / `tsconfig.json` / `src/index.ts`，Python 的 `pyproject.toml` / `odp_sdk/__init__.py` / `odp_sdk/client.py`。
+  - 生成代码补 `listLinks`（关系遍历）与 `runQuery`（已发布查询类型），`OdpClient` 构造直接传项目 UUID（去掉占位符）；原单文件 `GET /sdk` 端点保留。
+  - 新增 `GET /projects/{id}/sdk/package?language=...`（`application/zip` + `Content-Disposition`），Ontology 概览页加 TS / Python 下载按钮，截图 **94**。OpenAPI **222/264**。
+  - **验证**：PG 包内容/版本断言、API ZIP 响应断言；web typecheck 通过；全量 **885 passed**；ruff/mypy / schema 全绿。快照无需刷新（无 pack/数据变更）。
+  - **手册同步**：09 章类型化 SDK 节与端点速查、10 角色手册、09/10/README 计数、PRD §11.8 同步；截图 94 引用无失效链接。
+
 - **受保护资源 + 分支提案联动（2026-12-07，补齐 N2 遗留治理项）**：
   - pack 新增 `spec.protectedResources`：按对象类型/动作/查询/视图/自动化声明保护范围，配 `requiredRoles` / `requiredGroups` / `minApprovals`；发布时校验被保护资源确实存在。
   - 核心 `protected_changes(before, after)` 比较保护清单中各资源的 JSON，返回命中项与具体变更。
@@ -2966,6 +2973,7 @@ npm run build
 - [x] 语义索引自动重建（2026-12-07：写入/动作/导入/同步/发布入队 + worker 重建 + 去重合并，全量 879 passed）
 - [x] 真正 staged writes（2026-12-07：函数规则按序展开 + $staged 读己之写 + 同事务原子提交，全量 880 passed）
 - [x] 受保护资源 + 分支提案联动（2026-12-07：protectedResources 声明 + 双审批门槛 + 2 端点，全量 884 passed）
+- [x] 完整 OSDK 包（2026-12-07：版本绑定 ZIP + TS/Python 项目骨架 + Web 下载入口截图 94，全量 885 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

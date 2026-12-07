@@ -89,11 +89,11 @@
 
 ## API 与集成开发者
 
-- **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——221 个路径 / 263 个操作全部可在线调试（[09](./09-api-and-mcp.md)）。
+- **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——222 个路径 / 264 个操作全部可在线调试（[09](./09-api-and-mcp.md)）。
 - **开发者控制台**：Settings · 开发者（`/w/{tenant}/settings/developer`）——创建/撤销 API Key、复制 MCP 配置、导出 OpenAPI/本体 schema，并在线调用 `query_objects` 等工具验证权限（[09](./09-api-and-mcp.md)）。
 - **认证**：用户走 Bearer JWT；机器对机器走 `X-API-Key`（owner/admin 在开发者控制台签发，scope 限权）。**两种凭证不可混用**（同请求都带会 401）。三种 scope：`read`（只读）、`write`（写 + 动作）、`data:write`（Agent 数据录入：只写对象、不能执行动作）。scope 不足返回 403 `SCOPE_REQUIRED`。
 - **MCP**：Agent / LLM 客户端通过 MCP 工具服务（端口 8001）调用平台能力，走同一套动作契约与权限门（[09](./09-api-and-mcp.md)）。`create_object` / `update_object` 两个写工具带幂等键和乐观锁，适合 Agent 把数据录进本体。
-- **类型化 SDK**：`GET /projects/{id}/sdk?language=typescript|python` 从已发布本体生成客户端源码，包含对象/动作输入类型与 list/get/execute 方法（[09](./09-api-and-mcp.md)）。
+- **类型化 SDK**：`GET /projects/{id}/sdk?language=typescript|python` 生成客户端源码，`GET .../sdk/package?language=...` 下载版本绑定的 ZIP 包（含 manifest、README、可直接安装的项目骨架）；Ontology 概览页右上角也有下载入口。源码包含对象/动作输入类型与 list/get/execute/listLinks/runQuery 方法（[09](./09-api-and-mcp.md)）。
 - **函数与治理 API**：`GET/POST .../functions` 列出并只读调用命名函数，`POST .../functions/{name}/aggregate` 做自定义聚合；`POST .../scenarios/preview` 批量只读推演动作影响（[03](./03-ontology-modeling.md)）。
 - **数据治理 API**：质量评估、实体解析、时序点与事件时间线分别见 [07](./07-integrations.md) 与 [04](./04-object-data.md)，均沿用会话/API Key 凭证与租户隔离。
 - **约定**：camelCase JSON、稳定错误码、`Idempotency-Key` 幂等、`X-Request-Id` 追踪——写客户端前先读 [09](./09-api-and-mcp.md) 的约定表。

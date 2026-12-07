@@ -28,6 +28,11 @@ class FakeService:
     def generate(self, project_id: uuid.UUID, principal: Principal, *, language: str) -> str:
         return f"// SDK {language} for {project_id}"
 
+    def generate_package(
+        self, project_id: uuid.UUID, principal: Principal, *, language: str
+    ) -> tuple[str, bytes]:
+        return f"odp-sdk-v1-{language}", b"PK-test-archive"
+
 
 def test_sdk_endpoint(client: TestClient) -> None:
     app.dependency_overrides[get_principal] = lambda: Principal(
@@ -44,3 +49,9 @@ def test_sdk_endpoint(client: TestClient) -> None:
     invalid = client.get(f"/api/v1/projects/{PROJECT_ID}/sdk?language=ruby")
     assert invalid.status_code == 400
     assert invalid.json()["error"]["code"] == "INVALID_REQUEST"
+
+    package = client.get(f"/api/v1/projects/{PROJECT_ID}/sdk/package?language=typescript")
+    assert package.status_code == 200
+    assert package.headers["content-type"].startswith("application/zip")
+    assert 'filename="odp-sdk-v1-typescript.zip"' in package.headers["content-disposition"]
+    assert package.content == b"PK-test-archive"

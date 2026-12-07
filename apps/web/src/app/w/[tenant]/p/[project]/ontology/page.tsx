@@ -135,6 +135,18 @@ export default async function OntologyOverviewPage({ params }: OntologyPageProps
             >
               YAML 编辑
             </Link>
+            <a
+              href={`/api/v1/projects/${context.project.id}/sdk/package?language=typescript`}
+              className="rounded-lg border border-accent/30 bg-accent/5 px-3 py-2 text-xs font-semibold text-accent hover:bg-accent/10"
+            >
+              TS SDK ↓
+            </a>
+            <a
+              href={`/api/v1/projects/${context.project.id}/sdk/package?language=python`}
+              className="rounded-lg border border-accent/30 bg-accent/5 px-3 py-2 text-xs font-semibold text-accent hover:bg-accent/10"
+            >
+              Python SDK ↓
+            </a>
           </>
         }
       />

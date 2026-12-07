@@ -97,3 +97,25 @@ def test_generate_python_sdk(context: Context) -> None:
     assert "class ApproveRefundInput:" in code
     assert "def list_order" in code
     assert "def execute_approve_refund" in code
+
+
+def test_generate_version_bound_osdk_package(context: Context) -> None:
+    import io
+    import json
+    import zipfile
+
+    with _session() as session:
+        service = SDKService(session)
+        name, archive = service.generate_package(
+            context.project_id, context.principal, language="python"
+        )
+    assert name == "odp-sdk-v1-python"
+    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+        files = set(bundle.namelist())
+        assert {"manifest.json", "README.md", "pyproject.toml", "odp_sdk/client.py"} <= files
+        manifest = json.loads(bundle.read("manifest.json"))
+        assert manifest["ontologyVersion"] == 1
+        assert manifest["sdkVersion"] == "0.1.1"
+        code = bundle.read("odp_sdk/client.py").decode()
+        assert "def list_links" in code
+        assert "def run_query" in code
