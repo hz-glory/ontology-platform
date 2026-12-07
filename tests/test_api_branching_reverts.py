@@ -93,6 +93,14 @@ class FakeBranchService:
     def discard_branch(self, *args: Any, **kwargs: Any) -> None:
         return None
 
+    def approve_protected_merge(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {
+            "branchId": str(BRANCH_ID),
+            "branchRevision": 1,
+            "reviewed": ["ordersProtected"],
+            "reviewer": "api-test",
+        }
+
 
 class FakeRevertService:
     def build_plan(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
@@ -172,6 +180,15 @@ def test_revert_endpoints(client: TestClient) -> None:
     assert reverted.status_code == 200
     assert reverted.json()["actionType"] == "system:revert"
     assert reverted.json()["revertsExecutionId"] == str(EXECUTION_ID)
+
+
+def test_branch_protected_review_endpoint(client: TestClient) -> None:
+    app.dependency_overrides[get_ontology_branch_service] = lambda: FakeBranchService()
+    response = client.post(
+        f"/api/v1/projects/{PROJECT_ID}/ontology/branches/{BRANCH_ID}/protected-review"
+    )
+    assert response.status_code == 200
+    assert response.json()["reviewed"] == ["ordersProtected"]
 
 
 def test_revert_requires_idempotency_key(client: TestClient) -> None:

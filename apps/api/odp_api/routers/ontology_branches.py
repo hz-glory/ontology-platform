@@ -160,3 +160,13 @@ def discard_branch(
     service: OntologyBranchServiceDep,
 ) -> None:
     service.discard_branch(project_id, branch_id, principal)
+
+
+@router.post("/projects/{project_id}/ontology/branches/{branch_id}/protected-review")
+def approve_branch_protected_resources(
+    project_id: UUID,
+    branch_id: UUID,
+    principal: PrincipalDep,
+    service: OntologyBranchServiceDep,
+) -> dict[str, Any]:
+    return service.approve_protected_merge(project_id, branch_id, principal)

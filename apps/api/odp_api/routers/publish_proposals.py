@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter
@@ -122,3 +123,16 @@ def reject_publish_proposal_endpoint(
             note=body.note if body is not None else None,
         )
     )
+
+
+@router.post(
+    "/projects/{project_id}/ontology/publish-proposals/{proposal_id}/protected-review"
+)
+def approve_proposal_protected_resources(
+    proposal_id: UUID,
+    principal: PrincipalDep,
+    service: OntologyServiceDep,
+    project_id: UUID,
+) -> dict[str, Any]:
+    del project_id
+    return service.approve_protected_proposal(proposal_id, principal)

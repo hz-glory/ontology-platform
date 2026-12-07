@@ -369,6 +369,7 @@ FDE 可从任意**已发布版本**拉出工作分支，在分支上独立编辑
 - **冲突策略**：`safe`（有冲突拒绝合并）、`branch-wins`（冲突以分支为准）、`main-wins`（冲突以主线为准）。
 - **API**：`GET/POST /api/v1/projects/{id}/ontology/branches`；`GET /.../branches/{branchId}/draft`、`PUT .../draft`（If-Match）；`POST .../validate`；`GET .../merge-plan?strategy=...`；`POST .../merge`（If-Match 主 draft revision）；`DELETE .../{branchId}`。
 - **合并后仍需发布**：分支合并只更新主 draft，数据兼容性校验、客户确认与 `publish` 走既有发布流程。
+- **受保护资源联动**：pack 的 `spec.protectedResources` 可声明关键对象/动作/查询/视图/自动化及 `requiredRoles` / `requiredGroups` / `minApprovals`。合并计划会列出命中的保护项；若分支改动了受保护资源，必须先由有权限的审批人以 `POST .../branches/{branchId}/protected-review` 留痕（按分支 revision 记录，支持多人门槛），否则合并返回 `PROTECTED_REVIEW_REQUIRED`。
 
 分支 draft 通过 API 以配置方式编辑（读取 pack → 修改 → PUT 回写）；Web 的「Ontology · 分支」页提供分支列表、合并分析与冲突处理入口，支持 `?branch=<id>` 深链接。
 
@@ -384,13 +385,13 @@ FDE 可从任意**已发布版本**拉出工作分支，在分支上独立编辑
 
 外部实施工程师（支持授权 `ontology:write_draft`）不能自行发布本体：在 YAML 编辑器或表单设计器完成草稿后，点「提交待客户发布」并可选填写说明。平台会把当前草稿做**不可变快照**，附上与最新已发布版本的变更摘要，创建一条待审批提案。
 
-客户 owner/admin 在 **Ontology · 待发布提案** 查看快照摘要、逐项变更、提交说明与支持授权标记，选择「批准并发布」或「驳回」。批准时会重新校验并发布**提案里的那份快照**（若草稿在提交后又变化，会返回 `PUBLISH_PROPOSAL_DRAFT_CHANGED`，需重新提交）；每次提交与决策都写入租户审计，带 `grantId`。
+客户 owner/admin 在 **Ontology · 待发布提案** 查看快照摘要、逐项变更、提交说明与支持授权标记，选择「批准并发布」或「驳回」。批准时会重新校验并发布**提案里的那份快照**（若草稿在提交后又变化，会返回 `PUBLISH_PROPOSAL_DRAFT_CHANGED`，需重新提交）；每次提交与决策都写入租户审计，带 `grantId`。若提案改动了 `spec.protectedResources` 声明的资源，还须先经 `POST .../publish-proposals/{proposalId}/protected-review` 由指定角色/组审批（人数达到 `minApprovals`），否则批准返回 `PROTECTED_PROPOSAL_REVIEW_REQUIRED`。
 
 ![提交待发布提案](./images/62-fde-submit-proposal.png)
 
 ![待客户发布提案审批](./images/61-fde-publish-proposals.png)
 
-**API**：`GET/POST /api/v1/projects/{id}/ontology/publish-proposals`（POST 带 `If-Match` revision）、`GET .../publish-proposals/{proposalId}`、`POST .../{proposalId}/approve|reject`。
+**API**：`GET/POST /api/v1/projects/{id}/ontology/publish-proposals`（POST 带 `If-Match` revision）、`GET .../publish-proposals/{proposalId}`、`POST .../{proposalId}/approve|reject`、`POST .../{proposalId}/protected-review`。
 
 ## 建模建议
 

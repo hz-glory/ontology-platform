@@ -13,6 +13,7 @@ from typing import Any, cast
 from odp_core.cel import CelError, cel_identifiers
 from odp_core.functions import FunctionContract, validate_function
 
+from .protected_resources import PROTECTED_COLLECTIONS
 from .query_sql import QuerySqlError, validate_query_sql
 from .results import Severity, ValidationIssue, ValidationResult, ValidationStage
 
@@ -116,6 +117,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     object_policies = _dict_items(spec.get("objectPolicies"))
     quality_rules = _dict_items(spec.get("qualityRules"))
     entity_resolutions = _dict_items(spec.get("entityResolutions"))
+    protected_resources = _dict_items(spec.get("protectedResources"))
 
     object_names = _api_names(objects)
     link_names = _api_names(links)
@@ -137,6 +139,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         ("objectPolicies", _api_names(object_policies)),
         ("qualityRules", _api_names(quality_rules)),
         ("entityResolutions", _api_names(entity_resolutions)),
+        ("protectedResources", _api_names(protected_resources)),
     ]:
         for name in _duplicates(names):
             issues.append(
@@ -325,6 +328,25 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                         path="spec.entityResolutions",
                     )
                 )
+
+    for protection in protected_resources:
+        protection_name = protection.get("apiName")
+        resources = protection.get("resources")
+        if not isinstance(resources, dict):
+            continue
+        for collection in PROTECTED_COLLECTIONS:
+            available_names = _api_names(_dict_items(spec.get(collection)))
+            for declared in resources.get(collection) or []:
+                if isinstance(declared, str) and declared not in available_names:
+                    issues.append(
+                        _issue(
+                            stage,
+                            "PROTECTED_RESOURCE_NOT_FOUND",
+                            f"protectedResource {protection_name}: {collection} "
+                            f"{declared!r} not found",
+                            path=f"protectedResources.{protection_name}",
+                        )
+                    )
 
     for rule in quality_rules:
         rule_name = rule.get("apiName")

@@ -32,6 +32,14 @@
 
 ### 本轮已完成
 
+- **受保护资源 + 分支提案联动（2026-12-07，补齐 N2 遗留治理项）**：
+  - pack 新增 `spec.protectedResources`：按对象类型/动作/查询/视图/自动化声明保护范围，配 `requiredRoles` / `requiredGroups` / `minApprovals`；发布时校验被保护资源确实存在。
+  - 核心 `protected_changes(before, after)` 比较保护清单中各资源的 JSON，返回命中项与具体变更。
+  - **分支联动**：`merge-plan` 返回 `protectedResources`；分支合并改动受保护资源时，须先由符合角色/组要求的审批人调用 `POST .../branches/{branchId}/protected-review` 留痕（按分支 revision 与保护项统计 distinct reviewer，达到人数门槛），否则返回 `PROTECTED_REVIEW_REQUIRED`。
+  - **提案联动**：提交提案时把受保护变更写入 `changeSummary`；批准提案前调用 `_require_protected_proposal_reviews`，未达人数门槛返回 `PROTECTED_PROPOSAL_REVIEW_REQUIRED`；留痕端点 `POST .../publish-proposals/{proposalId}/protected-review`。两者均写 `ontology_branch.protected_review` / `ontology.proposal_protected_review` 审计，无新迁移。
+  - **验证**：发布校验、PG 端到端（受保护分支合并被拦 → 审批 → 合并成功 → 提案审批被拦 → 审批 → 发布）、两个 API 端点测试；全量 **884 passed**；ruff/mypy / schema 全绿。OpenAPI **221/263**。
+  - **手册同步**：03 章分支与提案两节补保护资源说明与端点，09/10/README 计数更新，PRD §11.8 新增完成记录。无新页面，截图 93。
+
 - **真正 staged writes / 读己之写（2026-12-07，补齐 §5.17.2 R2 子能力）**：
   - 函数规则不再在规则循环开始前一次性展开，改为**执行到时才展开**：`_execute_rules` 用待处理队列按声明顺序展开函数，前序规则的对象编辑进入暂存区 `staged[objectType][primaryKey]`。
   - `_resolve_value` 新增 `$staged.<对象类型>.<主键>[.<字段>]` 引用（三段时间返回带 `data` 的对象引用），函数 `inputs`、赋值、对象/链接规则目标均支持；`modifyObject` / `createObject` 写入后更新暂存区，`deleteObject` 移除暂存区。
@@ -2957,6 +2965,7 @@ npm run build
 - [x] 实体解析自动裁决（2026-12-07：sourcePriority 选 survivor + 黄金记录回填 + 置信度自动合并 + worker 巡检，全量 878 passed）
 - [x] 语义索引自动重建（2026-12-07：写入/动作/导入/同步/发布入队 + worker 重建 + 去重合并，全量 879 passed）
 - [x] 真正 staged writes（2026-12-07：函数规则按序展开 + $staged 读己之写 + 同事务原子提交，全量 880 passed）
+- [x] 受保护资源 + 分支提案联动（2026-12-07：protectedResources 声明 + 双审批门槛 + 2 端点，全量 884 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

@@ -256,6 +256,24 @@ def test_entity_resolutions_validate_references() -> None:
     )
 
 
+def test_protected_resources_validate_references() -> None:
+    pack = load_pack()
+    pack["spec"]["protectedResources"] = [
+        {
+            "apiName": "ordersProtected",
+            "displayName": "订单受保护资源",
+            "resources": {"objectTypes": ["Order"]},
+            "requiredRoles": ["owner"],
+            "minApprovals": 1,
+        }
+    ]
+    assert validate_pack_document(pack).ok
+
+    invalid = copy.deepcopy(pack)
+    invalid["spec"]["protectedResources"][0]["resources"]["objectTypes"] = ["Missing"]
+    assert "PROTECTED_RESOURCE_NOT_FOUND" in issue_codes(validate_pack_document(invalid))
+
+
 def test_quality_rules_validate_references() -> None:
     pack = load_pack()
     pack["spec"]["qualityRules"] = [

@@ -24,8 +24,12 @@ from odp_db.ontology_branch_service import (
     BranchRevisionConflict,
     MergeConflictError,
     OntologyBranchService,
+    ProtectedReviewRequired,
 )
-from odp_db.ontology_service import OntologyService
+from odp_db.ontology_service import (
+    OntologyService,
+    ProtectedProposalReviewRequired,
+)
 
 DATABASE_URL = os.environ.get("ODP_TEST_DATABASE_URL")
 PACK_PATH = (
@@ -217,6 +221,68 @@ def test_conflicting_edits_are_rejected_and_branch_wins_resolves(context: Contex
         assert result["strategy"] == "branch-wins"
         merged = ontology.get_draft(context.project_id, context.principal)
         assert _object_type(merged.schema_json, "Order")["displayName"] == "branch"
+
+
+def test_protected_resource_merge_requires_review(context: Context) -> None:
+    pid = context.project_id
+    principal = context.principal
+    with _session() as session:
+        ontology = OntologyService(session)
+        draft = ontology.get_draft(pid, principal)
+        pack = copy.deepcopy(draft.schema_json)
+        pack["spec"]["protectedResources"] = [
+            {
+                "apiName": "ordersProtected",
+                "displayName": "订单受保护资源",
+                "resources": {"objectTypes": ["Order"]},
+                "requiredRoles": ["owner"],
+                "minApprovals": 1,
+            }
+        ]
+        updated = ontology.put_draft(pid, pack, draft.revision, principal)
+        published = ontology.publish(pid, updated.revision, principal)
+        main_revision = published.draft.revision
+
+        service = OntologyBranchService(session)
+        branch = service.create_branch(pid, "Protected edits", principal)
+        branch_draft = service.get_draft(pid, branch["id"], principal)
+        branch_pack = copy.deepcopy(branch_draft["schema"])
+        _object_type(branch_pack, "Order")["properties"].append(
+            {
+                "apiName": "protectedNote",
+                "displayName": "Protected note",
+                "dataType": {"type": "string"},
+            }
+        )
+        service.put_draft(pid, branch["id"], branch_pack, branch_draft["revision"], principal)
+
+        plan = service.plan_merge(pid, branch["id"], principal)
+        assert plan["protectedResources"][0]["apiName"] == "ordersProtected"
+
+        with pytest.raises(ProtectedReviewRequired):
+            service.merge(pid, branch["id"], main_revision, principal)
+
+        review = service.approve_protected_merge(pid, branch["id"], principal)
+        assert review["reviewed"] == ["ordersProtected"]
+
+        merged = service.merge(pid, branch["id"], main_revision, principal)
+        assert merged["branch"]["status"] == "merged"
+        assert session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.project_id == pid,
+                AuditEvent.event_type == "ontology_branch.protected_review",
+            )
+        ) is not None
+
+        proposal = ontology.submit_publish_proposal(
+            pid, merged["mainRevision"], principal, note="protected branch merge"
+        )
+        assert proposal.status == "pending"
+        with pytest.raises(ProtectedProposalReviewRequired):
+            ontology.decide_publish_proposal(proposal.id, principal, approve=True)
+        ontology.approve_protected_proposal(proposal.id, principal)
+        approved = ontology.decide_publish_proposal(proposal.id, principal, approve=True)
+        assert approved.status == "approved"
 
 
 def test_discard_branch(context: Context) -> None:

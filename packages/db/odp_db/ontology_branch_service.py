@@ -19,9 +19,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from odp_core.auth import Principal, require_role
-from odp_core.enums import BUILDER_ROLES, MEMBER_ROLES
+from odp_core.enums import BUILDER_ROLES, MANAGER_ROLES, MEMBER_ROLES
 from odp_core.ids import uuid7
 from odp_core.ontology.branching import MergePlan, MergeStrategy, plan_merge
+from odp_core.ontology.protected_resources import protected_changes
 from odp_db.models import AuditEvent, OntologyBranch, OntologyVersion, Project
 from odp_db.ontology_service import (
     InvalidPack,
@@ -35,6 +36,34 @@ from odp_db.ontology_service import (
 BRANCH_ACTIVE = "active"
 BRANCH_MERGED = "merged"
 BRANCH_DISCARDED = "discarded"
+
+
+class ProtectedReviewRequired(OntologyServiceError):
+    code = "PROTECTED_REVIEW_REQUIRED"
+    status_code = 403
+
+    def __init__(self, protections: list[dict[str, Any]]) -> None:
+        super().__init__(
+            "protected resource changes require a reviewed branch merge",
+            details=[
+                {
+                    "protection": item.get("apiName"),
+                    "requiredRoles": item.get("requiredRoles") or [],
+                    "requiredGroups": item.get("requiredGroups") or [],
+                    "minApprovals": item.get("minApprovals") or 1,
+                    "changes": item.get("changes") or [],
+                }
+                for item in protections
+            ],
+        )
+
+
+class ProtectedReviewForbidden(OntologyServiceError):
+    code = "PROTECTED_REVIEW_FORBIDDEN"
+    status_code = 403
+
+    def __init__(self, api_name: str) -> None:
+        super().__init__(f"not allowed to review protected resource: {api_name}")
 
 
 class BranchNotFound(OntologyServiceError):
@@ -353,6 +382,9 @@ class OntologyBranchService:
                 "baseVersion": branch.base_version,
                 "mainRevision": main_draft.revision,
                 "mainVersion": main_draft.version,
+                "protectedResources": protected_changes(
+                    base.schema_json, plan.merged_pack
+                ),
             }
         )
         return payload
@@ -375,6 +407,80 @@ class OntologyBranchService:
         )
         return branch, main_draft, plan
 
+    @staticmethod
+    def _allowed_reviewer(protection: dict[str, Any], principal: Principal) -> bool:
+        roles = {str(item) for item in protection.get("requiredRoles") or []}
+        groups = {str(item) for item in protection.get("requiredGroups") or []}
+        return bool(
+            (roles and any(role.value in roles for role in principal.roles))
+            or (groups and principal.groups & groups)
+        )
+
+    def approve_protected_merge(
+        self, project_id: uuid.UUID, branch_id: uuid.UUID, principal: Principal
+    ) -> dict[str, Any]:
+        """Record a protected-resource review for the branch's current revision."""
+
+        require_role(principal, MANAGER_ROLES)
+        with self._write():
+            project = self._project(project_id, principal)
+            branch = self._branch(project.id, branch_id, principal, active=True)
+            base = self._ontology.get_version(project.id, branch.base_version, principal)
+            protections = protected_changes(base.schema_json, branch.schema_json)
+            for protection in protections:
+                if not self._allowed_reviewer(protection, principal):
+                    raise ProtectedReviewForbidden(str(protection.get("apiName")))
+                self._audit(
+                    project,
+                    principal,
+                    event_type="ontology_branch.protected_review",
+                    branch=branch,
+                    metadata={
+                        "branchId": str(branch.id),
+                        "branchRevision": branch.revision,
+                        "protection": protection.get("apiName"),
+                        "reviewer": principal.subject,
+                    },
+                )
+            self.session.flush()
+            return {
+                "branchId": str(branch.id),
+                "branchRevision": branch.revision,
+                "reviewed": [str(item.get("apiName")) for item in protections],
+                "reviewer": principal.subject,
+            }
+
+    def _require_protected_reviews(
+        self,
+        project: Project,
+        branch: OntologyBranch,
+        protections: list[dict[str, Any]],
+    ) -> None:
+        for protection in protections:
+            rows = self.session.scalars(
+                select(AuditEvent)
+                .where(
+                    AuditEvent.project_id == project.id,
+                    AuditEvent.event_type == "ontology_branch.protected_review",
+                    AuditEvent.event_metadata["branchId"].astext == str(branch.id),
+                    AuditEvent.event_metadata["branchRevision"].astext
+                    == str(branch.revision),
+                    AuditEvent.event_metadata["protection"].astext
+                    == str(protection.get("apiName")),
+                )
+                .order_by(AuditEvent.created_at)
+            ).all()
+            reviewers = {
+                str(
+                    row.actor_id
+                    or (row.event_metadata or {}).get("reviewer")
+                    or row.id
+                )
+                for row in rows
+            }
+            if len(reviewers) < int(protection.get("minApprovals") or 1):
+                raise ProtectedReviewRequired([protection])
+
     def merge(
         self,
         project_id: uuid.UUID,
@@ -391,6 +497,8 @@ class OntologyBranchService:
         branch, main_draft, plan = self._build_plan(
             project_id, branch_id, principal, strategy
         )
+        base = self._ontology.get_version(project_id, branch.base_version, principal)
+        project = self._project(project_id, principal)
         if not plan.can_merge:
             raise MergeConflictError([conflict.to_dict() for conflict in plan.conflicts])
         if main_draft.revision != expected_main_revision:
@@ -399,6 +507,9 @@ class OntologyBranchService:
         validation = self._ontology.validate_pack(plan.merged_pack)
         if not validation.ok:
             raise OntologyInvalid(validation)
+        protections = protected_changes(base.schema_json, plan.merged_pack)
+        if protections:
+            self._require_protected_reviews(project, branch, protections)
 
         # OntologyService.put_draft owns its transaction and audit trail.
         updated_draft = self._ontology.put_draft(

@@ -41,6 +41,7 @@ from odp_core.ontology import (
     load_template_pack,
     merge_template_pack,
     pack_schema_path,
+    protected_changes,
     resolved_value_type_config,
     template_warnings,
     validate_pack_semantics,
@@ -144,6 +145,32 @@ class PublishProposalNotPending(OntologyServiceError):
             "publish proposal is not pending",
             details=[{"proposalId": str(proposal_id), "status": status}],
         )
+
+
+class ProtectedProposalReviewRequired(OntologyServiceError):
+    code = "PROTECTED_PROPOSAL_REVIEW_REQUIRED"
+    status_code = 403
+
+    def __init__(self, protections: list[dict[str, Any]]) -> None:
+        super().__init__(
+            "protected resource changes require a reviewed publish proposal",
+            details=[
+                {
+                    "protection": item.get("apiName"),
+                    "minApprovals": item.get("minApprovals") or 1,
+                    "changes": item.get("changes") or [],
+                }
+                for item in protections
+            ],
+        )
+
+
+class ProtectedProposalReviewForbidden(OntologyServiceError):
+    code = "PROTECTED_PROPOSAL_REVIEW_FORBIDDEN"
+    status_code = 403
+
+    def __init__(self, api_name: str) -> None:
+        super().__init__(f"not allowed to review protected resource: {api_name}")
 
 
 class PublishProposalDraftChanged(OntologyServiceError):
@@ -942,11 +969,17 @@ class OntologyService:
                 project_id=project.id,
                 draft_revision=draft.revision,
                 snapshot=copy.deepcopy(draft.schema_json),
-                change_summary=self._change_summary(
-                    previous_version=previous.version if previous is not None else None,
-                    version=draft.version,
-                    diff=diff,
-                ),
+                change_summary={
+                    **self._change_summary(
+                        previous_version=previous.version if previous is not None else None,
+                        version=draft.version,
+                        diff=diff,
+                    ),
+                    "protectedResources": protected_changes(
+                        previous.schema_json if previous is not None else {},
+                        draft.schema_json,
+                    ),
+                },
                 status="pending",
                 submitted_by=principal.subject,
                 submitted_by_actor_type=principal.actor_type.value,
@@ -993,6 +1026,85 @@ class OntologyService:
         record = self._proposal(proposal_id, principal)
         return self._proposal_view(record)
 
+    @staticmethod
+    def _allowed_protected_reviewer(
+        protection: dict[str, Any], principal: Principal
+    ) -> bool:
+        roles = {str(item) for item in protection.get("requiredRoles") or []}
+        groups = {str(item) for item in protection.get("requiredGroups") or []}
+        return bool(
+            (roles and any(role.value in roles for role in principal.roles))
+            or (groups and principal.groups & groups)
+        )
+
+    def _proposal_protections(self, record: OntologyPublishProposal) -> list[dict[str, Any]]:
+        previous = self._latest_published(record.project_id)
+        return protected_changes(
+            previous.schema_json if previous is not None else {}, record.snapshot
+        )
+
+    def approve_protected_proposal(
+        self, proposal_id: uuid.UUID, principal: Principal
+    ) -> dict[str, Any]:
+        """Record a protected-resource review for a pending publish proposal."""
+
+        require_role(principal, MANAGER_ROLES)
+        with self._write():
+            record = self._proposal(proposal_id, principal)
+            if record.status != "pending":
+                raise PublishProposalNotPending(proposal_id, record.status)
+            project = self._project(record.project_id, principal)
+            protections = self._proposal_protections(record)
+            for protection in protections:
+                if not self._allowed_protected_reviewer(protection, principal):
+                    raise ProtectedProposalReviewForbidden(str(protection.get("apiName")))
+                self._audit(
+                    project,
+                    principal,
+                    event_type="ontology.proposal_protected_review",
+                    resource_id=str(record.id),
+                    before=None,
+                    after={"status": record.status},
+                    metadata={
+                        "proposalId": str(record.id),
+                        "protection": protection.get("apiName"),
+                        "reviewer": principal.subject,
+                    },
+                )
+            self.session.flush()
+            return {
+                "proposalId": str(record.id),
+                "reviewed": [str(item.get("apiName")) for item in protections],
+                "reviewer": principal.subject,
+            }
+
+    def _require_protected_proposal_reviews(
+        self, record: OntologyPublishProposal, principal: Principal
+    ) -> None:
+        protections = self._proposal_protections(record)
+        for protection in protections:
+            rows = self.session.scalars(
+                select(AuditEvent)
+                .where(
+                    AuditEvent.project_id == record.project_id,
+                    AuditEvent.event_type == "ontology.proposal_protected_review",
+                    AuditEvent.event_metadata["proposalId"].astext == str(record.id),
+                    AuditEvent.event_metadata["protection"].astext
+                    == str(protection.get("apiName")),
+                )
+                .order_by(AuditEvent.created_at)
+            ).all()
+            reviewers = {
+                str(
+                    row.actor_id
+                    or (row.event_metadata or {}).get("reviewer")
+                    or row.id
+                )
+                for row in rows
+            }
+            if len(reviewers) < int(protection.get("minApprovals") or 1):
+                raise ProtectedProposalReviewRequired([protection])
+
     def decide_publish_proposal(
         self,
         proposal_id: uuid.UUID,
@@ -1011,6 +1123,7 @@ class OntologyService:
             project = self._project(record.project_id, principal)
             before = {"status": record.status}
             if approve:
+                self._require_protected_proposal_reviews(record, principal)
                 draft = self._draft(project.id)
                 if draft is None:
                     raise DraftNotFound(project.id)
