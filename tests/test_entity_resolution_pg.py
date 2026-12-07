@@ -137,3 +137,84 @@ def test_duplicate_detection_and_merge(context: Context) -> None:
             )
         )
         assert audit is not None
+
+
+def test_source_priority_survivorship_and_auto_merge(context: Context) -> None:
+    pid = context.project_id
+    principal = context.principal
+    with _session() as session:
+        ontology = OntologyService(session)
+        draft = ontology.get_draft(pid, principal)
+        pack = copy.deepcopy(draft.schema_json)
+        supplier = next(
+            item for item in pack["spec"]["objectTypes"] if item["apiName"] == "Supplier"
+        )
+        supplier["properties"].append(
+            {"apiName": "sourceSystem", "displayName": "Source system", "dataType": {"type": "string"}}
+        )
+        pack["spec"]["entityResolutions"] = [
+            {
+                "apiName": "supplierDedupe",
+                "displayName": "供应商去重",
+                "objectType": "Supplier",
+                "matchKeys": ["name"],
+                "sourceProperty": "sourceSystem",
+                "strategy": "sourcePriority",
+                "sourcePriority": ["ERP", "MES"],
+                "confidenceFields": ["status"],
+                "confidenceThreshold": 0.5,
+                "goldenFields": ["leadTimeDays"],
+                "autoMerge": True,
+            }
+        ]
+        updated = ontology.put_draft(pid, pack, draft.revision, principal)
+        ontology.publish(pid, updated.revision, principal)
+
+        objects = ObjectService(session)
+        for primary_key, source, risk in (("S-1", "MES", "low"), ("S-2", "ERP", "high")):
+            current = objects.get_object(pid, "Supplier", primary_key, principal)
+            objects.update_object(
+                pid,
+                "Supplier",
+                primary_key,
+                {
+                    "sourceSystem": source,
+                    "riskTier": risk,
+                    **({"leadTimeDays": 30} if source == "MES" else {}),
+                },
+                current.revision,
+                principal,
+                idempotency_key=f"survivorship-{primary_key}",
+            )
+
+        service = EntityResolutionService(session)
+        report = service.find_duplicates(pid, "supplierDedupe", principal)
+        group = report["duplicates"][0]
+        assert group["suggestedSurvivor"] == "S-2"
+        assert group["goldenRecord"]["leadTimeDays"] == 30
+        assert group["confidence"] >= 0.5
+
+        result = service.auto_merge(pid, "supplierDedupe", principal)
+        assert result["merged"] >= 1
+
+        survivor = objects.get_object(pid, "Supplier", "S-2", principal)
+        assert survivor.data["leadTimeDays"] == 30
+        active_keys = {
+            row.primary_key
+            for row in session.scalars(
+                select(ObjectRecord).where(
+                    ObjectRecord.project_id == pid,
+                    ObjectRecord.object_type == "Supplier",
+                    ObjectRecord.deleted_at.is_(None),
+                )
+            ).all()
+        }
+        assert "S-2" in active_keys and "S-1" not in active_keys
+
+        events = {
+            row.event_type
+            for row in session.scalars(
+                select(AuditEvent).where(AuditEvent.project_id == pid)
+            ).all()
+        }
+        assert {"entity.golden_record", "entity.resolved", "entity.auto_merged"} <= events

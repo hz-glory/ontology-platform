@@ -198,7 +198,24 @@
           "uniqueItems": true
         },
         "sourceProperty": { "$ref": "#/$defs/apiName" },
-        "strategy": { "type": "string", "enum": ["manual", "sourcePriority"] }
+        "strategy": { "type": "string", "enum": ["manual", "sourcePriority"] },
+        "sourcePriority": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "confidenceFields": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/apiName" },
+          "uniqueItems": true
+        },
+        "confidenceThreshold": { "type": "number", "minimum": 0, "maximum": 1 },
+        "goldenFields": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/apiName" },
+          "uniqueItems": true
+        },
+        "autoMerge": { "type": "boolean", "default": false }
       },
       "additionalProperties": false
     },

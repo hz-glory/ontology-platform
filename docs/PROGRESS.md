@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **实体解析自动裁决（2026-12-07，补齐 §5.17.4 R4 子能力）**：
+  - **规则配置**：`entityResolution` 新增 `sourcePriority`（来源优先级数组）、`confidenceFields` / `confidenceThreshold`（默认 0.8）、`goldenFields`、`autoMerge`；发布时校验字段引用与策略组合（缺优先级或 `autoMerge` 未配 `sourcePriority` 返回稳定错误码）。
+  - **调查与裁决**：`find_duplicates` 返回来源、完整度、置信度、`suggestedSurvivor` 与逐字段黄金记录；`merge` 允许省略 survivor（按来源优先级 → 字段完整度 → 主键选），`goldenFields` 按优先级取首个非空值写入 survivor 并写 `entity.golden_record`（before/after + revision）。
+  - **自动合并**：`POST .../entity-resolution/{name}/auto-merge`（owner/admin）+ worker 每 30 秒巡检 `autoMerge` 规则，置信度达标的组批量合并，写 `entity.auto_merged` 与既有 `entity.resolved`（`mode: auto`）；仍为软归档，可经归档恢复撤销。
+  - **验证**：发布门禁校验、1 项 PG 端到端（发布规则→改来源/字段→调查建议→自动合并→黄金记录/审计）、1 项 API 测试；全量 **878 passed**；ruff/mypy / schema 全绿。OpenAPI **219/261**。
+  - **手册同步**：07 章实体解析节重写，09 端点速查与 09/10/README 计数更新，README 07 描述补充，PRD §11.8 新增完成记录。无新页面，截图保持 93。
+
 - **值级语义与物化派生（2026-12-06，补齐 §5.17.1 R1 子能力）**：
   - **值级语义**：`_validate_value_type` 在既有 min/max/scale 之外执行 `precision`（有效数字位）与 `baseType=date/timestamp` 的 ISO 格式校验，返回 `VALUE_TYPE_PRECISION` / `VALUE_TYPE_DATE_INVALID` / `VALUE_TYPE_TIMESTAMP_INVALID`；仍经 `build_object_data` 覆盖手工、CSV、同步、动作、MCP 全部写入路径。`unit` / `displayFormat` 明确为展示元数据，不改变存储值。
   - **物化派生**：移除发布门禁对 `derived.materialized` 的拒绝；`apply_materialized_derived_properties` 在每次对象写入时只重算声明物化的属性并写入对象数据，普通派生仍只读计算。物化字段像普通属性一样参与筛选/排序/分面/聚合/CSV 导出。
@@ -2933,6 +2940,7 @@ npm run build
 - [x] FDE 自动化交付闭环（2026-12-05：时间窗/数据集刷新/组合条件 + 动作/函数/通知/回退 + 暂停静默/手动执行/历史 + 4 端点 + Web 页截图 93 + llms.txt 补 semantic_search，全量 870 passed）
 - [x] MCP builder profile（2026-12-06：6 个草稿/校验/diff/提案工具 + builder 权限门 + llms.txt 说明，无 publish 工具，全量 872 passed）
 - [x] 值级语义与物化派生（2026-12-06：precision/date/timestamp 语义 + materialized 写入与筛选 + 跨关系聚合刷新端点，全量 877 passed）
+- [x] 实体解析自动裁决（2026-12-07：sourcePriority 选 survivor + 黄金记录回填 + 置信度自动合并 + worker 巡检，全量 878 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

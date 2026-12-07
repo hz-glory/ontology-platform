@@ -43,6 +43,11 @@ class FakeService:
     ) -> dict[str, object]:
         return {"apiName": name, "survivor": survivor, "merged": len(duplicates)}
 
+    def auto_merge(
+        self, project_id: uuid.UUID, name: str, principal: Principal
+    ) -> dict[str, object]:
+        return {"apiName": name, "evaluated": 2, "merged": 1, "skipped": 1}
+
 
 def test_entity_resolution_endpoints(client: TestClient) -> None:
     app.dependency_overrides[get_principal] = lambda: Principal(
@@ -67,3 +72,9 @@ def test_entity_resolution_endpoints(client: TestClient) -> None:
     )
     assert merged.status_code == 200
     assert merged.json()["merged"] == 1
+
+    auto = client.post(
+        f"/api/v1/projects/{PROJECT_ID}/entity-resolution/supplierDedupe/auto-merge"
+    )
+    assert auto.status_code == 200
+    assert auto.json()["merged"] == 1

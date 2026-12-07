@@ -2654,6 +2654,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - N3 明确不做：接口继承与接口级动作约束、属性格式表达式的任意代码执行、typeGroups 的 overlay patch。
 - N4 明确不做：真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器、跨记录 `unique` 规则的自动判定。
 - N5 明确不做：OCR/VLM 文档抽取（需外部模型）、Agent Builder/Manager、真实提供方的 LLM-as-judge 回归评测。
+- **实体解析自动裁决（2026-12-07，补齐 §5.17.4 R4 子能力）**：`entityResolution` 新增 `sourcePriority` / `confidenceFields` / `confidenceThreshold` / `goldenFields` / `autoMerge`；`find_duplicates` 返回 suggestedSurvivor、confidence、goldenRecord，`merge` 支持来源优先级选 survivor 与黄金记录回填，`auto-merge` 端点 + worker 巡检批量裁决并写审计。OpenAPI 219 路径 / 261 操作，全量 878 passed。
 - **值级语义与物化派生（2026-12-06，补齐 §5.17.1 R1 子能力）**：`valueType` 的 `precision` 与 `date`/`timestamp` ISO 语义在写入时执行（`VALUE_TYPE_PRECISION/DATE_INVALID/TIMESTAMP_INVALID`）；`derived.materialized: true` 的值写入对象数据并可筛选/聚合/导出，表达式型每次写入重算、跨关系聚合型由 `POST /ontology/derived/refresh` 显式刷新并写审计。OpenAPI 218 路径 / 260 操作，全量 875 passed。
 - **FDE 自动化交付闭环（2026-12-05，补齐 §5.17.3 R3）**：`spec.automations` 支持阈值/筛选/时间窗/数据集刷新/组合条件，动作/函数/通知/回退效果，暂停静默与手动执行；4 个管理端点 + Web「Ontology · 自动化」页（截图 93），演示包加入关键缺陷通知规则并刷新快照。`llms.txt` 补齐 `semantic_search`。OpenAPI 217 路径 / 259 操作，全量 870 passed。
 - **四场景串联演示与自动彩排（2026-12-05）**：`docs/demo-walkthrough.md` 改为 20 分钟 S1–S4 闭环 + 三项失败场景脚本；`scripts/demo_rehearsal.py` 增加四场景页面、调查证据与动作链闭环检查（独立审批人 subject），修复 `--outage-exclusion` 未生效；证据本体查询超时放宽到 60s。实跑一轮 35/35 通过、四场景均 100% 闭环，演示库重拍为无运行时事故对象的干净基线；无新页面/端点，截图保持 92。

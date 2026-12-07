@@ -19,7 +19,7 @@ router = APIRouter(
 
 
 class MergeRequest(BaseModel):
-    survivor: str
+    survivor: str | None = None
     duplicates: list[str]
 
 
@@ -51,3 +51,13 @@ def merge_entities(
     service: EntityResolutionServiceDep,
 ) -> dict[str, Any]:
     return service.merge(project_id, name, body.survivor, body.duplicates, principal)
+
+
+@router.post("/projects/{project_id}/entity-resolution/{name}/auto-merge")
+def auto_merge_entities(
+    project_id: UUID,
+    name: str,
+    principal: PrincipalDep,
+    service: EntityResolutionServiceDep,
+) -> dict[str, Any]:
+    return service.auto_merge(project_id, name, principal)

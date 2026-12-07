@@ -18,11 +18,14 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from odp_core.auth import Principal
+from odp_core.enums import ActorType, Role
 from odp_core.logging import configure_logging
 from odp_core.settings import get_settings
 from odp_db.action_service import ActionService
 from odp_db.audit_retention_service import sweep_audit_retention
 from odp_db.automation_service import AutomationService
+from odp_db.entity_resolution_service import EntityResolutionService
 from odp_db.export_service import run_export_job
 from odp_db.import_service import (
     materialize_links_job,
@@ -30,7 +33,7 @@ from odp_db.import_service import (
     run_import_job,
 )
 from odp_db.integration_service import IntegrationService, run_sync_job
-from odp_db.models import JobQueue
+from odp_db.models import JobQueue, Project
 from odp_db.outbox_service import OutboxService
 from odp_db.session import SessionLocal
 from odp_db.support_grant_service import expire_due_support_grants
@@ -206,6 +209,37 @@ def process_one() -> bool:
         return True
 
 
+def _auto_resolve_entities(session: Session) -> dict[str, int]:
+    """Run opt-in source-priority survivorship for active projects."""
+
+    projects = session.scalars(select(Project).where(Project.status == "active")).all()
+    total = 0
+    rules = 0
+    for project in projects:
+        principal = Principal(
+            subject="system:entity-resolution",
+            actor_type=ActorType.SYSTEM,
+            roles=frozenset({Role.OWNER}),
+            tenant_id=project.tenant_id,
+            is_development=True,
+        )
+        service = EntityResolutionService(session)
+        try:
+            for rule in service.list_rules(project.id, principal):
+                if rule.get("autoMerge") is not True:
+                    continue
+                rules += 1
+                total += int(
+                    service.auto_merge(project.id, str(rule.get("apiName")), principal).get(
+                        "merged", 0
+                    )
+                )
+        except Exception:
+            logger.exception("entity_resolution.auto_merge_error")
+            session.rollback()
+    return {"projects": len(projects), "rules": rules, "merged": total}
+
+
 def run_forever() -> None:
     settings = get_settings()
     stop = False
@@ -243,8 +277,11 @@ def run_forever() -> None:
                     logger.info("audit.retention_swept", extra=swept)
                 with SessionLocal() as automation_session:
                     automated = AutomationService(automation_session).run_all()
+                    resolved = _auto_resolve_entities(automation_session)
                 if automated["triggered"]:
                     logger.info("automation.swept", extra=automated)
+                if resolved["merged"]:
+                    logger.info("entity_resolution.auto_merged", extra=resolved)
             except Exception:
                 logger.exception("approval.sweep_error")
         if now >= next_schedule_tick:

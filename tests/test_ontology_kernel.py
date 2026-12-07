@@ -228,6 +228,33 @@ def test_entity_resolutions_validate_references() -> None:
     invalid["spec"]["entityResolutions"][0]["matchKeys"] = ["missing"]
     assert "ENTITY_RESOLUTION_KEY_NOT_FOUND" in issue_codes(validate_pack_document(invalid))
 
+    survivorship = copy.deepcopy(pack)
+    rule = survivorship["spec"]["entityResolutions"][0]
+    rule.update(
+        {
+            "strategy": "sourcePriority",
+            "sourceProperty": "name",
+            "sourcePriority": ["ERP", "MES"],
+            "confidenceFields": ["status"],
+            "goldenFields": ["riskTier"],
+            "confidenceThreshold": 0.7,
+            "autoMerge": True,
+        }
+    )
+    assert validate_pack_document(survivorship).ok
+
+    missing_priority = copy.deepcopy(survivorship)
+    del missing_priority["spec"]["entityResolutions"][0]["sourcePriority"]
+    assert "ENTITY_RESOLUTION_PRIORITY_REQUIRED" in issue_codes(
+        validate_pack_document(missing_priority)
+    )
+
+    bad_field = copy.deepcopy(survivorship)
+    bad_field["spec"]["entityResolutions"][0]["goldenFields"] = ["missing"]
+    assert "ENTITY_RESOLUTION_FIELD_NOT_FOUND" in issue_codes(
+        validate_pack_document(bad_field)
+    )
+
 
 def test_quality_rules_validate_references() -> None:
     pack = load_pack()

@@ -292,6 +292,39 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                     path="spec.entityResolutions",
                 )
             )
+        if resolution.get("strategy") == "sourcePriority" and not isinstance(
+            resolution.get("sourcePriority"), list
+        ):
+            issues.append(
+                _issue(
+                    stage,
+                    "ENTITY_RESOLUTION_PRIORITY_REQUIRED",
+                    f"entityResolution {resolution_name}: sourcePriority strategy requires sourcePriority",
+                    path="spec.entityResolutions",
+                )
+            )
+        if resolution.get("autoMerge") is True and resolution.get("strategy") != "sourcePriority":
+            issues.append(
+                _issue(
+                    stage,
+                    "ENTITY_RESOLUTION_AUTO_MERGE_STRATEGY",
+                    f"entityResolution {resolution_name}: autoMerge requires sourcePriority strategy",
+                    path="spec.entityResolutions",
+                )
+            )
+        for field_name in [
+            *(resolution.get("confidenceFields") or []),
+            *(resolution.get("goldenFields") or []),
+        ]:
+            if isinstance(field_name, str) and field_name not in allowed:
+                issues.append(
+                    _issue(
+                        stage,
+                        "ENTITY_RESOLUTION_FIELD_NOT_FOUND",
+                        f"entityResolution {resolution_name}: field {field_name!r} not found",
+                        path="spec.entityResolutions",
+                    )
+                )
 
     for rule in quality_rules:
         rule_name = rule.get("apiName")
