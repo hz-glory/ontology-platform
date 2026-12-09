@@ -32,6 +32,11 @@
 
 ### 本轮已完成
 
+- **PRD 补齐完成度与剩余边界（2026-12-09，文档收口）**：
+  - `odp-prd.md` 新增 §11.9「当前完成度与剩余边界」，分三组写清：产品边界（明确不做）、按用户口径延后的非功能/商业化项、已交付能力的已知实现边界（staged writes 预览、多源视图只读、语义索引重建粒度、实体解析置信度、值类型语义、派生刷新、MCP builder scope、Explorer 形态、OSDK 分发、markings 层级、Global Branching、外部副作用撤回）。
+  - 同步修正 §11.8 中 N2 的过时「明确不做」表述：protected resources 联动与 staged writes 读己之写已于 2026-12-07 补齐，剩余单元格级 markings 与外部副作用撤回。
+  - 纯文档更新，无代码/端点/截图变化；OpenAPI 保持 227/269，测试计数保持 894 passed。
+
 - **完整三轮彩排验收（2026-12-09，功能路线收口）**：
   - `python scripts/demo_rehearsal.py --rounds 3 --json`（含首轮 worker SIGSTOP/SIGCONT 断网/重启演练）**110/110 通过**：round 1 = 38 项、round 2/3 = 36 项；三轮四场景闭环均 100%，无手工修数据。证据存档 `artifacts/demo-rehearsal-final-3-rounds.json`。
   - 修复三处彩排韧性问题：`demo-reset` 偶发被后台 worker 锁住时自动重试一次；写回演练若事件已非 dead/failed，replay 失败记为检查项而非脚本崩溃；worker 处理 reset 前入队的 `semantic_reindex` 任务时若项目/任务行已被清空，提交失败改为 rollback + `job.row_gone` 警告，不再抛未处理异常。

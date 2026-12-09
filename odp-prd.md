@@ -2650,7 +2650,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - S3 明确不做：真实振动/温度传感器时序数据、外部预测模型、维修排产优化与技师班次冲突校验（当前由人工确认）。
 - S2 明确不做：真实台风/外部事件源接入、真实 ERP/CRM 写回连接、替代供方自动资格评分（当前由 FDE/采购确认）。
 - S1 明确不做：OCR 质检照片自动判读、8D/CAPA 正式单据、与 MES 的真实写回连接（用 mock webhook/outbox 演示）。
-- N2 明确不做：protected resources 与发布提案的分支联动、单元格级 markings、staged writes 的读己之写、外部副作用的撤回。
+- N2 原明确不做：protected resources 与发布提案的分支联动（✅ 2026-12-07 已补）、staged writes 的读己之写（✅ 2026-12-07 已补）；**仍未做**：单元格级 markings（当前为对象/属性级）、外部副作用撤回。
 - N3 明确不做：接口继承与接口级动作约束、属性格式表达式的任意代码执行、typeGroups 的 overlay patch。
 - N4 明确不做：真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器、跨记录 `unique` 规则的自动判定。
 - N5 明确不做：OCR/VLM 文档抽取（需外部模型）、Agent Builder/Manager、真实提供方的 LLM-as-judge 回归评测。
@@ -2666,6 +2666,45 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - **FDE 自动化交付闭环（2026-12-05，补齐 §5.17.3 R3）**：`spec.automations` 支持阈值/筛选/时间窗/数据集刷新/组合条件，动作/函数/通知/回退效果，暂停静默与手动执行；4 个管理端点 + Web「Ontology · 自动化」页（截图 93），演示包加入关键缺陷通知规则并刷新快照。`llms.txt` 补齐 `semantic_search`。OpenAPI 217 路径 / 259 操作，全量 870 passed。
 - **四场景串联演示与自动彩排（2026-12-05）**：`docs/demo-walkthrough.md` 改为 20 分钟 S1–S4 闭环 + 三项失败场景脚本；`scripts/demo_rehearsal.py` 增加四场景页面、调查证据与动作链闭环检查（独立审批人 subject），修复 `--outage-exclusion` 未生效；证据本体查询超时放宽到 60s。实跑一轮 35/35 通过、四场景均 100% 闭环，演示库重拍为无运行时事故对象的干净基线；无新页面/端点，截图保持 92。
 - N1–N5 与客户场景 S1/S2/S3/S4 已完成；四个客户场景均达 100% 可演示闭环，并已串联为可一键复位的 20 分钟演示与自动彩排，后续扩展以客户实际场景驱动，详见复审文档 §5 与 §6 开放问题。
+
+### 11.9 当前完成度与剩余边界（2026-12-09）
+
+**结论**：按 §11.7 的「功能优先」口径，主体功能缺口已全部关闭。证据：P0/P1 全批、R1–R4、N1–N5、S1–S4 均已交付；OpenAPI 227 路径 / 269 操作；手册 95 张截图；全量 894 passed；`demo_rehearsal.py --rounds 3 --json` 含断网/重启演练 110/110 通过，四场景三轮均 100% 闭环。
+
+#### A. 明确不做（产品边界，不算缺口）
+
+| 方向 | 不做的内容 | 原因/替代 |
+|---|---|---|
+| 低代码搭建 | 面向客户的拖拽搭建器、完整 Workshop/Slate/Quiver 画布、BI 报表 | FDE-led 口径：用 schema/配置即代码生成客户日常界面，客户不自建 |
+| 分析 | Map/Gantt/流程挖掘、任意 pivot 交叉表、图算法 | 用现有 Object Explorer 的图表/对象集比较 + 本体图谱替代 |
+| Agent | Agent Builder/Manager、Chatbot Studio、逻辑编排式 LLM 配置 | 用受限 MCP builder profile + Copilot 工具轨迹替代 |
+| 文档 | OCR/VLM 文档抽取 | 文本附件分块检索可用；PDF/图片返回 `DOCUMENT_EXTRACTION_UNSUPPORTED` |
+| 运维/连接器 | 真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器 | CSV/REST/PG 连接器 + outbox/Webhook 已覆盖演示与首批客户 |
+| 协同/生态 | Marketplace、实时协同编辑、项目级自定义角色 | 通过租户/项目/组与本体版本治理，不引入客户自助角色体系 |
+| 通知 | 业务通知邮件通道 | 站内通知中心 + Webhook outbox；邮件网关属基础设施项 |
+
+#### B. 按用户口径延后（非功能与商业化，不计入功能缺口）
+
+计费/用量配额、自定义域名、多区域与数据驻留、Helm/HA、容量规划与灾备、英文 i18n、移动端适配、无障碍。详见 §11.6.4 与复审文档 §0。
+
+#### C. 已交付能力的已知实现边界（需知晓，不等于未完成）
+
+| 能力 | 边界 | 文档/端点依据 |
+|---|---|---|
+| staged writes | 实际执行支持 `$staged` 读己之写；只读预览遇到尚未执行到的暂存引用返回稳定参数错误 | §11.8「真正 staged writes」、手册 05 |
+| 多源视图 | `spec.multiSourceViews` 为只读合并黄金记录；结果不持久化。去重后的写回由实体解析自动裁决负责 | §11.8「markings/CBAC 与多源视图」、`GET .../multi-source-views/{name}/records` |
+| 语义索引 | `semantic_reindex` 按「项目 + 对象类型」合并后整类型重建，不是逐对象增量；已发布本体会为全部类型入队 | §11.8「语义索引自动重建」、手册 09 |
+| 实体解析 | 置信度来自 `confidenceFields` 的字段一致性比例，不是统计模型；`autoMerge` 需显式开启 | §11.8「实体解析自动裁决」 |
+| 值类型 | `precision/scale/min/max` 与日期/时间戳在写入时执行；`unit`/`displayFormat` 为展示元数据，不改变存储值 | §11.8「值级语义与物化派生」、手册 03 |
+| 派生属性 | 表达式型可筛选/排序/分面/聚合/导出；跨关系聚合型物化后需 `POST /ontology/derived/refresh` 显式刷新 | 手册 03「派生属性」 |
+| MCP builder profile | 通过人类 builder 会话或 `ontology:write_draft` 支持授权使用；API Key 仍映射 runtime profile，没有 builder scope | §5.13 交付状态、手册 09 |
+| Object Explorer | 支持 bar/line/pie 与对象集比较，不是自由 pivot 交叉表 | §11.8「Object Explorer 图表」、手册 06 |
+| OSDK | 生成版本绑定 ZIP 项目骨架；不负责发布到 npm/PyPI，也不提供订阅安装通道 | §11.8「完整 OSDK 包」、手册 09 |
+| markings/CBAC | 对象级与属性级执行；单元格级标记、以及沿关联对象/AI 输出的传播继承仍未做 | §11.8「markings/CBAC」、手册 03/04 |
+| 分支治理 | protected resources 已与分支合并/发布提案联动；跨 object/action/app/pipeline 的 Global Branching 仍未做 | §11.8「受保护资源 + 分支提案联动」、手册 03 |
+| 外部副作用 | 写回 outbox 有重试/DLQ/重放；外部系统副作用的自动撤回仍未做 | §11.8 N2 条目、手册 05 |
+
+若未来继续向「完整对标 Palantir」推进，下一类真正的工程化缺口是 **Global Branching（跨 object/action/app/pipeline）** 与 **CBAC 沿关联对象/AI 输出的继承传播**；二者均不在当前确认的功能优先范围内。
 
 ---
 
