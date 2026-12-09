@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **完整三轮彩排验收（2026-12-09，功能路线收口）**：
+  - `python scripts/demo_rehearsal.py --rounds 3 --json`（含首轮 worker SIGSTOP/SIGCONT 断网/重启演练）**110/110 通过**：round 1 = 38 项、round 2/3 = 36 项；三轮四场景闭环均 100%，无手工修数据。证据存档 `artifacts/demo-rehearsal-final-3-rounds.json`。
+  - 修复三处彩排韧性问题：`demo-reset` 偶发被后台 worker 锁住时自动重试一次；写回演练若事件已非 dead/failed，replay 失败记为检查项而非脚本崩溃；worker 处理 reset 前入队的 `semantic_reindex` 任务时若项目/任务行已被清空，提交失败改为 rollback + `job.row_gone` 警告，不再抛未处理异常。
+  - **验证**：彩排本身即端到端验收；ruff 通过。无新功能/端点/页面，手册无需新增截图，OpenAPI 保持 227/269。
+  - 至此需求审计列出的主体功能缺口全部关闭，20 分钟演示可重复性验收完成。
+
 - **Object Explorer 图表（2026-12-09，补齐 §5.17.3 R3 最后一项，需求审计闭环）**：
   - pack 新增 `spec.explorerCharts`（`bar`/`line`/`pie` + `groupBy` + count/sum/avg/min/max 指标 + 可选 filter）与 `spec.explorerComparisons`（两个筛选对象集 + 比较字段）；发布时校验类型/字段存在与非 count 指标属性。
   - `ObjectExplorerService` 复用 `ObjectService.aggregate_objects` 与 `list_objects`，因此行级策略、分类标记与字段脱敏统一生效；比较按主键列出新增/移除/变更与 before/after。
@@ -2990,6 +2996,7 @@ npm run build
 - [x] 完整 OSDK 包（2026-12-07：版本绑定 ZIP + TS/Python 项目骨架 + Web 下载入口截图 94，全量 885 passed）
 - [x] markings/CBAC 与多源视图（2026-12-09：分类/标记全读路径执行 + 来源优先级黄金记录 + 2 端点，全量 891 passed）
 - [x] Object Explorer 图表（2026-12-09：配置生成图表/对象集比较 + 探索页截图 95 + 3 端点，全量 894 passed；主体功能缺口全部关闭）
+- [x] 完整三轮彩排验收（2026-12-09：3 轮 110/110 + 断网演练 + 四场景闭环 100%，证据存档）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

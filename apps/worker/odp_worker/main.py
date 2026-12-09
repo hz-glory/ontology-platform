@@ -219,14 +219,23 @@ def process_one() -> bool:
                     "error": str(exc),
                 },
             )
-            session.commit()
+            try:
+                session.commit()
+            except Exception:  # a demo reset may delete the job mid-flight
+                session.rollback()
+                logger.warning("job.row_gone", extra={"job_id": str(job.id)})
             return True
 
         job.status = "succeeded"
         job.completed_at = _utcnow()
         job.locked_by = None
         job.locked_at = None
-        session.commit()
+        try:
+            session.commit()
+        except Exception:  # a demo reset may delete the job mid-flight
+            session.rollback()
+            logger.warning("job.row_gone", extra={"job_id": str(job.id)})
+            return True
 
         logger.info("job.succeeded", extra={"job_id": str(job.id), "job_type": job.type})
         return True

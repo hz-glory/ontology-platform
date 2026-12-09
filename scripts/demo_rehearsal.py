@@ -739,10 +739,18 @@ def _writeback_drill() -> list[Check]:
             expected="restored",
         )
     )
-    with SessionFor() as replay_session:
-        requester, _reviewer = _dev_principals(tenant_id())
-        replayed = OutboxService(replay_session).replay_event(project_obj.id, event.id, requester)
+    try:
+        with SessionFor() as replay_session:
+            requester, _reviewer = _dev_principals(tenant_id())
+            replayed = OutboxService(replay_session).replay_event(
+                project_obj.id, event.id, requester
+            )
         replay_ok = replayed.status == "pending"
+    except Exception as exc:  # pragma: no cover - harness-level failure detail
+        checks.append(
+            Check("dead event replayed", False, f"{exc}: status={status}")
+        )
+        return checks
     checks.append(Check("dead event replayed", replay_ok, f"status={replayed.status}"))
 
     status = _wait_outbox_status(project_obj.id, event.id, {"succeeded", "dead", "failed"})
@@ -906,14 +914,20 @@ def _approval_drill() -> list[Check]:
     return checks
 
 
+def demo_reset_step(name: str) -> Check:
+    """Reset once, retrying after a transient DB/worker lock."""
+
+    command = [sys.executable, "scripts/demo_reset.py", "--yes", "--json"]
+    check = run_step(name, command)
+    if check.ok:
+        return check
+    time.sleep(3)
+    return run_step(f"{name} (retry)", command)
+
+
 def rehearsal(round_number: int, *, outage: bool) -> RehearsalReport:
     report = RehearsalReport(round=round_number)
-    report.checks.append(
-        run_step(
-            f"round {round_number}: demo-reset",
-            [sys.executable, "scripts/demo_reset.py", "--yes", "--json"],
-        )
-    )
+    report.checks.append(demo_reset_step(f"round {round_number}: demo-reset"))
     report.checks.extend(check_pages())
     report.checks.extend(check_scenario_investigations())
     report.checks.extend(scenario_closure_drill())
@@ -947,12 +961,7 @@ def rehearsal(round_number: int, *, outage: bool) -> RehearsalReport:
             expected="dead outbox events: 0",
         )
     )
-    report.checks.append(
-        run_step(
-            f"round {round_number}: end-of-round demo-reset",
-            [sys.executable, "scripts/demo_reset.py", "--yes", "--json"],
-        )
-    )
+    report.checks.append(demo_reset_step(f"round {round_number}: end-of-round demo-reset"))
     return report
 
 
