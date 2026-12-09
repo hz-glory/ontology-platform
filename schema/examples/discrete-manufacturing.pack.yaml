@@ -5418,3 +5418,28 @@ spec:
         - type: notify
           title: 关键缺陷通知回退
           message: "$primaryKey"
+
+  explorerCharts:
+    - apiName: salesOrderStatus
+      displayName: 销售订单状态分布
+      objectType: SalesOrder
+      kind: bar
+      groupBy: status
+      metric: { function: count }
+      limit: 10
+    - apiName: inspectionResult
+      displayName: 质检结果分布
+      objectType: QualityInspection
+      kind: bar
+      groupBy: result
+      metric: { function: count }
+      limit: 10
+
+  explorerComparisons:
+    - apiName: orderPipeline
+      displayName: 草稿订单 vs 已确认订单
+      objectType: SalesOrder
+      left: "status:eq:draft"
+      right: "status:eq:confirmed"
+      fields: [status, orderNumber]
+      limit: 20

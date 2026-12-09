@@ -270,6 +270,45 @@
       },
       "additionalProperties": false
     },
+    "explorerChart": {
+      "type": "object",
+      "required": ["apiName", "displayName", "objectType", "groupBy", "metric"],
+      "properties": {
+        "apiName": { "$ref": "#/$defs/apiName" },
+        "displayName": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "objectType": { "$ref": "#/$defs/typeName" },
+        "kind": { "type": "string", "enum": ["bar", "line", "pie"], "default": "bar" },
+        "groupBy": { "$ref": "#/$defs/apiName" },
+        "metric": {
+          "type": "object",
+          "required": ["function"],
+          "properties": {
+            "function": { "type": "string", "enum": ["count", "sum", "avg", "min", "max"] },
+            "property": { "$ref": "#/$defs/apiName" }
+          },
+          "additionalProperties": false
+        },
+        "filter": { "type": "string", "minLength": 1 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 }
+      },
+      "additionalProperties": false
+    },
+    "explorerComparison": {
+      "type": "object",
+      "required": ["apiName", "displayName", "objectType", "left", "right", "fields"],
+      "properties": {
+        "apiName": { "$ref": "#/$defs/apiName" },
+        "displayName": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "objectType": { "$ref": "#/$defs/typeName" },
+        "left": { "type": "string", "minLength": 1 },
+        "right": { "type": "string", "minLength": 1 },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/apiName" }, "minItems": 1 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 }
+      },
+      "additionalProperties": false
+    },
     "qualityRule": {
       "type": "object",
       "required": ["apiName", "displayName", "objectType", "property", "kind"],
@@ -1319,6 +1358,14 @@
         "multiSourceViews": {
           "type": "array",
           "items": { "$ref": "#/$defs/multiSourceView" }
+        },
+        "explorerCharts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/explorerChart" }
+        },
+        "explorerComparisons": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/explorerComparison" }
         },
         "qualityRules": {
           "type": "array",

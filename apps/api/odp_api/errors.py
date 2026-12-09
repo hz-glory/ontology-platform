@@ -19,6 +19,7 @@ from odp_db.auth_service import AuthServiceError
 from odp_db.automation_service import AutomationDisabled, AutomationNotFound
 from odp_db.multi_source_view_service import MultiSourceViewNotFound
 from odp_db.notification_service import NotificationServiceError
+from odp_db.object_explorer_service import ExplorerPanelNotFound
 from odp_db.ontology_service import OntologyServiceError
 from odp_db.revert_service import RevertServiceError
 from odp_db.saml_service import SamlError
@@ -79,6 +80,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AuthServiceError, auth_service_error_handler)
     app.add_exception_handler(ApiKeyServiceError, auth_service_error_handler)
     app.add_exception_handler(OntologyServiceError, ontology_service_error_handler)
+    app.add_exception_handler(ExplorerPanelNotFound, domain_error_handler)
     app.add_exception_handler(MultiSourceViewNotFound, domain_error_handler)
     app.add_exception_handler(AutomationNotFound, domain_error_handler)
     app.add_exception_handler(AutomationDisabled, domain_error_handler)

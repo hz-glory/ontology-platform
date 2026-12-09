@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **Object Explorer 图表（2026-12-09，补齐 §5.17.3 R3 最后一项，需求审计闭环）**：
+  - pack 新增 `spec.explorerCharts`（`bar`/`line`/`pie` + `groupBy` + count/sum/avg/min/max 指标 + 可选 filter）与 `spec.explorerComparisons`（两个筛选对象集 + 比较字段）；发布时校验类型/字段存在与非 count 指标属性。
+  - `ObjectExplorerService` 复用 `ObjectService.aggregate_objects` 与 `list_objects`，因此行级策略、分类标记与字段脱敏统一生效；比较按主键列出新增/移除/变更与 before/after。
+  - Web 新增「Ontology · 探索」页自动生成面板（截图 **95**），演示包加入销售订单状态分布、质检结果分布、草稿 vs 已确认订单比较，本体发布 v4 并刷新快照。OpenAPI **227/269**。
+  - **验证**：发布校验、PG 端到端（图表聚合 + 集合比较）、API 端点测试；web typecheck 通过；全量 **894 passed**；ruff/mypy（179 files）/ schema 全绿。
+  - **手册同步**：03/06/01/09/10/README 增加探索面板说明、页签、端点与计数，PRD §11.8 与 §11.7.3 状态同步；截图 95 引用无失效链接。**需求审计列出的全部主体功能缺口已关闭。**
+
 - **markings/CBAC 与多源视图（2026-12-09，补齐 §5.17.4 R4 子能力）**：
   - **分类与标记**：对象类型和属性可声明 `classification`（public/internal/confidential/restricted）与 `markings`；许可等级按角色（owner/admin=restricted、builder/operator=confidential、其他=internal）与 `clearance:<level>` 组上限计算，标记要求用户组覆盖。
   - **全读路径执行**：`apply_markings` 在对象服务的详情、列表、导出与对象审计中统一执行——对象级越权返回 404 / 从列表剔除，属性级越权保留字段但值显示 `••••`，审计 before/after 同步脱敏；MCP / Copilot 经对象服务读取自动继承。
@@ -2982,6 +2989,7 @@ npm run build
 - [x] 受保护资源 + 分支提案联动（2026-12-07：protectedResources 声明 + 双审批门槛 + 2 端点，全量 884 passed）
 - [x] 完整 OSDK 包（2026-12-07：版本绑定 ZIP + TS/Python 项目骨架 + Web 下载入口截图 94，全量 885 passed）
 - [x] markings/CBAC 与多源视图（2026-12-09：分类/标记全读路径执行 + 来源优先级黄金记录 + 2 端点，全量 891 passed）
+- [x] Object Explorer 图表（2026-12-09：配置生成图表/对象集比较 + 探索页截图 95 + 3 端点，全量 894 passed；主体功能缺口全部关闭）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

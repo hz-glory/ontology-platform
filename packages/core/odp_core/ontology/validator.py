@@ -119,6 +119,8 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     entity_resolutions = _dict_items(spec.get("entityResolutions"))
     protected_resources = _dict_items(spec.get("protectedResources"))
     multi_source_views = _dict_items(spec.get("multiSourceViews"))
+    explorer_charts = _dict_items(spec.get("explorerCharts"))
+    explorer_comparisons = _dict_items(spec.get("explorerComparisons"))
 
     object_names = _api_names(objects)
     link_names = _api_names(links)
@@ -142,6 +144,8 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         ("entityResolutions", _api_names(entity_resolutions)),
         ("protectedResources", _api_names(protected_resources)),
         ("multiSourceViews", _api_names(multi_source_views)),
+        ("explorerCharts", _api_names(explorer_charts)),
+        ("explorerComparisons", _api_names(explorer_comparisons)),
     ]:
         for name in _duplicates(names):
             issues.append(
@@ -384,6 +388,78 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                     path="spec.multiSourceViews",
                 )
             )
+
+    for chart in explorer_charts:
+        chart_name = chart.get("apiName")
+        object_type = chart.get("objectType")
+        target = object_map.get(object_type) if isinstance(object_type, str) else None
+        available = (
+            {item["apiName"] for item in _dict_items(target.get("properties")) if isinstance(item.get("apiName"), str)}
+            if target is not None
+            else set()
+        )
+        if object_type not in object_names:
+            issues.append(
+                _issue(
+                    stage,
+                    "EXPLORER_CHART_OBJECT_NOT_FOUND",
+                    f"explorerChart {chart_name}: object type {object_type!r} not found",
+                    path="spec.explorerCharts",
+                )
+            )
+        group_by = chart.get("groupBy")
+        if isinstance(group_by, str) and group_by not in available:
+            issues.append(
+                _issue(
+                    stage,
+                    "EXPLORER_CHART_FIELD_NOT_FOUND",
+                    f"explorerChart {chart_name}: groupBy {group_by!r} not found",
+                    path="spec.explorerCharts",
+                )
+            )
+        metric = chart.get("metric")
+        if isinstance(metric, dict):
+            metric_property = metric.get("property")
+            if metric.get("function") != "count" and (
+                not isinstance(metric_property, str) or metric_property not in available
+            ):
+                issues.append(
+                    _issue(
+                        stage,
+                        "EXPLORER_CHART_METRIC_INVALID",
+                        f"explorerChart {chart_name}: metric property must be an object property",
+                        path="spec.explorerCharts",
+                    )
+                )
+
+    for comparison in explorer_comparisons:
+        comparison_name = comparison.get("apiName")
+        object_type = comparison.get("objectType")
+        target = object_map.get(object_type) if isinstance(object_type, str) else None
+        available = (
+            {item["apiName"] for item in _dict_items(target.get("properties")) if isinstance(item.get("apiName"), str)}
+            if target is not None
+            else set()
+        )
+        if object_type not in object_names:
+            issues.append(
+                _issue(
+                    stage,
+                    "EXPLORER_COMPARISON_OBJECT_NOT_FOUND",
+                    f"explorerComparison {comparison_name}: object type {object_type!r} not found",
+                    path="spec.explorerComparisons",
+                )
+            )
+        for field in comparison.get("fields") or []:
+            if isinstance(field, str) and field not in available:
+                issues.append(
+                    _issue(
+                        stage,
+                        "EXPLORER_COMPARISON_FIELD_NOT_FOUND",
+                        f"explorerComparison {comparison_name}: field {field!r} not found",
+                        path="spec.explorerComparisons",
+                    )
+                )
 
     for rule in quality_rules:
         rule_name = rule.get("apiName")

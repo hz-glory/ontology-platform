@@ -4,7 +4,7 @@
 
 ## OpenAPI 文档与交互式调试
 
-API 遵循 **OpenAPI 3.1** 规范，当前 **224 个路径 / 266 个操作**全部自动生成文档（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
+API 遵循 **OpenAPI 3.1** 规范，当前 **227 个路径 / 269 个操作**全部自动生成文档（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
 
 - **Swagger UI**：<http://localhost:8000/docs> —— 按功能分组浏览、在线调试、查看请求/响应 schema：
 
@@ -49,6 +49,7 @@ API 遵循 **OpenAPI 3.1** 规范，当前 **224 个路径 / 266 个操作**全�
 | **发布影响分析** | `GET /api/v1/projects/{id}/ontology/impact` | [03](./03-ontology-modeling.md) |
 | **类型化 SDK** | `GET /api/v1/projects/{id}/sdk?language=typescript\|python`、`GET .../sdk/package?language=...`（版本绑定 ZIP 包） | [09](./09-api-and-mcp.md) |
 | **数据质量评估** | `GET /api/v1/projects/{id}/quality?limit=...` | [07](./07-integrations.md) |
+| **对象探索面板** | `GET /api/v1/projects/{id}/explorer/panels`、`GET .../explorer/charts/{name}`、`GET .../explorer/compare/{name}` | [06](./06-business-apps.md) |
 | **多源对象视图** | `GET /api/v1/projects/{id}/multi-source-views`、`GET .../multi-source-views/{name}/records?limit=...` | [03](./03-ontology-modeling.md) |
 | **实体解析与合并** | `GET /api/v1/projects/{id}/entity-resolution`、`GET .../{name}/duplicates`、`POST .../{name}/merge`、`POST .../{name}/auto-merge` | [07](./07-integrations.md) |
 | **时序点查询** | `GET /api/v1/projects/{id}/objects/{type}/{pk}/timeseries/{property}` | [03](./03-ontology-modeling.md) |

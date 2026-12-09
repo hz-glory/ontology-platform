@@ -29,6 +29,7 @@ from odp_api.routers import (
     equipment_risk,
     events,
     executions,
+    explorer,
     exports,
     fulfillment_risk,
     functions,
@@ -122,6 +123,10 @@ OPENAPI_TAGS = [
     {
         "name": "multi-source-views",
         "description": "Read-only merged object views with source-priority survivorship.",
+    },
+    {
+        "name": "object-explorer",
+        "description": "Config-generated object explorer charts and set comparisons.",
     },
     {"name": "agent", "description": "Copilot threads and streaming turns with tool traces, citations, and action proposals."},
     {"name": "agent-eval-experiments", "description": "Persisted eval experiments with baselines and comparison."},
@@ -217,6 +222,7 @@ def create_app() -> FastAPI:
     app.include_router(fulfillment_risk.router)
     app.include_router(timeseries.router)
     app.include_router(entity_resolution.router)
+    app.include_router(explorer.router)
     app.include_router(quality.router)
     app.include_router(quality_gate.router)
     app.include_router(quality_incidents.router)

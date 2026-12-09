@@ -1470,3 +1470,58 @@ def test_multi_source_view_merges_by_priority(project_context: ProjectContext) -
         item = report["items"][0]
         assert item["data"]["tier"] == "gold"
         assert set(item["sources"]) == {"CustomerCrm", "CustomerErp"}
+
+
+def test_explorer_chart_and_comparison(project_context: ProjectContext) -> None:
+    pid = project_context.project_id
+    principal = project_context.principal
+    with _session() as session:
+        service = OntologyService(session)
+        draft = service.get_draft(pid, principal)
+        pack = copy.deepcopy(draft.schema_json)
+        pack["spec"]["explorerCharts"] = [
+            {
+                "apiName": "ordersByStatus",
+                "displayName": "订单状态分布",
+                "objectType": "Order",
+                "kind": "bar",
+                "groupBy": "status",
+                "metric": {"function": "count"},
+            }
+        ]
+        pack["spec"]["explorerComparisons"] = [
+            {
+                "apiName": "orderSetDiff",
+                "displayName": "订单集合比较",
+                "objectType": "Order",
+                "left": "status:eq:draft",
+                "right": "status:eq:submitted",
+                "fields": ["status"],
+            }
+        ]
+        updated = service.put_draft(pid, pack, draft.revision, principal)
+        service.publish(pid, updated.revision, principal)
+        objects = ObjectService(session)
+        objects.create_object(
+            pid, "Order", _order_data("O-CHART-1"), principal, idempotency_key="explorer-chart-1"
+        )
+        objects.create_object(
+            pid,
+            "Order",
+            {**_order_data("O-CHART-2", "ORD-1002"), "status": "submitted"},
+            principal,
+            idempotency_key="explorer-chart-2",
+        )
+
+        from odp_db.object_explorer_service import ObjectExplorerService
+
+        explorer = ObjectExplorerService(session)
+        assert {item["apiName"] for item in explorer.list_panels(pid, principal)} == {
+            "ordersByStatus",
+            "orderSetDiff",
+        }
+        chart = explorer.chart(pid, "ordersByStatus", principal)
+        assert sum(int(point["value"] or 0) for point in chart["points"]) >= 2
+        comparison = explorer.compare(pid, "orderSetDiff", principal)
+        assert comparison["summary"]["added"] == 1
+        assert comparison["summary"]["removed"] == 1

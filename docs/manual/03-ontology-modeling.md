@@ -386,6 +386,32 @@ spec:
 
 **API**：`GET /api/v1/projects/{id}/multi-source-views`、`GET .../multi-source-views/{name}/records?limit=50`。
 
+## 对象探索面板（FDE）
+
+FDE 可在 pack 中声明只读分析面板，随本体版本发布并在「Ontology · 探索」页自动生成，无需拖拽搭建器：
+
+```yaml
+spec:
+  explorerCharts:
+    - apiName: salesOrderStatus
+      displayName: 销售订单状态分布
+      objectType: SalesOrder
+      kind: bar
+      groupBy: status
+      metric: { function: count }
+  explorerComparisons:
+    - apiName: orderPipeline
+      displayName: 草稿订单 vs 已确认订单
+      objectType: SalesOrder
+      left: "status:eq:draft"
+      right: "status:eq:confirmed"
+      fields: [status, orderNumber]
+```
+
+图表支持 `bar` / `line` / `pie`，`count` / `sum` / `avg` / `min` / `max` 指标与可选 `filter`，复用对象聚合的字段/派生列口径；比较面板对两个筛选对象集按主键比对，列出新增、移除与字段变更。发布时校验对象类型、分组字段与比较字段存在，非 `count` 指标必须指定数值属性。所有查询走对象服务，行级策略与分类标记同样生效。
+
+**API**：`GET /api/v1/projects/{id}/explorer/panels`、`GET .../explorer/charts/{name}`、`GET .../explorer/compare/{name}`。
+
 ## 发布前影响分析
 
 发布前可调用 `GET /api/v1/projects/{id}/ontology/impact`，对比当前 draft 与最新已发布版本，得到：

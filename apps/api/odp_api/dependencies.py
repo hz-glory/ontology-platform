@@ -41,6 +41,7 @@ from odp_db.kpi_service import KpiService
 from odp_db.mcp_runtime import McpRuntime
 from odp_db.multi_source_view_service import MultiSourceViewService
 from odp_db.notification_service import NotificationService
+from odp_db.object_explorer_service import ObjectExplorerService
 from odp_db.object_service import ObjectService
 from odp_db.object_set_service import ObjectSetService
 from odp_db.object_view_service import ObjectViewService
@@ -503,6 +504,17 @@ def get_multi_source_view_service(
 
 MultiSourceViewServiceDep = Annotated[
     MultiSourceViewService, Depends(get_multi_source_view_service)
+]
+
+
+def get_object_explorer_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ObjectExplorerService:
+    return ObjectExplorerService(session)
+
+
+ObjectExplorerServiceDep = Annotated[
+    ObjectExplorerService, Depends(get_object_explorer_service)
 ]
 
 

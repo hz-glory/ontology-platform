@@ -2500,6 +2500,60 @@ export type ExportJob = {
   updatedAt: string;
 };
 
+export type ExplorerChartPoint = { label: unknown; value: unknown };
+export type ExplorerChart = {
+  apiName: string;
+  displayName: string;
+  kind: "bar" | "line" | "pie";
+  points: ExplorerChartPoint[];
+  total: number;
+};
+export type ExplorerComparison = {
+  apiName: string;
+  displayName: string;
+  fields: string[];
+  summary: { added: number; removed: number; changed: number };
+  items: Array<{
+    primaryKey: string;
+    change: "added" | "removed" | "changed";
+    before: Record<string, unknown> | null;
+    after: Record<string, unknown> | null;
+  }>;
+};
+
+export type ExplorerPanel = {
+  apiName: string;
+  displayName: string;
+  panelType: "chart" | "comparison";
+  kind?: "bar" | "line" | "pie";
+  objectType: string;
+};
+
+export async function fetchExplorerPanels(projectId: string): Promise<ExplorerPanel[]> {
+  const payload = await requestJson<{ items: ExplorerPanel[] }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/explorer/panels`,
+  );
+  return payload.items ?? [];
+}
+
+export async function fetchExplorerChart(
+  projectId: string,
+  name: string,
+): Promise<ExplorerChart> {
+  return requestJson<ExplorerChart>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/explorer/charts/${encodeURIComponent(name)}`,
+  );
+}
+
+export async function fetchExplorerComparison(
+  projectId: string,
+  name: string,
+): Promise<ExplorerComparison> {
+  return requestJson<ExplorerComparison>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/explorer/compare/${encodeURIComponent(name)}`,
+  );
+}
+
 export type AutomationRuntime = { paused: boolean; silenced: boolean };
 
 export type AutomationConfig = {

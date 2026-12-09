@@ -301,6 +301,41 @@ def test_multi_source_views_validate_references() -> None:
     )
 
 
+def test_explorer_panels_validate_references() -> None:
+    pack = load_pack()
+    pack["spec"]["explorerCharts"] = [
+        {
+            "apiName": "ordersByStatus",
+            "displayName": "订单状态分布",
+            "objectType": "Order",
+            "kind": "bar",
+            "groupBy": "status",
+            "metric": {"function": "count"},
+        }
+    ]
+    pack["spec"]["explorerComparisons"] = [
+        {
+            "apiName": "orderSetDiff",
+            "displayName": "订单集合比较",
+            "objectType": "Order",
+            "left": "status:eq:draft",
+            "right": "status:eq:submitted",
+            "fields": ["status"],
+        }
+    ]
+    assert validate_pack_document(pack).ok
+
+    invalid = copy.deepcopy(pack)
+    invalid["spec"]["explorerCharts"][0]["groupBy"] = "missing"
+    assert "EXPLORER_CHART_FIELD_NOT_FOUND" in issue_codes(validate_pack_document(invalid))
+
+    invalid_comparison = copy.deepcopy(pack)
+    invalid_comparison["spec"]["explorerComparisons"][0]["fields"] = ["missing"]
+    assert "EXPLORER_COMPARISON_FIELD_NOT_FOUND" in issue_codes(
+        validate_pack_document(invalid_comparison)
+    )
+
+
 def test_quality_rules_validate_references() -> None:
     pack = load_pack()
     pack["spec"]["qualityRules"] = [

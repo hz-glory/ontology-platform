@@ -95,6 +95,14 @@
 
 **API**：`GET /api/v1/projects/{id}/fulfillment-risks`、`GET .../fulfillment-risks/investigate?salesOrder=SO-01992`。
 
+## 对象探索
+
+「Ontology · 探索」页展示 FDE 随本体发布的分析面板：状态分布图与对象集比较表。客户只读取图表与差异，面板定义来自 `spec.explorerCharts` / `spec.explorerComparisons`（见 [03](./03-ontology-modeling.md#对象探索面板fde)），口径随版本更新；查询与对象列表共用权限、对象级策略与分类标记，不暴露越权字段。
+
+![对象探索面板](./images/95-object-explorer.png)
+
+**API**：`GET /api/v1/projects/{id}/explorer/panels`、`GET .../explorer/charts/{name}`、`GET .../explorer/compare/{name}`。
+
 ## Copilot 助手
 
 业务页（控制塔/运营指标/质量/供应风险/订单）右下角有 **Copilot 侧栏**，它用本体能力回答问题、也能发起动作。点右下角按钮展开后：
