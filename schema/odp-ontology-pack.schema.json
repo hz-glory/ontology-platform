@@ -243,6 +243,33 @@
       },
       "additionalProperties": false
     },
+    "multiSourceView": {
+      "type": "object",
+      "required": ["apiName", "displayName", "objectType", "sources"],
+      "properties": {
+        "apiName": { "$ref": "#/$defs/apiName" },
+        "displayName": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "objectType": { "$ref": "#/$defs/typeName" },
+        "matchKeys": { "type": "array", "items": { "$ref": "#/$defs/apiName" } },
+        "sources": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": ["objectType", "priority"],
+            "properties": {
+              "objectType": { "$ref": "#/$defs/typeName" },
+              "priority": { "type": "integer", "minimum": 0 },
+              "sourceProperty": { "$ref": "#/$defs/apiName" },
+              "fields": { "type": "object", "additionalProperties": { "$ref": "#/$defs/apiName" } }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "qualityRule": {
       "type": "object",
       "required": ["apiName", "displayName", "objectType", "property", "kind"],
@@ -510,6 +537,7 @@
         "unique": { "type": "boolean", "default": false },
         "sensitive": { "type": "boolean", "default": false },
         "classification": { "$ref": "#/$defs/classification" },
+        "markings": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
         "default": {},
         "validation": { "$ref": "#/$defs/validation" },
         "projections": { "$ref": "#/$defs/propertyProjections" },
@@ -620,7 +648,9 @@
         },
         "backing": { "$ref": "#/$defs/backing" },
         "projections": { "$ref": "#/$defs/objectProjections" },
-        "governance": { "$ref": "#/$defs/governance" }
+        "governance": { "$ref": "#/$defs/governance" },
+        "classification": { "$ref": "#/$defs/classification" },
+        "markings": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true }
       },
       "additionalProperties": false
     },
@@ -1285,6 +1315,10 @@
         "protectedResources": {
           "type": "array",
           "items": { "$ref": "#/$defs/protectedResource" }
+        },
+        "multiSourceViews": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/multiSourceView" }
         },
         "qualityRules": {
           "type": "array",

@@ -2654,6 +2654,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - N3 明确不做：接口继承与接口级动作约束、属性格式表达式的任意代码执行、typeGroups 的 overlay patch。
 - N4 明确不做：真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器、跨记录 `unique` 规则的自动判定。
 - N5 明确不做：OCR/VLM 文档抽取（需外部模型）、Agent Builder/Manager、真实提供方的 LLM-as-judge 回归评测。
+- **markings/CBAC 与多源视图（2026-12-09，补齐 §5.17.4 R4 子能力）**：对象/属性支持 classification 与 markings，按许可等级和组成员关系在对象服务全读路径（列表/详情/搜索/导出/审计/MCP）统一隐藏或脱敏；新增 `spec.multiSourceViews` 与只读合并 API（按来源优先级取黄金记录）。OpenAPI 224 路径 / 266 操作，全量 891 passed。
 - **完整 OSDK 包（2026-12-07，补齐 R4 OSDK 子能力）**：新增 `GET /sdk/package` 下载版本绑定 ZIP（manifest + README + 可安装 TS/Python 项目骨架），生成代码补 `listLinks` / `runQuery` 与项目 UUID 构造；Ontology 概览页加下载按钮（截图 94）。OpenAPI 222 路径 / 264 操作，全量 885 passed。
 - **受保护资源 + 分支提案联动（2026-12-07，补齐 N2 遗留治理项）**：pack 新增 `spec.protectedResources`（对象/动作/查询/视图/自动化 + 角色/组 + 人数门槛）；分支合并与提案批准都检测受保护变更，须先由指定审批人留痕（`protected-review` 端点，按分支 revision / 提案 id 计数）方可继续。OpenAPI 221 路径 / 263 操作，全量 884 passed。
 - **真正 staged writes（2026-12-07，补齐 §5.17.2 R2 子能力）**：函数规则改为按声明顺序在执行时展开；对象写入进入暂存区，后续函数可用 `$staged.<对象类型>.<主键>.<字段>` 读己之写，全部编辑仍共用同一事务、审批、幂等与审计。全量 880 passed。

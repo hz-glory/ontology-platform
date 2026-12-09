@@ -118,6 +118,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     quality_rules = _dict_items(spec.get("qualityRules"))
     entity_resolutions = _dict_items(spec.get("entityResolutions"))
     protected_resources = _dict_items(spec.get("protectedResources"))
+    multi_source_views = _dict_items(spec.get("multiSourceViews"))
 
     object_names = _api_names(objects)
     link_names = _api_names(links)
@@ -140,6 +141,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         ("qualityRules", _api_names(quality_rules)),
         ("entityResolutions", _api_names(entity_resolutions)),
         ("protectedResources", _api_names(protected_resources)),
+        ("multiSourceViews", _api_names(multi_source_views)),
     ]:
         for name in _duplicates(names):
             issues.append(
@@ -347,6 +349,41 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                             path=f"protectedResources.{protection_name}",
                         )
                     )
+
+    for view in multi_source_views:
+        view_name = view.get("apiName")
+        if view.get("objectType") not in object_names:
+            issues.append(
+                _issue(
+                    stage,
+                    "MULTI_SOURCE_VIEW_OBJECT_NOT_FOUND",
+                    f"multiSourceView {view_name}: object type {view.get('objectType')!r} not found",
+                    path="spec.multiSourceViews",
+                )
+            )
+        priorities: list[str] = []
+        for source in _dict_items(view.get("sources")):
+            source_type = source.get("objectType")
+            if isinstance(source_type, str) and source_type not in object_names:
+                issues.append(
+                    _issue(
+                        stage,
+                        "MULTI_SOURCE_VIEW_SOURCE_NOT_FOUND",
+                        f"multiSourceView {view_name}: source {source_type!r} not found",
+                        path="spec.multiSourceViews",
+                    )
+                )
+            if isinstance(source.get("priority"), int):
+                priorities.append(str(source["priority"]))
+        for priority in _duplicates(priorities):
+            issues.append(
+                _issue(
+                    stage,
+                    "MULTI_SOURCE_VIEW_PRIORITY_DUPLICATE",
+                    f"multiSourceView {view_name}: duplicate priority {priority}",
+                    path="spec.multiSourceViews",
+                )
+            )
 
     for rule in quality_rules:
         rule_name = rule.get("apiName")

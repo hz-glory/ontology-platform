@@ -39,6 +39,7 @@ from odp_db.import_service import ImportService
 from odp_db.integration_service import IntegrationService
 from odp_db.kpi_service import KpiService
 from odp_db.mcp_runtime import McpRuntime
+from odp_db.multi_source_view_service import MultiSourceViewService
 from odp_db.notification_service import NotificationService
 from odp_db.object_service import ObjectService
 from odp_db.object_set_service import ObjectSetService
@@ -492,6 +493,17 @@ AuditServiceDep = Annotated[AuditService, Depends(get_audit_service)]
 FunctionServiceDep = Annotated[FunctionService, Depends(get_function_service)]
 ObjectViewServiceDep = Annotated[ObjectViewService, Depends(get_object_view_service)]
 AutomationServiceDep = Annotated[AutomationService, Depends(get_automation_service)]
+
+
+def get_multi_source_view_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> MultiSourceViewService:
+    return MultiSourceViewService(session)
+
+
+MultiSourceViewServiceDep = Annotated[
+    MultiSourceViewService, Depends(get_multi_source_view_service)
+]
 
 
 def get_derived_materialization_service(

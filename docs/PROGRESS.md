@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **markings/CBAC 与多源视图（2026-12-09，补齐 §5.17.4 R4 子能力）**：
+  - **分类与标记**：对象类型和属性可声明 `classification`（public/internal/confidential/restricted）与 `markings`；许可等级按角色（owner/admin=restricted、builder/operator=confidential、其他=internal）与 `clearance:<level>` 组上限计算，标记要求用户组覆盖。
+  - **全读路径执行**：`apply_markings` 在对象服务的详情、列表、导出与对象审计中统一执行——对象级越权返回 404 / 从列表剔除，属性级越权保留字段但值显示 `••••`，审计 before/after 同步脱敏；MCP / Copilot 经对象服务读取自动继承。
+  - **多源视图**：`spec.multiSourceViews` 声明来源对象类型、`priority` 与 `matchKeys`；`MultiSourceViewService` 按优先级逐字段取首个非空值生成黄金记录，来源侧同样过分类/标记；发布时校验来源类型与优先级唯一。新增 `GET .../multi-source-views[/{name}/records]` 2 个端点。OpenAPI **224/266**。
+  - **验证**：分类/许可单测、发布校验、PG 端到端（越权隐藏、cleared 用户字段脱敏、审计脱敏；多源按优先级合并）、API 端点测试；全量 **891 passed**；ruff/mypy（176 files）/ schema 全绿。无新页面，截图保持 94。
+  - **手册同步**：03 章新增 CBAC 与多源视图两节，09 端点速查与 09/10/README 计数、PRD §11.8 同步；链接校验无失效。
+
 - **完整 OSDK 包（2026-12-07，补齐 R4 OSDK 子能力）**：
   - `SDKService.generate_package` 从最新已发布本体生成版本绑定 ZIP：`manifest.json`（本体版本、`sdkVersion=0.1.<version>`）、`README.md`，TypeScript 的 `package.json` / `tsconfig.json` / `src/index.ts`，Python 的 `pyproject.toml` / `odp_sdk/__init__.py` / `odp_sdk/client.py`。
   - 生成代码补 `listLinks`（关系遍历）与 `runQuery`（已发布查询类型），`OdpClient` 构造直接传项目 UUID（去掉占位符）；原单文件 `GET /sdk` 端点保留。
@@ -2974,6 +2981,7 @@ npm run build
 - [x] 真正 staged writes（2026-12-07：函数规则按序展开 + $staged 读己之写 + 同事务原子提交，全量 880 passed）
 - [x] 受保护资源 + 分支提案联动（2026-12-07：protectedResources 声明 + 双审批门槛 + 2 端点，全量 884 passed）
 - [x] 完整 OSDK 包（2026-12-07：版本绑定 ZIP + TS/Python 项目骨架 + Web 下载入口截图 94，全量 885 passed）
+- [x] markings/CBAC 与多源视图（2026-12-09：分类/标记全读路径执行 + 来源优先级黄金记录 + 2 端点，全量 891 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

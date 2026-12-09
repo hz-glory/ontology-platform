@@ -11,6 +11,7 @@ from .diff import (
 )
 from .formatting import format_display_values
 from .loader import load_document, load_json_schema, validate_schema
+from .markings import classification_allowed, masked_properties, object_allowed
 from .overlay import OverlayError, apply_overlay, plan_overlay
 from .protected_resources import protected_changes, protected_resources_for
 from .quality_gate import QualityViolation, enforced_rules, evaluate_write_quality
@@ -71,6 +72,9 @@ __all__ = [
     "apply_overlay",
     "plan_overlay",
     "resolved_value_type_config",
+    "classification_allowed",
+    "masked_properties",
+    "object_allowed",
     "protected_changes",
     "protected_resources_for",
     "value_types_for",

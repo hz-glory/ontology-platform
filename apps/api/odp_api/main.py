@@ -39,6 +39,7 @@ from odp_api.routers import (
     integrations,
     kpis,
     mcp,
+    multi_source_views,
     notifications,
     object_sets,
     object_views,
@@ -118,6 +119,10 @@ OPENAPI_TAGS = [
         "description": "Runtime interface object sets and type group navigation.",
     },
     {"name": "mcp", "description": "Model Context Protocol tool registry for the agent runtime."},
+    {
+        "name": "multi-source-views",
+        "description": "Read-only merged object views with source-priority survivorship.",
+    },
     {"name": "agent", "description": "Copilot threads and streaming turns with tool traces, citations, and action proposals."},
     {"name": "agent-eval-experiments", "description": "Persisted eval experiments with baselines and comparison."},
     {"name": "auth", "description": "Registration, email verification, login, session refresh/revocation, invitations, and OIDC."},
@@ -220,6 +225,7 @@ def create_app() -> FastAPI:
     app.include_router(scenarios.router)
     app.include_router(automations.router)
     app.include_router(derived.router)
+    app.include_router(multi_source_views.router)
     app.include_router(object_views.router)
     app.include_router(functions.router)
     app.include_router(exports.router)

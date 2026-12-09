@@ -54,7 +54,12 @@ from odp_core.enums import (
     ProjectStatus,
     Role,
 )
-from odp_core.ontology import evaluate_write_quality, format_display_values
+from odp_core.ontology import (
+    evaluate_write_quality,
+    format_display_values,
+    masked_properties,
+    object_allowed,
+)
 from odp_db.derived_sql import compile_derived_sql
 from odp_db.models import (
     AuditEvent,
@@ -1483,6 +1488,19 @@ def apply_field_masking(
     return replace(view, masked_fields=masked)
 
 
+def apply_markings(
+    view: ObjectView, config: dict[str, Any], principal: Principal
+) -> ObjectView | None:
+    """Hide objects or fields the principal is not cleared to see."""
+
+    if not object_allowed(principal, config):
+        return None
+    hidden = masked_properties(principal, config)
+    if not hidden:
+        return view
+    return replace(view, masked_fields=tuple(set(view.masked_fields) | hidden))
+
+
 def apply_display_formatting(
     view: ObjectView,
     config: dict[str, Any],
@@ -2109,24 +2127,27 @@ class ObjectService:
             )
         )
         grouped = self._link_aggregate_values(project_id, rows, type_index)
-        return ObjectPage(
-            items=tuple(
-                apply_display_formatting(
-                    apply_field_masking(
-                        apply_view_derived(
-                            ObjectView.from_record(row),
-                            type_index.config_json,
-                            link_values={
-                                key: values.get(row.id, []) for key, values in grouped.items()
-                            },
-                        ),
+        items: list[ObjectView] = []
+        for row in rows:
+            view = apply_display_formatting(
+                apply_field_masking(
+                    apply_view_derived(
+                        ObjectView.from_record(row),
                         type_index.config_json,
-                        principal,
+                        link_values={
+                            key: values.get(row.id, []) for key, values in grouped.items()
+                        },
                     ),
                     type_index.config_json,
-                )
-                for row in rows
-            ),
+                    principal,
+                ),
+                type_index.config_json,
+            )
+            marked = apply_markings(view, type_index.config_json, principal)
+            if marked is not None:
+                items.append(marked)
+        return ObjectPage(
+            items=tuple(items),
             total=int(total or 0),
             limit=limit,
             offset=offset,
@@ -2193,11 +2214,17 @@ class ObjectService:
 
         record: ObjectRecord
         for record in self.session.execute(statement).scalars():
+            if not object_allowed(principal, type_config):
+                continue
             view = apply_field_masking(
                 apply_view_derived(ObjectView.from_record(record), type_config),
                 type_config,
                 principal,
             )
+            marked = apply_markings(view, type_config, principal)
+            if marked is None:
+                continue
+            view = marked
             row: list[Any] = [view.primary_key]
             if include_title:
                 row.append(view.title)
@@ -2643,12 +2670,14 @@ class ObjectService:
         version = self._require_published(project)
         type_index = self._object_type_index(version, object_type)
         record = self._active_record(project.id, object_type, primary_key)
+        if not object_allowed(principal, type_index.config_json):
+            raise ObjectNotFound(object_type, primary_key)
         policies = policies_for_version(version, object_type)
         if not _policy_allows_record(policies, principal, record.data):
             raise ObjectNotFound(object_type, primary_key)
         grouped = self._link_aggregate_values(project.id, (record,), type_index)
         link_values = {key: values.get(record.id, []) for key, values in grouped.items()}
-        return apply_display_formatting(
+        view = apply_display_formatting(
             apply_field_masking(
                 apply_view_derived(
                     ObjectView.from_record(record),
@@ -2660,6 +2689,9 @@ class ObjectService:
             ),
             type_index.config_json,
         )
+        marked = apply_markings(view, type_index.config_json, principal)
+        assert marked is not None  # object_allowed was checked above
+        return marked
 
     def list_links(
         self,
@@ -2729,8 +2761,22 @@ class ObjectService:
         require_role(principal, MEMBER_ROLES)
         project = self._project(project_id, principal)
         version = self._require_published(project)
-        self._object_type_index(version, object_type)
+        type_index = self._object_type_index(version, object_type)
         record = self._active_record(project.id, object_type, primary_key)
+        if not object_allowed(principal, type_index.config_json):
+            return ()
+        hidden = masked_properties(principal, type_index.config_json)
+
+        def mask_payload(payload: dict[str, Any] | None) -> dict[str, Any] | None:
+            if payload is None or not hidden:
+                return payload
+            result = copy.deepcopy(payload)
+            data = result.get("data")
+            if isinstance(data, dict):
+                for key in hidden:
+                    if key in data:
+                        data[key] = "••••"
+            return result
 
         rows = self.session.scalars(
             select(AuditEvent)
@@ -2748,8 +2794,8 @@ class ObjectService:
                 event_type=row.event_type,
                 actor_type=row.actor_type,
                 actor_id=row.actor_id,
-                before=copy.deepcopy(row.before),
-                after=copy.deepcopy(row.after),
+                before=mask_payload(row.before),
+                after=mask_payload(row.after),
                 event_metadata=copy.deepcopy(row.event_metadata),
                 created_at=_to_utc_required(row.created_at),
             )

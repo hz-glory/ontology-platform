@@ -1351,3 +1351,122 @@ def test_materialized_derived_property_is_stored_and_filterable(
             limit=10,
         )
         assert "S-MAT" in [item.primary_key for item in page.items]
+
+
+def test_classification_and_markings_hide_objects_and_fields(
+    project_context: ProjectContext,
+) -> None:
+    pid = project_context.project_id
+    principal = project_context.principal
+    with _session() as session:
+        service = OntologyService(session)
+        draft = service.get_draft(pid, principal)
+        pack = copy.deepcopy(draft.schema_json)
+        order_type = next(
+            item for item in pack["spec"]["objectTypes"] if item["apiName"] == "Order"
+        )
+        order_type["classification"] = "restricted"
+        order_type["markings"] = ["FINANCE"]
+        for prop in order_type["properties"]:
+            if prop["apiName"] == "orderNumber":
+                prop["classification"] = "confidential"
+                prop["markings"] = ["LEGAL"]
+        updated = service.put_draft(pid, pack, draft.revision, principal)
+        service.publish(pid, updated.revision, principal)
+        ObjectService(session).create_object(
+            pid, "Order", _order_data(), principal, idempotency_key="markings-order-1"
+        )
+
+    viewer = Principal(
+        subject="marked-viewer",
+        actor_type=ActorType.DEVELOPMENT,
+        roles=frozenset({Role.VIEWER}),
+        tenant_id=project_context.tenant_id,
+        is_development=True,
+    )
+    cleared = Principal(
+        subject="marked-cleared",
+        actor_type=ActorType.DEVELOPMENT,
+        roles=frozenset({Role.VIEWER}),
+        groups=frozenset({"clearance:restricted", "FINANCE"}),
+        tenant_id=project_context.tenant_id,
+        is_development=True,
+    )
+    with _session() as session:
+        objects = ObjectService(session)
+        with pytest.raises(ObjectNotFound):
+            objects.get_object(pid, "Order", "O-1", viewer)
+        assert objects.list_objects(pid, "Order", viewer, limit=10).items == ()
+        view = objects.get_object(pid, "Order", "O-1", cleared)
+        assert "orderNumber" in view.to_dict()["data"]  # masked, not removed
+        assert view.to_dict()["data"]["orderNumber"] == "••••"
+        audit = objects.list_object_audit(pid, "Order", "O-1", cleared)
+        assert all(
+            (row.before or {}).get("data", {}).get("orderNumber") != "ORD-1001"
+            for row in audit
+        )
+
+
+def test_multi_source_view_merges_by_priority(project_context: ProjectContext) -> None:
+    pid = project_context.project_id
+    principal = project_context.principal
+    with _session() as session:
+        service = OntologyService(session)
+        draft = service.get_draft(pid, principal)
+        pack = copy.deepcopy(draft.schema_json)
+        for type_name in ("CustomerCrm", "CustomerErp"):
+            pack["spec"]["objectTypes"].append(
+                {
+                    "apiName": type_name,
+                    "displayName": type_name,
+                    "pluralDisplayName": f"{type_name}s",
+                    "status": "active",
+                    "primaryKey": "customerId",
+                    "titleKey": "name",
+                    "properties": [
+                        {"apiName": "customerId", "displayName": "ID", "dataType": {"type": "string"}, "required": True},
+                        {"apiName": "name", "displayName": "Name", "dataType": {"type": "string"}, "required": True},
+                        {"apiName": "tier", "displayName": "Tier", "dataType": {"type": "string"}},
+                    ],
+                }
+            )
+        pack["spec"]["multiSourceViews"] = [
+            {
+                "apiName": "customerGolden",
+                "displayName": "客户黄金记录",
+                "objectType": "CustomerCrm",
+                "matchKeys": ["name"],
+                "sources": [
+                    {"objectType": "CustomerCrm", "priority": 0, "sourceProperty": "sourceSystem"},
+                    {"objectType": "CustomerErp", "priority": 1, "sourceProperty": "sourceSystem"},
+                ],
+            }
+        ]
+        updated = service.put_draft(pid, pack, draft.revision, principal)
+        service.publish(pid, updated.revision, principal)
+
+        objects = ObjectService(session)
+        objects.create_object(
+            pid,
+            "CustomerCrm",
+            {"customerId": "C-1", "name": "Same Customer", "tier": "gold"},
+            principal,
+            idempotency_key="multi-source-crm",
+        )
+        objects.create_object(
+            pid,
+            "CustomerErp",
+            {"customerId": "C-2", "name": "Same Customer", "tier": "silver"},
+            principal,
+            idempotency_key="multi-source-erp",
+        )
+
+        from odp_db.multi_source_view_service import MultiSourceViewService
+
+        report = MultiSourceViewService(session).records(
+            pid, "customerGolden", principal, limit=10
+        )
+        assert len(report["items"]) == 1
+        item = report["items"][0]
+        assert item["data"]["tier"] == "gold"
+        assert set(item["sources"]) == {"CustomerCrm", "CustomerErp"}

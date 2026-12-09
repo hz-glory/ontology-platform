@@ -343,6 +343,49 @@ spec:
 
 命中任一当前角色对应策略的对象才会出现在列表、搜索、分面、聚合与导出中；对象详情对越权对象返回 404（不泄露存在性）。未声明策略的对象类型保持原有可见性。这是**行级**授权，与对象属性的 `sensitive` / `classification` **字段级脱敏**互补。条件支持 `eq/neq/gt/gte/lt/lte/contains`，属性与对象类型在发布时校验。
 
+## 分类、标记与 CBAC
+
+对象类型和属性可声明 `classification`（`public` / `internal` / `confidential` / `restricted`）与 `markings`（标记名数组）。读权限按"许可级别 ≥ 对象分类，且用户组覆盖全部标记"执行：owner/admin 拥有全部许可；builder/operator 到 `confidential`，其他成员到 `internal`；组名 `clearance:<level>` 可提升许可上限。
+
+- 对象级分类/标记不满足时，对象在列表、搜索、详情、导出与对象时间线中直接不可见（详情返回 404，不泄露存在性）。
+- 属性级分类/标记不满足时，字段保留但值显示为 `••••`，对象级审计中的 before/after 同样脱敏；通过对象服务的所有读路径（含 MCP 对象工具与 Copilot 引用）统一生效。
+- 这与 `sensitive` 字段脱敏互补：后者是按角色的二元开关，前者是按分类等级与组成员关系的连续授权。
+
+```yaml
+spec:
+  objectTypes:
+    - apiName: SecretOrder
+      classification: restricted
+      markings: [FINANCE]
+      properties:
+        - apiName: orderNumber
+          dataType: { type: string }
+        - apiName: internalNote
+          dataType: { type: string }
+          classification: confidential
+          markings: [LEGAL]
+```
+
+## 多源对象视图（黄金记录）
+
+FDE 可在 pack 的 `spec.multiSourceViews` 声明多个来源对象类型如何合并为一个逻辑视图，按 `priority`（小者优先）逐字段取第一个非空值，并用 `matchKeys` 对齐记录：
+
+```yaml
+spec:
+  multiSourceViews:
+    - apiName: customerGolden
+      displayName: 客户黄金记录
+      objectType: CustomerCrm
+      matchKeys: [name]
+      sources:
+        - { objectType: CustomerCrm, priority: 0, sourceProperty: sourceSystem }
+        - { objectType: CustomerErp, priority: 1, sourceProperty: sourceSystem }
+```
+
+发布时校验来源类型存在且优先级不重复。该视图只读，返回结果含 `signature`、`source`、`sources` 与合并后的 `data`；每个来源仍经过对象级分类/标记与字段脱敏后再参与合并。
+
+**API**：`GET /api/v1/projects/{id}/multi-source-views`、`GET .../multi-source-views/{name}/records?limit=50`。
+
 ## 发布前影响分析
 
 发布前可调用 `GET /api/v1/projects/{id}/ontology/impact`，对比当前 draft 与最新已发布版本，得到：
