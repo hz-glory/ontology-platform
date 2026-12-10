@@ -320,7 +320,10 @@ class TestReindexAndSearch:
 
     def test_object_writes_enqueue_coalesced_reindex(self, context: Context) -> None:
         from odp_db.models import JobQueue
-        from odp_db.semantic_index_jobs import SEMANTIC_REINDEX_JOB
+        from odp_db.semantic_index_jobs import (
+            SEMANTIC_INDEX_OBJECT_JOB,
+            SEMANTIC_REINDEX_JOB,
+        )
 
         with _session() as session:
             current = ObjectService(session).get_object(
@@ -337,20 +340,21 @@ class TestReindexAndSearch:
             )
             jobs = session.scalars(
                 select(JobQueue).where(
-                    JobQueue.type == SEMANTIC_REINDEX_JOB,
+                    JobQueue.type == SEMANTIC_INDEX_OBJECT_JOB,
                     JobQueue.payload["projectId"].astext == str(context.project_id),
                     JobQueue.payload["objectType"].astext == "Refund",
+                    JobQueue.payload["primaryKey"].astext == "RF-SCRATCH",
                 )
             ).all()
             assert len(jobs) == 1
             assert jobs[0].status == "pending"
-            all_jobs = session.scalars(
+            type_jobs = session.scalars(
                 select(JobQueue).where(
                     JobQueue.type == SEMANTIC_REINDEX_JOB,
                     JobQueue.payload["projectId"].astext == str(context.project_id),
                 )
             ).all()
-            assert len(all_jobs) > 1  # publish enqueued every object type
+            assert len(type_jobs) > 1  # publish enqueued every object type
 
             SemanticSearchService(session).reindex_object_type(
                 context.project_id, "Refund", context.principal
@@ -362,6 +366,46 @@ class TestReindexAndSearch:
                 )
             )
             assert int(indexed or 0) >= 2
+
+    def test_incremental_object_index_and_removal(self, context: Context) -> None:
+        with _session() as session:
+            service = SemanticSearchService(session)
+            result = service.index_object(
+                context.project_id, "Refund", "RF-SCRATCH", context.principal
+            )
+            assert result["action"] == "indexed"
+            embedding = session.scalar(
+                select(ObjectEmbedding).where(
+                    ObjectEmbedding.project_id == context.project_id,
+                    ObjectEmbedding.object_type == "Refund",
+                    ObjectEmbedding.primary_key == "RF-SCRATCH",
+                )
+            )
+            assert embedding is not None and embedding.dimensions > 0
+
+            objects = ObjectService(session)
+            current = objects.get_object(
+                context.project_id, "Refund", "RF-SCRATCH", context.principal
+            )
+            objects.archive_object(
+                context.project_id,
+                "Refund",
+                "RF-SCRATCH",
+                current.revision,
+                context.principal,
+                idempotency_key="rag-archive-1",
+            )
+            removal = service.index_object(
+                context.project_id, "Refund", "RF-SCRATCH", context.principal
+            )
+            assert removal["action"] == "removed"
+            assert session.scalar(
+                select(ObjectEmbedding.id).where(
+                    ObjectEmbedding.project_id == context.project_id,
+                    ObjectEmbedding.object_type == "Refund",
+                    ObjectEmbedding.primary_key == "RF-SCRATCH",
+                )
+            ) is None
 
     def test_semantic_results_respect_cell_markings(self, context: Context) -> None:
         from odp_core.auth import Principal

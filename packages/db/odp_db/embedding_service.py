@@ -559,6 +559,81 @@ class SemanticSearchService:
             "coverage": round(indexed / total, 4) if total else 1.0,
         }
 
+    def index_object(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        primary_key: str,
+        principal: Principal,
+    ) -> dict[str, Any]:
+        """Upsert or remove one object's embedding after a write."""
+
+        require_role(principal, BUILDER_ROLES)
+        project = self._project(project_id, principal)
+        version = self._require_published(project)
+        type_index = self._object_type_index(version, object_type)
+        shared_types = self._shared_types(version)
+        text_properties = self._searchable_text_properties(type_index.config_json, shared_types)
+        label = type_index.config_json.get("displayName") or object_type
+        provider = build_embedding_provider(self._settings())
+
+        existing = self.session.scalar(
+            select(ObjectEmbedding).where(
+                ObjectEmbedding.project_id == project.id,
+                ObjectEmbedding.object_type == object_type,
+                ObjectEmbedding.primary_key == primary_key,
+                ObjectEmbedding.provider == provider.name,
+                ObjectEmbedding.model == provider.model,
+            )
+        )
+        record = self.session.scalar(
+            select(ObjectRecord).where(
+                ObjectRecord.project_id == project.id,
+                ObjectRecord.object_type == object_type,
+                ObjectRecord.primary_key == primary_key,
+                ObjectRecord.deleted_at.is_(None),
+            )
+        )
+        if record is None:
+            if existing is not None:
+                self.session.delete(existing)
+                self.session.commit()
+            return {"objectType": object_type, "primaryKey": primary_key, "action": "removed"}
+
+        index_data = dict(record.data)
+        for key in (CELL_MARKINGS_KEY, CELL_CLASSIFICATION_KEY):
+            cell_labels = index_data.pop(key, None)
+            if isinstance(cell_labels, dict):
+                for field in cell_labels:
+                    index_data.pop(str(field), None)
+        text = _source_text(label, record.primary_key, record.title, index_data, text_properties)
+        if existing is None:
+            existing = ObjectEmbedding(
+                tenant_id=record.tenant_id,
+                project_id=project.id,
+                object_id=record.id,
+                object_type=object_type,
+                primary_key=primary_key,
+                provider=provider.name,
+                model=provider.model,
+                dimensions=0,
+                source_text=text,
+                embedding=[],
+            )
+            self.session.add(existing)
+        else:
+            existing.object_id = record.id
+            existing.source_text = text
+        dimensions = self._materialize([existing], provider, 0)
+        existing.dimensions = dimensions
+        self.session.commit()
+        return {
+            "objectType": object_type,
+            "primaryKey": primary_key,
+            "action": "indexed",
+            "dimensions": dimensions,
+        }
+
     def search(
         self,
         project_id: uuid.UUID,

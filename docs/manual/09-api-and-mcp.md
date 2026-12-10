@@ -284,7 +284,7 @@ MCP 是平台接入企业 AI 栈的桥梁：Claude、Cursor 或自建 Agent 都�
 
 文本源为标题 + 主键 + 已发布本体中的可检索文本属性；属性按声明顺序拼接。带 `sensitive` / `classification` / `markings` 的属性，以及对象数据里 `_cellMarkings` / `_cellClassification` 命中的字段，不进入索引文本；语义搜索结果仍按调用方分类/标记逐条校验。语义检索与关键词搜索（[04](./04-object-data.md#全局搜索跨类型)）互补：前者处理跨词转述，后者精确实词/子串。
 
-**自动重建**：对象写入（手工 / 动作 / CSV 导入 / 同步）、归档恢复与本体发布都会向 `job_queue` 投递 `semantic_reindex` 任务（按「项目 + 对象类型」合并待处理任务，避免重复重建），worker 拉取后用当前对象状态重建该类型索引并写 `semantic_index.rebuilt` 日志；无需手工跑 reindex。上面两个手动端点仍可用于紧急强制重建。
+**自动重建**：单对象写入（手工 / 动作 / 归档恢复）投递 `semantic_index_object` 任务，按「项目 + 对象类型 + 主键」合并待处理任务，worker 只 upsert/删除该对象的向量（归档对象会移除索引）；CSV 导入、集成同步与本体发布仍投递整类型的 `semantic_reindex` 任务，适合批量变更。两类任务都写 `semantic_index.rebuilt` / `semantic_index.object_updated` 日志；无需手工跑 reindex，上面的手动端点仍可用于强制全量重建。
 
 ## 对象聚合与保存视图
 

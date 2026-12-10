@@ -35,7 +35,12 @@ from odp_db.import_service import (
 from odp_db.integration_service import IntegrationService, run_sync_job
 from odp_db.models import JobQueue, Project
 from odp_db.outbox_service import OutboxService
-from odp_db.semantic_index_jobs import SEMANTIC_REINDEX_JOB, job_payload
+from odp_db.semantic_index_jobs import (
+    SEMANTIC_INDEX_OBJECT_JOB,
+    SEMANTIC_REINDEX_JOB,
+    job_payload,
+    object_job_payload,
+)
 from odp_db.session import SessionLocal
 from odp_db.support_grant_service import expire_due_support_grants
 from odp_db.webhook_service import WebhookService
@@ -63,6 +68,29 @@ def run_semantic_reindex_job(payload: dict[str, Any]) -> None:
     logger.info("semantic_index.rebuilt", extra={"projectId": str(project_id), "objectType": object_type})
 
 
+def run_semantic_index_object_job(payload: dict[str, Any]) -> None:
+    """Refresh one object's embedding from its current state."""
+
+    from odp_db.embedding_service import SemanticSearchService
+
+    project_id, object_type, primary_key = object_job_payload(payload)
+    with SessionLocal() as session:
+        project = session.get(Project, project_id)
+        if project is None:
+            return
+        principal = Principal(
+            subject="system:semantic-index",
+            actor_type=ActorType.SYSTEM,
+            roles=frozenset({Role.OWNER}),
+            tenant_id=project.tenant_id,
+            is_development=True,
+        )
+        result = SemanticSearchService(session).index_object(
+            project_id, object_type, primary_key, principal
+        )
+    logger.info("semantic_index.object_updated", extra=result)
+
+
 Handler = Callable[[dict[str, Any]], None]
 HANDLERS: dict[str, Handler] = {
     "import_csv": run_import_job,
@@ -72,6 +100,7 @@ HANDLERS: dict[str, Handler] = {
     "export_project": run_export_job,
     "export_tenant": run_export_job,
     SEMANTIC_REINDEX_JOB: run_semantic_reindex_job,
+    SEMANTIC_INDEX_OBJECT_JOB: run_semantic_index_object_job,
 }
 
 

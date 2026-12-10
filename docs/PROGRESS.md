@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **语义索引增量重建（2026-12-10，阶段 A 三轮）**：
+  - 新增 `semantic_index_object` job（按项目+对象类型+主键合并），单对象创建/更新/归档恢复与动作写入只入队该对象的向量更新；worker handler 调 `SemanticSearchService.index_object` 做 upsert，归档对象删除对应向量。
+  - CSV 导入、集成同步与本体发布保留整类型 `semantic_reindex`，用于批量变更与 schema 变化后的全量重建。
+  - **验证**：PG 端到端（更新入队合并、整类型发布入队、单对象 upsert/删除、语义结果与单元格标记）；全量 **900 passed**；ruff/mypy / schema 全绿。无新端点/页面，OpenAPI 227/269，截图 95。
+  - **手册同步**：09 语义索引节区分两类任务；PRD §11.8/§11.9/§11.10 与 PROGRESS 同步。
+
 - **外部副作用撤回 + API Key builder scope（2026-12-10，阶段 A 次轮）**：
   - `emit_withdrawal_events` 在补偿执行成功与通用 revert 时，为每个声明副作用生成 `<topic>.withdraw` outbox 事件（含原事件 id、`op: withdraw`、原因、幂等键 `withdraw:<原事件id>`）；失败走既有重试/DLQ/重放，重复调用不重复生成。边界：外部消费方需实现 withdraw 端点，平台不承诺物理撤销对端已执行动作。
   - API Key 新增 `ontology:write` scope（映射 `Role.BUILDER`，不含 owner/admin），可访问 MCP builder profile；原有 read/write/data:write 不获得草稿权限。
@@ -3019,6 +3025,7 @@ npm run build
 - [x] 完整三轮彩排验收（2026-12-09：3 轮 110/110 + 断网演练 + 四场景闭环 100%，证据存档）
 - [x] CBAC 传播与单元格级标记（2026-12-10：_cellMarkings/_cellClassification + 关联/派生/语义出口传播，全量 897 passed）
 - [x] 外部副作用撤回 + API Key builder scope（2026-12-10：<topic>.withdraw 幂等事件 + ontology:write scope，全量 899 passed）
+- [x] 语义索引增量重建（2026-12-10：单对象 upsert/删除 job + 批量整类型重建，全量 900 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

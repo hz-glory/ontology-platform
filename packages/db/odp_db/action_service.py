@@ -96,7 +96,7 @@ from odp_db.ontology_service import (
     ProjectNotFound,
 )
 from odp_db.outbox_service import OutboxEventView, emit_withdrawal_events
-from odp_db.semantic_index_jobs import enqueue_semantic_reindex
+from odp_db.semantic_index_jobs import enqueue_semantic_index_object
 
 _NUMERIC_PATTERN = re.compile(r"^-?\d+(?:\.\d+)?$")
 _REQUIRED_PATTERN = re.compile(r"'(.+)' is a required property")
@@ -2489,8 +2489,17 @@ class ActionService:
         execution.result = copy.deepcopy(result)
         self.session.flush()
         for rule in result.get("rules") or []:
-            if isinstance(rule, dict) and isinstance(rule.get("objectType"), str):
-                enqueue_semantic_reindex(self.session, project.id, str(rule["objectType"]))
+            if (
+                isinstance(rule, dict)
+                and isinstance(rule.get("objectType"), str)
+                and isinstance(rule.get("primaryKey"), str)
+            ):
+                enqueue_semantic_index_object(
+                    self.session,
+                    project.id,
+                    str(rule["objectType"]),
+                    str(rule["primaryKey"]),
+                )
 
         audit = self._execution_audit(
             project,
