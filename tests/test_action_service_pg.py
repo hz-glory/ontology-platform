@@ -3891,6 +3891,30 @@ def test_automation_effects_fallback_history_and_runtime_control(
         assert refund.data["status"] == "approved"
 
 
+def test_staged_writes_preview_simulates_read_your_writes(
+    project_context: ProjectContext,
+) -> None:
+    _publish_staged_action(project_context.project_id, project_context.principal)
+    with _session() as session:
+        preview = ActionService(session).test_action(
+            project_context.project_id,
+            "RefundStagedFlow",
+            {"refund": {"objectType": "Refund", "primaryKey": "RF-1"}},
+            project_context.principal,
+        )
+        changes = {
+            key: change["after"]
+            for obj in preview.impact.objects
+            for key, change in obj["changes"].items()
+        }
+        assert changes.get("reason") == "staged reason"
+        assert changes.get("status") == "approved"
+        unchanged = ObjectService(session).get_object(
+            project_context.project_id, "Refund", "RF-1", project_context.principal
+        )
+        assert unchanged.data["status"] == "pending"
+
+
 def test_staged_writes_support_read_your_writes(project_context: ProjectContext) -> None:
     _publish_staged_action(project_context.project_id, project_context.principal)
     pid = project_context.project_id

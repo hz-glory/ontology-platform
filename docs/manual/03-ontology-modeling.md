@@ -397,7 +397,9 @@ spec:
 
 发布时校验来源类型存在且优先级不重复。该视图只读，返回结果含 `signature`、`source`、`sources` 与合并后的 `data`；每个来源仍经过对象级分类/标记与字段脱敏后再参与合并。
 
-**API**：`GET /api/v1/projects/{id}/multi-source-views`、`GET .../multi-source-views/{name}/records?limit=50`。
+合并结果可受治理地**回写**为黄金记录：`POST .../multi-source-views/{name}/write-back`（owner/admin）按 `matchKeys` 找到目标对象并更新/创建，走对象写入的校验、revision、审计与幂等路径；目标类型不允许的字段和主键字段不会写入。返回 `created` / `updated` / `skipped` / `errors`。
+
+**API**：`GET /api/v1/projects/{id}/multi-source-views`、`GET .../multi-source-views/{name}/records?limit=50`、`POST .../multi-source-views/{name}/write-back`。
 
 ## 对象探索面板（FDE）
 

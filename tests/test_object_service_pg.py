@@ -1471,6 +1471,13 @@ def test_multi_source_view_merges_by_priority(project_context: ProjectContext) -
         assert item["data"]["tier"] == "gold"
         assert set(item["sources"]) == {"CustomerCrm", "CustomerErp"}
 
+        write_back = MultiSourceViewService(session).write_back(
+            pid, "customerGolden", principal
+        )
+        assert write_back["created"] + write_back["updated"] >= 1
+        golden = objects.get_object(pid, "CustomerCrm", "C-1", principal)
+        assert golden.data["tier"] == "gold"
+
 
 def test_explorer_chart_and_comparison(project_context: ProjectContext) -> None:
     pid = project_context.project_id

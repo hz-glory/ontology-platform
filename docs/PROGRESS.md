@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **staged writes 预览 + 多源黄金记录写回（2026-12-10，阶段 A 四轮）**：
+  - `_simulate_impact` 改为按规则顺序惰性展开函数规则并维护虚拟暂存区，`$staged` 引用可在只读预览中参与计算，返回字段级 before/after；预览不落库、不写审计/outbox。
+  - `MultiSourceViewService.write_back`（owner/admin）新增 `POST .../multi-source-views/{name}/write-back`：按 `matchKeys` 更新/创建目标对象，过滤目标类型不允许的字段与主键，走对象写入的校验、revision、审计、幂等与索引入队；返回 created/updated/skipped/errors。
+  - **验证**：PG 预览模拟（不落库）、多源写回更新黄金记录、API 端点；全量 **901 passed**；ruff/mypy / schema 全绿。OpenAPI **228/270**，无新页面，截图 95。
+  - **手册同步**：03 多源视图写回端点、05 staged writes 预览说明、09/10/README 计数、PRD §11.8/§11.9/§11.10 与 PROGRESS 同步。
+
 - **语义索引增量重建（2026-12-10，阶段 A 三轮）**：
   - 新增 `semantic_index_object` job（按项目+对象类型+主键合并），单对象创建/更新/归档恢复与动作写入只入队该对象的向量更新；worker handler 调 `SemanticSearchService.index_object` 做 upsert，归档对象删除对应向量。
   - CSV 导入、集成同步与本体发布保留整类型 `semantic_reindex`，用于批量变更与 schema 变化后的全量重建。
@@ -3026,6 +3032,7 @@ npm run build
 - [x] CBAC 传播与单元格级标记（2026-12-10：_cellMarkings/_cellClassification + 关联/派生/语义出口传播，全量 897 passed）
 - [x] 外部副作用撤回 + API Key builder scope（2026-12-10：<topic>.withdraw 幂等事件 + ontology:write scope，全量 899 passed）
 - [x] 语义索引增量重建（2026-12-10：单对象 upsert/删除 job + 批量整类型重建，全量 900 passed）
+- [x] staged writes 预览 + 多源黄金记录写回（2026-12-10：$staged 预览 + write-back 端点，全量 901 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

@@ -1020,10 +1020,25 @@ class ActionService:
         warnings: list[str] = []
         del target_record, principal, parameters
 
-        expanded_rules = self._expand_function_rules(
-            version, contract.rules, context, created
-        )
-        for index, rule in enumerate(expanded_rules):
+        # Expand function rules lazily so a later function can read edits
+        # simulated by an earlier rule (read-your-writes in preview too).
+        staged: dict[str, dict[str, dict[str, Any]]] = {}
+        pending_rules: list[dict[str, Any]] = [dict(rule) for rule in contract.rules]
+        index = 0
+        while pending_rules:
+            rule = pending_rules.pop(0)
+            if rule.get("type") == "function":
+                pending_rules = [
+                    *self._expand_function_rules(
+                        version,
+                        [rule],
+                        context,
+                        created,
+                        staged=staged,
+                    ),
+                    *pending_rules,
+                ]
+                continue
             rule_type = str(rule.get("type") or "")
             if rule_type == "modifyObject":
                 record = self._rule_object(
@@ -1048,6 +1063,7 @@ class ActionService:
                 if issues:
                     raise ObjectValidationFailed(issues)
                 after = _json_copy(after_data)
+                staged.setdefault(record.object_type, {})[record.primary_key] = after
                 changes = {
                     key: {"before": before.get(key), "after": value}
                     for key, value in after.items()
@@ -1093,6 +1109,7 @@ class ActionService:
                     revision=1,
                 )
                 created[object_type] = self._object_context(record, type_index, shared_types)
+                staged.setdefault(object_type, {})[primary_key] = _json_copy(data)
                 objects.append(
                     {
                         "ruleIndex": index,
@@ -1112,6 +1129,7 @@ class ActionService:
                     rule.get("object"), context, created, project.id,
                     object_types, index, rule_type,
                 )
+                staged.get(record.object_type, {}).pop(record.primary_key, None)
                 objects.append(
                     {
                         "ruleIndex": index,
@@ -1155,6 +1173,7 @@ class ActionService:
                 )
             else:
                 raise ActionRuleNotSupported(index, str(rule_type))
+            index += 1
 
         for index, effect in enumerate(contract.side_effects):
             if not isinstance(effect, Mapping):

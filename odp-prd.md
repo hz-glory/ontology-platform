@@ -2654,6 +2654,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - N3 明确不做：接口继承与接口级动作约束、属性格式表达式的任意代码执行、typeGroups 的 overlay patch。
 - N4 明确不做：真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器、跨记录 `unique` 规则的自动判定。
 - N5 明确不做：OCR/VLM 文档抽取（需外部模型）、Agent Builder/Manager、真实提供方的 LLM-as-judge 回归评测。
+- **staged writes 预览 + 多源黄金记录写回（2026-12-10，阶段 A 四轮）**：只读预览按规则顺序模拟 `$staged`，显示字段级 before/after 且不落库；多源视图新增 `POST .../write-back`（owner/admin），按 matchKeys 更新/创建目标对象并走既有校验/审计/幂等。OpenAPI 228 路径 / 270 操作，全量 901 passed。
 - **语义索引增量重建（2026-12-10，阶段 A 三轮）**：单对象写入投递 `semantic_index_object` job（按项目+类型+主键合并），worker 只更新或移除该对象向量；CSV/同步/发布继续使用整类型 `semantic_reindex`。全量 900 passed。
 - **外部副作用撤回 + API Key builder scope（2026-12-10，阶段 A 次轮）**：补偿执行成功与通用 revert 都会为每个已声明副作用生成 `<topic>.withdraw` outbox 事件（原事件 id、`op: withdraw`、幂等键，失败走 DLQ/重放）；API Key 新增 `ontology:write` scope 映射 builder 角色，可用于 MCP builder profile 但不能发布。全量 899 passed。
 - **CBAC 传播与单元格级标记（2026-12-10，阶段 A 首轮）**：对象数据新增保留键 `_cellMarkings` / `_cellClassification`，按字段执行分类与标记；关联对象在 `list_links` 与跨关系派生聚合前按主体验证并过滤，语义索引排除敏感/标记字段与单元格标记值，MCP/语义搜索结果按同一规则脱敏；修正 `derived.aggregate.linkType` 的 schema 类型。全量 895 passed。
@@ -2694,8 +2695,8 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 
 | 能力 | 边界 | 文档/端点依据 |
 |---|---|---|
-| staged writes | 实际执行支持 `$staged` 读己之写；只读预览遇到尚未执行到的暂存引用返回稳定参数错误 | §11.8「真正 staged writes」、手册 05 |
-| 多源视图 | `spec.multiSourceViews` 为只读合并黄金记录；结果不持久化。去重后的写回由实体解析自动裁决负责 | §11.8「markings/CBAC 与多源视图」、`GET .../multi-source-views/{name}/records` |
+| staged writes | ~~预览不支持暂存引用~~ ✅ 2026-12-10 已补：只读预览按规则顺序模拟 `$staged` 并显示字段级 before/after；预览仍不落库 | §11.8「staged writes 预览 + 多源黄金记录写回」、手册 05 |
+| 多源视图 | ~~只读合并、结果不持久化~~ ✅ 2026-12-10 已补：`POST .../write-back` 受治理回写黄金记录；实体解析自动裁决仍负责去重后的软归档 | §11.8「staged writes 预览 + 多源黄金记录写回」、手册 03 |
 | 语义索引 | ~~不是逐对象增量~~ ✅ 2026-12-10 已补：单对象写入用 `semantic_index_object` 增量 upsert/删除；批量导入/同步/发布仍整类型重建 | §11.8「语义索引增量重建」、手册 09 |
 | 实体解析 | 置信度来自 `confidenceFields` 的字段一致性比例，不是统计模型；`autoMerge` 需显式开启 | §11.8「实体解析自动裁决」 |
 | 值类型 | `precision/scale/min/max` 与日期/时间戳在写入时执行；`unit`/`displayFormat` 为展示元数据，不改变存储值 | §11.8「值级语义与物化派生」、手册 03 |
@@ -2715,7 +2716,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 
 | 阶段 | 目标 | 范围 | 退出条件 |
 |---|---|---|---|
-| **A. 已知边界完善** | 消除 §11.9 C 组中影响生产可用性的限制 | 按优先级逐轮：① CBAC 沿关联对象/AI 工具输出传播 + 单元格级标记（✅ 2026-12-10）；② 外部副作用自动撤回/补偿（✅ 2026-12-10）；③ API Key 的 `ontology:write_draft` builder scope（✅ 2026-12-10）；④ 语义索引增量重建（✅ 2026-12-10）；⑤ staged writes 只读预览；⑥ 多源视图黄金记录写回；⑦ 实体解析置信度模型；⑧ Object Explorer pivot；⑨ OSDK 正式分发通道；⑩ Global Branching。纯产品深度项（⑧–⑩）排在私有化必需项之后 | 每项有实现、PG/API 测试、手册与 §11.9 C 组状态更新 |
+| **A. 已知边界完善** | 消除 §11.9 C 组中影响生产可用性的限制 | 按优先级逐轮：① CBAC 沿关联对象/AI 工具输出传播 + 单元格级标记（✅ 2026-12-10）；② 外部副作用自动撤回/补偿（✅ 2026-12-10）；③ API Key 的 `ontology:write_draft` builder scope（✅ 2026-12-10）；④ 语义索引增量重建（✅ 2026-12-10）；⑤ staged writes 只读预览（✅ 2026-12-10）；⑥ 多源视图黄金记录写回（✅ 2026-12-10）；⑦ 实体解析置信度模型；⑧ Object Explorer pivot；⑨ OSDK 正式分发通道；⑩ Global Branching。纯产品深度项（⑧–⑩）排在私有化必需项之后 | 每项有实现、PG/API 测试、手册与 §11.9 C 组状态更新 |
 | **B. 单客户私有化生产可用** | 可交付、可运维、可恢复、可观测 | Helm/K8s 部署与 HA、容量规划、备份/恢复演练与灾备、Prometheus/Grafana 监控与告警路由、SLO/Runbook、生产认证与安全加固、升级与回滚手册、长稳（soak）验证 | 在私有化目标环境完成一次完整部署→恢复→升级→回滚演练；监控告警可用；Runbook 覆盖 10 个运维场景；三轮彩排仍全绿 |
 | **C. SaaS 化** | 多租户规模化与商业化 | 计费/用量配额、自定义域名、多区域与数据驻留、英文 i18n、移动端、无障碍、Marketplace/生态 | 在 A、B 完成后单独排期，不提前启动 |
 

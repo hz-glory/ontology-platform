@@ -41,6 +41,11 @@ class FakeService:
     ) -> dict[str, Any]:
         return {"apiName": name, "items": [{"data": {"tier": "gold"}}]}
 
+    def write_back(
+        self, project_id: uuid.UUID, name: str, principal: Principal
+    ) -> dict[str, Any]:
+        return {"apiName": name, "created": 1, "updated": 0, "skipped": 0}
+
 
 def test_multi_source_view_endpoints(client: TestClient) -> None:
     app.dependency_overrides[get_principal] = lambda: Principal(
@@ -59,3 +64,9 @@ def test_multi_source_view_endpoints(client: TestClient) -> None:
     )
     assert records.status_code == 200
     assert records.json()["items"][0]["data"]["tier"] == "gold"
+
+    written = client.post(
+        f"/api/v1/projects/{PROJECT_ID}/multi-source-views/customerGolden/write-back"
+    )
+    assert written.status_code == 200
+    assert written.json()["created"] == 1

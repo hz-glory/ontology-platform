@@ -35,3 +35,13 @@ def view_records(
     limit: int = Query(50, ge=1, le=200),
 ) -> dict[str, Any]:
     return service.records(project_id, name, principal, limit=limit)
+
+
+@router.post("/projects/{project_id}/multi-source-views/{name}/write-back")
+def write_back(
+    project_id: UUID,
+    name: str,
+    principal: PrincipalDep,
+    service: MultiSourceViewServiceDep,
+) -> dict[str, Any]:
+    return service.write_back(project_id, name, principal)

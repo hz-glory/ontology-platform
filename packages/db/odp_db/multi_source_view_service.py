@@ -10,9 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from odp_core.auth import Principal, require_role
-from odp_core.enums import MEMBER_ROLES, OntologyVersionStatus
+from odp_core.enums import MANAGER_ROLES, MEMBER_ROLES, OntologyVersionStatus
 from odp_core.ontology import mask_cell_data, masked_properties, object_allowed
 from odp_db.models import ObjectRecord, OntologyVersion, Project
+from odp_db.object_service import ObjectFilter, ObjectService
 from odp_db.ontology_service import ProjectNotFound
 
 
@@ -120,6 +121,111 @@ class MultiSourceViewService:
             if len(items) >= limit:
                 break
         return {"apiName": name, "objectType": rule.get("objectType"), "items": items}
+
+    def write_back(
+        self, project_id: uuid.UUID, name: str, principal: Principal
+    ) -> dict[str, Any]:
+        """Materialize merged golden records into the logical object type.
+
+        Uses the normal object write path so revision checks, validation,
+        audit, idempotency and semantic-index enqueueing all apply. Requires
+        owner/admin because this writes production objects.
+        """
+
+        require_role(principal, MANAGER_ROLES)
+        report = self.records(project_id, name, principal, limit=200)
+        rule = next(
+            (
+                item
+                for item in self.list_views(project_id, principal)
+                if item.get("apiName") == name
+            ),
+            None,
+        )
+        if rule is None:
+            raise MultiSourceViewNotFound(name)
+        object_type = str(rule.get("objectType"))
+        target_config = self._object_config(project_id, object_type)
+        allowed_fields = {
+            str(item["apiName"])
+            for item in target_config.get("properties") or []
+            if isinstance(item, dict) and isinstance(item.get("apiName"), str)
+        }
+        objects = ObjectService(self.session)
+        created = 0
+        updated = 0
+        skipped = 0
+        errors: list[str] = []
+        for item in report["items"]:
+            signature = str(item.get("signature") or "")
+            data = {
+                key: value
+                for key, value in (item.get("data") or {}).items()
+                if key in allowed_fields
+            }
+            if not data:
+                skipped += 1
+                continue
+            key = f"multi-source:{name}:{signature}"
+            existing = self._find_target(project_id, object_type, rule, item, principal)
+            try:
+                if existing is None:
+                    objects.create_object(
+                        project_id,
+                        object_type,
+                        data,
+                        principal,
+                        idempotency_key=f"{key}:create",
+                    )
+                    created += 1
+                else:
+                    primary_key_field = str(target_config.get("primaryKey") or "")
+                    data.pop(primary_key_field, None)
+                    current = objects.get_object(project_id, object_type, existing, principal)
+                    objects.update_object(
+                        project_id,
+                        object_type,
+                        existing,
+                        data,
+                        current.revision,
+                        principal,
+                        idempotency_key=f"{key}:update",
+                    )
+                    updated += 1
+            except Exception as exc:
+                self.session.rollback()
+                skipped += 1
+                errors.append(str(exc)[:400])
+        return {
+            "apiName": name,
+            "objectType": object_type,
+            "created": created,
+            "updated": updated,
+            "skipped": skipped,
+            "errors": errors,
+        }
+
+    def _find_target(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        rule: dict[str, Any],
+        item: dict[str, Any],
+        principal: Principal,
+    ) -> str | None:
+        match_keys = [str(key) for key in rule.get("matchKeys") or []]
+        signature = item.get("signature") or {}
+        filters = [
+            ObjectFilter(key, "eq", str(signature[key]))
+            for key in match_keys
+            if signature.get(key) not in (None, "")
+        ]
+        if not filters:
+            return None
+        page = ObjectService(self.session).list_objects(
+            project_id, object_type, principal, filters=filters, limit=1
+        )
+        return page.items[0].primary_key if page.items else None
 
     def _published(self, project_id: uuid.UUID) -> OntologyVersion | None:
         return self.session.scalar(
