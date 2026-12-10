@@ -6,7 +6,14 @@ import uuid
 
 from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
-from odp_core.ontology import classification_allowed, masked_properties, object_allowed
+from odp_core.ontology import (
+    CELL_CLASSIFICATION_KEY,
+    CELL_MARKINGS_KEY,
+    classification_allowed,
+    mask_cell_data,
+    masked_properties,
+    object_allowed,
+)
 
 
 def _principal(roles: set[Role], groups: set[str] | None = None) -> Principal:
@@ -50,3 +57,29 @@ def test_object_and_property_markings() -> None:
     assert object_allowed(cleared, config)
     assert masked_properties(cleared, config) == frozenset({"secretNote"})
     assert masked_properties(_principal({Role.OWNER}), config) == frozenset()
+
+
+def test_cell_level_markings_and_classification() -> None:
+    data = {
+        "orderId": "O-1",
+        "publicNote": "visible",
+        "secretNote": "hidden",
+        "restrictedNote": "hidden",
+        CELL_MARKINGS_KEY: {"secretNote": ["FINANCE"]},
+        CELL_CLASSIFICATION_KEY: {"restrictedNote": "restricted"},
+    }
+    viewer = _principal({Role.VIEWER})
+    masked, hidden = mask_cell_data(data, viewer)
+    assert hidden == frozenset(
+        {"secretNote", "restrictedNote", CELL_MARKINGS_KEY, CELL_CLASSIFICATION_KEY}
+    )
+    assert masked["publicNote"] == "visible"
+    assert masked["secretNote"] == "••••"
+    assert masked["restrictedNote"] == "••••"
+    assert CELL_MARKINGS_KEY not in masked
+
+    cleared = _principal({Role.VIEWER}, {"clearance:restricted", "FINANCE"})
+    visible, hidden = mask_cell_data(data, cleared)
+    assert hidden == frozenset({CELL_MARKINGS_KEY, CELL_CLASSIFICATION_KEY})
+    assert visible["secretNote"] == "hidden"
+    assert visible["restrictedNote"] == "hidden"

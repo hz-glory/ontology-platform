@@ -1525,3 +1525,91 @@ def test_explorer_chart_and_comparison(project_context: ProjectContext) -> None:
         comparison = explorer.compare(pid, "orderSetDiff", principal)
         assert comparison["summary"]["added"] == 1
         assert comparison["summary"]["removed"] == 1
+
+
+def test_cell_markings_and_link_propagation(project_context: ProjectContext) -> None:
+    from odp_core.ontology import CELL_CLASSIFICATION_KEY, CELL_MARKINGS_KEY
+
+    pid = project_context.project_id
+    principal = project_context.principal
+    with _session() as session:
+        service = OntologyService(session)
+        draft = service.get_draft(pid, principal)
+        pack = copy.deepcopy(draft.schema_json)
+        supplier = next(
+            item for item in pack["spec"]["objectTypes"] if item["apiName"] == "Supplier"
+        )
+        supplier["classification"] = "restricted"
+        order_type = next(
+            item for item in pack["spec"]["objectTypes"] if item["apiName"] == "Order"
+        )
+        order_type["properties"].append(
+            {
+                "apiName": "supplierLeadTime",
+                "displayName": "Supplier lead time",
+                "dataType": {"type": "double"},
+                "derived": {
+                    "language": "cel",
+                    "aggregate": {
+                        "linkType": "OrderSupplier",
+                        "direction": "outgoing",
+                        "function": "avg",
+                        "property": "leadTimeDays",
+                    },
+                },
+            }
+        )
+        updated = service.put_draft(pid, pack, draft.revision, principal)
+        service.publish(pid, updated.revision, principal)
+
+        objects = ObjectService(session)
+        objects.create_object(
+            pid,
+            "Supplier",
+            {**_supplier_data("S-PRIV"), "leadTimeDays": 30},
+            principal,
+            idempotency_key="cbac-supplier-1",
+        )
+        order_data = _order_data("O-CBAC")
+        order_data["supplierId"] = "S-PRIV"
+        order_data[CELL_MARKINGS_KEY] = {"orderNumber": ["FINANCE"]}
+        order_data[CELL_CLASSIFICATION_KEY] = {"status": "confidential"}
+        objects.create_object(
+            pid, "Order", order_data, principal, idempotency_key="cbac-order-1"
+        )
+        order_obj = objects.get_object(pid, "Order", "O-CBAC", principal)
+        supplier_obj = objects.get_object(pid, "Supplier", "S-PRIV", principal)
+        session.add(
+            ObjectLink(
+                tenant_id=project_context.tenant_id,
+                project_id=pid,
+                link_type="OrderSupplier",
+                from_object_id=order_obj.id,
+                to_object_id=supplier_obj.id,
+            )
+        )
+        session.commit()
+
+        viewer = Principal(
+            subject="cbac-viewer",
+            actor_type=ActorType.DEVELOPMENT,
+            roles=frozenset({Role.VIEWER}),
+            tenant_id=project_context.tenant_id,
+            is_development=True,
+        )
+        view = objects.get_object(pid, "Order", "O-CBAC", viewer)
+        data = view.to_dict()["data"]
+        # schema-level cell fields are masked via object service reserved keys
+        assert "O-CBAC" in data["orderId"]
+        assert view.data["orderNumber"] == "••••"
+        assert view.data["status"] == "••••"
+
+        links = objects.list_links(pid, "Order", "O-CBAC", "OrderSupplier", viewer)
+        assert all(item.object.primary_key != "S-PRIV" for item in links.links)
+        owner_links = objects.list_links(pid, "Order", "O-CBAC", "OrderSupplier", principal)
+        assert any(item.object.primary_key == "S-PRIV" for item in owner_links.links)
+
+        owner_view = objects.get_object(pid, "Order", "O-CBAC", principal)
+        assert owner_view.data["supplierLeadTime"] == 30
+        viewer_view = objects.get_object(pid, "Order", "O-CBAC", viewer)
+        assert viewer_view.data["supplierLeadTime"] is None

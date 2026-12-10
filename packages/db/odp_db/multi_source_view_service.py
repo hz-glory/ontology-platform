@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from odp_core.auth import Principal, require_role
 from odp_core.enums import MEMBER_ROLES, OntologyVersionStatus
-from odp_core.ontology import masked_properties, object_allowed
+from odp_core.ontology import mask_cell_data, masked_properties, object_allowed
 from odp_db.models import ObjectRecord, OntologyVersion, Project
 from odp_db.ontology_service import ProjectNotFound
 
@@ -87,10 +87,11 @@ class MultiSourceViewService:
                     if match_keys
                     else (object_type, record.primary_key)
                 )
+                visible_data, hidden_cells = mask_cell_data(record.data, principal)
                 data = {
                     key: value
-                    for key, value in record.data.items()
-                    if key not in hidden
+                    for key, value in visible_data.items()
+                    if key not in hidden and key not in hidden_cells
                 }
                 if isinstance(source_property, str):
                     data[source_property] = object_type

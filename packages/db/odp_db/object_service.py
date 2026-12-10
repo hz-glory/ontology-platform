@@ -55,8 +55,11 @@ from odp_core.enums import (
     Role,
 )
 from odp_core.ontology import (
+    CELL_CLASSIFICATION_KEY,
+    CELL_MARKINGS_KEY,
     evaluate_write_quality,
     format_display_values,
+    mask_cell_data,
     masked_properties,
     object_allowed,
 )
@@ -1488,6 +1491,19 @@ def apply_field_masking(
     return replace(view, masked_fields=masked)
 
 
+def apply_cell_markings(view: ObjectView, principal: Principal) -> ObjectView:
+    """Mask cell-level marked values before any derived value is computed."""
+
+    data, hidden = mask_cell_data(view.data, principal)
+    if not hidden:
+        return view
+    return replace(
+        view,
+        data=data,
+        masked_fields=tuple(set(view.masked_fields) | hidden),
+    )
+
+
 def apply_markings(
     view: ObjectView, config: dict[str, Any], principal: Principal
 ) -> ObjectView | None:
@@ -1942,6 +1958,9 @@ def build_object_data(
     if existing is None:
         data: dict[str, Any] = {}
         for name, value in supplied.items():
+            if name in {CELL_MARKINGS_KEY, CELL_CLASSIFICATION_KEY}:
+                data[name] = copy.deepcopy(value)
+                continue
             property_config = properties.get(name)
             if property_config is None:
                 issues.append(
@@ -1987,6 +2006,9 @@ def build_object_data(
             key: copy.deepcopy(value) for key, value in existing.items() if key not in derived_names
         }
         for name, value in supplied.items():
+            if name in {CELL_MARKINGS_KEY, CELL_CLASSIFICATION_KEY}:
+                data[name] = copy.deepcopy(value)
+                continue
             property_config = properties.get(name)
             if property_config is None:
                 issues.append(
@@ -2126,13 +2148,13 @@ class ObjectService:
                 .offset(offset)
             )
         )
-        grouped = self._link_aggregate_values(project_id, rows, type_index)
+        grouped = self._link_aggregate_values(project_id, rows, type_index, principal)
         items: list[ObjectView] = []
         for row in rows:
             view = apply_display_formatting(
                 apply_field_masking(
                     apply_view_derived(
-                        ObjectView.from_record(row),
+                        apply_cell_markings(ObjectView.from_record(row), principal),
                         type_index.config_json,
                         link_values={
                             key: values.get(row.id, []) for key, values in grouped.items()
@@ -2217,7 +2239,10 @@ class ObjectService:
             if not object_allowed(principal, type_config):
                 continue
             view = apply_field_masking(
-                apply_view_derived(ObjectView.from_record(record), type_config),
+                apply_view_derived(
+                    apply_cell_markings(ObjectView.from_record(record), principal),
+                    type_config,
+                ),
                 type_config,
                 principal,
             )
@@ -2675,12 +2700,14 @@ class ObjectService:
         policies = policies_for_version(version, object_type)
         if not _policy_allows_record(policies, principal, record.data):
             raise ObjectNotFound(object_type, primary_key)
-        grouped = self._link_aggregate_values(project.id, (record,), type_index)
+        grouped = self._link_aggregate_values(
+            project.id, (record,), type_index, principal
+        )
         link_values = {key: values.get(record.id, []) for key, values in grouped.items()}
         view = apply_display_formatting(
             apply_field_masking(
                 apply_view_derived(
-                    ObjectView.from_record(record),
+                    apply_cell_markings(ObjectView.from_record(record), principal),
                     type_index.config_json,
                     link_values=link_values,
                 ),
@@ -2725,6 +2752,7 @@ class ObjectService:
                     ObjectLink.from_object_id == record.id,
                     ObjectLink.to_object_id,
                     "outgoing",
+                    principal,
                 )
             )
         if incoming and direction in {None, "incoming"}:
@@ -2735,6 +2763,7 @@ class ObjectService:
                     ObjectLink.to_object_id == record.id,
                     ObjectLink.from_object_id,
                     "incoming",
+                    principal,
                 )
             )
 
@@ -3250,6 +3279,13 @@ class ObjectService:
             raise ObjectTypeNotFound(object_type)
         return index
 
+    def _published_object_config(
+        self, project_id: uuid.UUID, object_type: str, principal: Principal
+    ) -> dict[str, Any]:
+        project = self._project(project_id, principal)
+        version = self._require_published(project)
+        return self._object_type_index(version, object_type).config_json
+
     def _link_type_index(self, version: OntologyVersion, link_type: str) -> LinkTypeIndex:
         index = self.session.scalar(
             select(LinkTypeIndex).where(
@@ -3285,6 +3321,7 @@ class ObjectService:
         project_id: uuid.UUID,
         records: Sequence[ObjectRecord],
         type_index: ObjectTypeIndex,
+        principal: Principal | None = None,
     ) -> dict[tuple[str, str], dict[uuid.UUID, list[dict[str, Any]]]]:
         """Load linked-object data needed by cross-link derived aggregates."""
 
@@ -3312,7 +3349,7 @@ class ObjectService:
                 ObjectLink.to_object_id if direction == "outgoing" else ObjectLink.from_object_id
             )
             rows = self.session.execute(
-                select(source_column, ObjectRecord.data)
+                select(source_column, ObjectRecord.data, ObjectRecord.object_type)
                 .join(ObjectRecord, related_column == ObjectRecord.id)
                 .where(
                     ObjectLink.project_id == project_id,
@@ -3323,10 +3360,17 @@ class ObjectService:
             ).all()
             key = (link_type, direction)
             grouped = result.setdefault(key, {})
-            for source_id, data in rows:
-                grouped.setdefault(uuid.UUID(str(source_id)), []).append(
-                    dict(data) if isinstance(data, dict) else {}
-                )
+            for source_id, data, linked_type in rows:
+                if isinstance(linked_type, str) and principal is not None:
+                    config = self._published_object_config(project_id, linked_type, principal)
+                    if not object_allowed(principal, config):
+                        continue
+                    visible, _hidden = mask_cell_data(
+                        dict(data) if isinstance(data, dict) else {}, principal
+                    )
+                else:
+                    visible = dict(data) if isinstance(data, dict) else {}
+                grouped.setdefault(uuid.UUID(str(source_id)), []).append(visible)
         return result
 
     def update_link_data(
@@ -3404,6 +3448,7 @@ class ObjectService:
         anchor_filter: Any,
         related_column: Any,
         direction: Literal["outgoing", "incoming"],
+        principal: Principal | None = None,
     ) -> list[ObjectLinkView]:
         rows = self.session.execute(
             select(ObjectLink, ObjectRecord)
@@ -3425,6 +3470,11 @@ class ObjectService:
                 data=dict(link.data),
             )
             for link, record in rows
+            if principal is None
+            or object_allowed(
+                principal,
+                self._published_object_config(project_id, record.object_type, principal),
+            )
         ]
 
     def _check_unique(

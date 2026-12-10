@@ -363,6 +363,40 @@ class TestReindexAndSearch:
             )
             assert int(indexed or 0) >= 2
 
+    def test_semantic_results_respect_cell_markings(self, context: Context) -> None:
+        from odp_core.auth import Principal
+        from odp_core.enums import ActorType, Role
+        from odp_core.ontology import CELL_MARKINGS_KEY
+
+        with _session() as session:
+            objects = ObjectService(session)
+            data = _refund("RF-MARKED", "表面划伤需要返修")
+            data[CELL_MARKINGS_KEY] = {"reason": ["FINANCE"]}
+            objects.create_object(
+                context.project_id,
+                "Refund",
+                data,
+                context.principal,
+                idempotency_key="rag-marked-1",
+            )
+            SemanticSearchService(session).reindex_object_type(
+                context.project_id, "Refund", context.principal
+            )
+            viewer = Principal(
+                subject="rag-marked-viewer",
+                actor_type=ActorType.DEVELOPMENT,
+                roles=frozenset({Role.VIEWER}),
+                tenant_id=context.tenant_id,
+                is_development=True,
+            )
+            result = SemanticSearchService(session).search(
+                context.project_id, "Refund", "返修", viewer, limit=10
+            )
+            item = next(
+                item for item in result.items if item.view.primary_key == "RF-MARKED"
+            )
+            assert item.view.data["reason"] == "••••"
+
     def test_unknown_object_type_rejected(self, context: Context) -> None:
         from odp_db.embedding_service import EmbeddingServiceError
 

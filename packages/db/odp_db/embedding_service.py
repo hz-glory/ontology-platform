@@ -29,6 +29,11 @@ from odp_core.enums import (
     OntologyVersionStatus,
     ProjectStatus,
 )
+from odp_core.ontology import (
+    CELL_CLASSIFICATION_KEY,
+    CELL_MARKINGS_KEY,
+    object_allowed,
+)
 from odp_db.models import (
     ObjectEmbedding,
     ObjectRecord,
@@ -41,6 +46,8 @@ from odp_db.object_service import (
     ObjectView,
     OntologyNotPublished,
     ProjectNotFound,
+    apply_cell_markings,
+    apply_markings,
     apply_view_derived,
     property_map,
     resolve_data_type,
@@ -477,6 +484,12 @@ class SemanticSearchService:
             .limit(_REINDEX_MAX_OBJECTS)
         )
         for record in records:
+            index_data = dict(record.data)
+            for key in (CELL_MARKINGS_KEY, CELL_CLASSIFICATION_KEY):
+                cell_labels = index_data.pop(key, None)
+                if isinstance(cell_labels, dict):
+                    for field in cell_labels:
+                        index_data.pop(str(field), None)
             pending.append(
                 ObjectEmbedding(
                     tenant_id=record.tenant_id,
@@ -491,7 +504,7 @@ class SemanticSearchService:
                         label,
                         record.primary_key,
                         record.title,
-                        record.data,
+                        index_data,
                         text_properties,
                     ),
                     embedding=[],
@@ -649,15 +662,20 @@ class SemanticSearchService:
             record = records_by_id.get(object_id)
             if record is None:  # hard-deleted between query and hydration
                 continue
-            hits.append(
-                SemanticHit(
-                    score=score,
-                    view=apply_view_derived(
-                        ObjectView.from_record(record),
-                        type_index.config_json,
-                    ),
-                )
+            config = type_index.config_json
+            if not object_allowed(principal, config):
+                continue
+            marked = apply_markings(
+                apply_view_derived(
+                    apply_cell_markings(ObjectView.from_record(record), principal),
+                    config,
+                ),
+                config,
+                principal,
             )
+            if marked is None:
+                continue
+            hits.append(SemanticHit(score=score, view=marked))
         return SemanticSearchResult(
             object_type=object_type,
             provider=provider.name,
@@ -781,6 +799,8 @@ class SemanticSearchService:
             for name, item in properties.items()
             if not isinstance(item.get("derived"), dict)
             and item.get("sensitive") is not True
+            and not item.get("classification")
+            and not item.get("markings")
             and resolve_data_type(item.get("dataType"), dict(shared_types)).get("type")
             in _TEXT_TYPE_NAMES
         ]

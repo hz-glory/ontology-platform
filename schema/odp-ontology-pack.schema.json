@@ -594,7 +594,7 @@
               "type": "object",
               "required": ["linkType", "direction", "function", "property"],
               "properties": {
-                "linkType": { "$ref": "#/$defs/apiName" },
+                "linkType": { "$ref": "#/$defs/typeName" },
                 "direction": { "type": "string", "enum": ["outgoing", "incoming"] },
                 "function": { "type": "string", "enum": ["sum", "avg", "min", "max", "count"] },
                 "property": { "$ref": "#/$defs/apiName" }

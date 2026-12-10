@@ -2654,6 +2654,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - N3 明确不做：接口继承与接口级动作约束、属性格式表达式的任意代码执行、typeGroups 的 overlay patch。
 - N4 明确不做：真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器、跨记录 `unique` 规则的自动判定。
 - N5 明确不做：OCR/VLM 文档抽取（需外部模型）、Agent Builder/Manager、真实提供方的 LLM-as-judge 回归评测。
+- **CBAC 传播与单元格级标记（2026-12-10，阶段 A 首轮）**：对象数据新增保留键 `_cellMarkings` / `_cellClassification`，按字段执行分类与标记；关联对象在 `list_links` 与跨关系派生聚合前按主体验证并过滤，语义索引排除敏感/标记字段与单元格标记值，MCP/语义搜索结果按同一规则脱敏；修正 `derived.aggregate.linkType` 的 schema 类型。全量 895 passed。
 - **完整三轮彩排验收（2026-12-09）**：`demo_rehearsal.py --rounds 3 --json` 含断网/重启演练，110/110 通过，四场景三轮均 100% 闭环；彩排韧性修复（reset 重试、replay 失败不崩溃）。功能路线与演示可重复性均收口。
 - **Object Explorer 图表（2026-12-09，补齐 §5.17.3 R3 最后一项）**：pack 新增 `spec.explorerCharts` / `spec.explorerComparisons`，生成条形/折线/饼图与对象集比较面板，复用对象聚合与对象列表口径（含行级策略与分类标记）；Web「Ontology · 探索」页自动生成（截图 95），3 个 API 端点。OpenAPI 227 路径 / 269 操作，全量 894 passed。需求审计中的主体功能缺口至此全部关闭。
 - **markings/CBAC 与多源视图（2026-12-09，补齐 §5.17.4 R4 子能力）**：对象/属性支持 classification 与 markings，按许可等级和组成员关系在对象服务全读路径（列表/详情/搜索/导出/审计/MCP）统一隐藏或脱敏；新增 `spec.multiSourceViews` 与只读合并 API（按来源优先级取黄金记录）。OpenAPI 224 路径 / 266 操作，全量 891 passed。
@@ -2700,7 +2701,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 | MCP builder profile | 通过人类 builder 会话或 `ontology:write_draft` 支持授权使用；API Key 仍映射 runtime profile，没有 builder scope | §5.13 交付状态、手册 09 |
 | Object Explorer | 支持 bar/line/pie 与对象集比较，不是自由 pivot 交叉表 | §11.8「Object Explorer 图表」、手册 06 |
 | OSDK | 生成版本绑定 ZIP 项目骨架；不负责发布到 npm/PyPI，也不提供订阅安装通道 | §11.8「完整 OSDK 包」、手册 09 |
-| markings/CBAC | 对象级与属性级执行；单元格级标记、以及沿关联对象/AI 输出的传播继承仍未做 | §11.8「markings/CBAC」、手册 03/04 |
+| markings/CBAC | ~~单元格级标记、沿关联对象/AI 输出的传播继承仍未做~~ ✅ 2026-12-10 已补：对象数据 `_cellMarkings` / `_cellClassification` 逐字段执行；关联对象在链接列表与跨关系聚合前过滤，语义索引排除敏感字段与单元格标记值，搜索结果按主体验证；剩余：沿多跳关系继承的自动传播策略（需显式声明） | §11.8「CBAC 传播与单元格级标记」、手册 03/04/09 |
 | 分支治理 | protected resources 已与分支合并/发布提案联动；跨 object/action/app/pipeline 的 Global Branching 仍未做 | §11.8「受保护资源 + 分支提案联动」、手册 03 |
 | 外部副作用 | 写回 outbox 有重试/DLQ/重放；外部系统副作用的自动撤回仍未做 | §11.8 N2 条目、手册 05 |
 
@@ -2712,7 +2713,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 
 | 阶段 | 目标 | 范围 | 退出条件 |
 |---|---|---|---|
-| **A. 已知边界完善** | 消除 §11.9 C 组中影响生产可用性的限制 | 按优先级逐轮：① CBAC 沿关联对象/AI 工具输出传播 + 单元格级标记；② 外部副作用自动撤回/补偿；③ API Key 的 `ontology:write_draft` builder scope；④ 语义索引增量重建；⑤ staged writes 只读预览；⑥ 多源视图黄金记录写回；⑦ 实体解析置信度模型；⑧ Object Explorer pivot；⑨ OSDK 正式分发通道；⑩ Global Branching。纯产品深度项（⑧–⑩）排在私有化必需项之后 | 每项有实现、PG/API 测试、手册与 §11.9 C 组状态更新 |
+| **A. 已知边界完善** | 消除 §11.9 C 组中影响生产可用性的限制 | 按优先级逐轮：① CBAC 沿关联对象/AI 工具输出传播 + 单元格级标记（✅ 2026-12-10）；② 外部副作用自动撤回/补偿；③ API Key 的 `ontology:write_draft` builder scope；④ 语义索引增量重建；⑤ staged writes 只读预览；⑥ 多源视图黄金记录写回；⑦ 实体解析置信度模型；⑧ Object Explorer pivot；⑨ OSDK 正式分发通道；⑩ Global Branching。纯产品深度项（⑧–⑩）排在私有化必需项之后 | 每项有实现、PG/API 测试、手册与 §11.9 C 组状态更新 |
 | **B. 单客户私有化生产可用** | 可交付、可运维、可恢复、可观测 | Helm/K8s 部署与 HA、容量规划、备份/恢复演练与灾备、Prometheus/Grafana 监控与告警路由、SLO/Runbook、生产认证与安全加固、升级与回滚手册、长稳（soak）验证 | 在私有化目标环境完成一次完整部署→恢复→升级→回滚演练；监控告警可用；Runbook 覆盖 10 个运维场景；三轮彩排仍全绿 |
 | **C. SaaS 化** | 多租户规模化与商业化 | 计费/用量配额、自定义域名、多区域与数据驻留、英文 i18n、移动端、无障碍、Marketplace/生态 | 在 A、B 完成后单独排期，不提前启动 |
 

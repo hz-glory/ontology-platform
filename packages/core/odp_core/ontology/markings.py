@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from odp_core.auth import Principal
 from odp_core.enums import MANAGER_ROLES, Role
+
+CELL_MARKINGS_KEY = "_cellMarkings"
+CELL_CLASSIFICATION_KEY = "_cellClassification"
+MASK_VALUE = "••••"
 
 CLASSIFICATION_RANK = {
     "public": 0,
@@ -71,3 +76,38 @@ def masked_properties(principal: Principal, config: dict[str, Any]) -> frozenset
         ):
             result.add(str(item["apiName"]))
     return frozenset(result)
+
+
+def mask_cell_data(
+    data: dict[str, Any], principal: Principal
+) -> tuple[dict[str, Any], frozenset[str]]:
+    """Apply cell-level classification/markings embedded in object data.
+
+    Reserved keys ``_cellMarkings`` and ``_cellClassification`` map property
+    names to per-value labels. They are themselves hidden from non-managers.
+    Returns the masked copy and the set of hidden property names.
+    """
+
+    result = copy.deepcopy(data)
+    if principal.roles & MANAGER_ROLES:
+        return result, frozenset()
+
+    markers = data.get(CELL_MARKINGS_KEY)
+    classifications = data.get(CELL_CLASSIFICATION_KEY)
+    hidden: set[str] = {CELL_MARKINGS_KEY, CELL_CLASSIFICATION_KEY}
+    result.pop(CELL_MARKINGS_KEY, None)
+    result.pop(CELL_CLASSIFICATION_KEY, None)
+
+    if isinstance(markers, dict):
+        for field, value in markers.items():
+            if isinstance(field, str) and not markings_allowed(principal, value):
+                hidden.add(field)
+                if field in result:
+                    result[field] = MASK_VALUE
+    if isinstance(classifications, dict):
+        for field, level in classifications.items():
+            if isinstance(field, str) and not classification_allowed(principal, level):
+                hidden.add(field)
+                if field in result:
+                    result[field] = MASK_VALUE
+    return result, frozenset(hidden)
