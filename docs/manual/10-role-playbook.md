@@ -59,7 +59,7 @@
 - **成员与组**：邀请成员（邮件令牌，7 天有效）、改角色、移除成员——移除会**立即撤销**其在本租户全部会话（[08](./08-auth-and-org.md)）。组用于动作执行与审批的组级门。
 - **项目**：创建（可选模板）、归档、设租户级项目数上限（[08](./08-auth-and-org.md)）。
 - **支持授权（Support Grant）**：给外部驻场工程师开限时、限权的项目访问；**Settings → 支持授权** 表单式创建 + 一键撤销（截图与细节见 [08](./08-auth-and-org.md#fde-支持授权support-grant)）。
-- **API Key**：给集成方发 key（scope 限 read/write/data:write），到期与撤销即时生效（[09](./09-api-and-mcp.md)）。
+- **API Key**：给集成方发 key（scope 限 read/write/data:write/ontology:write），到期与撤销即时生效（[09](./09-api-and-mcp.md)）。
 - **Webhook 订阅**：把 outbox 事件推到客户系统（主题过滤 + HMAC 签名 + 失败重试），密钥只显示一次（[09](./09-api-and-mcp.md#webhook-订阅p1)）。
 - **审计**：**Settings → 审计** 提供租户级审计中心——时间窗口（1h/24h/7d/30d/全部）、事件类型前缀、操作者、资源与项目过滤，展开看 before/after/metadata，并按当前筛选导出 CSV（[08](./08-auth-and-org.md#审计中心)）。对象详情页仍有对象级时间线；FDE 的每步操作都带 `grantId`，与人手操作可区分。
 
@@ -92,7 +92,7 @@
 
 - **交互式文档**：<http://localhost:8000/docs>（Swagger UI）——227 个路径 / 269 个操作全部可在线调试（[09](./09-api-and-mcp.md)）。
 - **开发者控制台**：Settings · 开发者（`/w/{tenant}/settings/developer`）——创建/撤销 API Key、复制 MCP 配置、导出 OpenAPI/本体 schema，并在线调用 `query_objects` 等工具验证权限（[09](./09-api-and-mcp.md)）。
-- **认证**：用户走 Bearer JWT；机器对机器走 `X-API-Key`（owner/admin 在开发者控制台签发，scope 限权）。**两种凭证不可混用**（同请求都带会 401）。三种 scope：`read`（只读）、`write`（写 + 动作）、`data:write`（Agent 数据录入：只写对象、不能执行动作）。scope 不足返回 403 `SCOPE_REQUIRED`。
+- **认证**：用户走 Bearer JWT；机器对机器走 `X-API-Key`（owner/admin 在开发者控制台签发，scope 限权）。**两种凭证不可混用**（同请求都带会 401）。四种 scope：`read`（只读）、`write`（写 + 动作）、`data:write`（Agent 数据录入：只写对象、不能执行动作）、`ontology:write`（builder：读写草稿并提交发布提案，不能发布）。scope 不足返回 403 `SCOPE_REQUIRED`。
 - **MCP**：Agent / LLM 客户端通过 MCP 工具服务（端口 8001）调用平台能力，走同一套动作契约与权限门（[09](./09-api-and-mcp.md)）。`create_object` / `update_object` 两个写工具带幂等键和乐观锁，适合 Agent 把数据录进本体。
 - **类型化 SDK**：`GET /projects/{id}/sdk?language=typescript|python` 生成客户端源码，`GET .../sdk/package?language=...` 下载版本绑定的 ZIP 包（含 manifest、README、可直接安装的项目骨架）；Ontology 概览页右上角也有下载入口。源码包含对象/动作输入类型与 list/get/execute/listLinks/runQuery 方法（[09](./09-api-and-mcp.md)）。
 - **函数与治理 API**：`GET/POST .../functions` 列出并只读调用命名函数，`POST .../functions/{name}/aggregate` 做自定义聚合；`POST .../scenarios/preview` 批量只读推演动作影响（[03](./03-ontology-modeling.md)）。

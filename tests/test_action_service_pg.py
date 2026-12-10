@@ -2300,6 +2300,127 @@ def _charge(project_context: ProjectContext, key: str) -> Any:
         )
 
 
+def test_compensation_emits_external_side_effect_withdrawal(
+    project_context: ProjectContext,
+) -> None:
+    _publish_actions(
+        project_context.project_id,
+        project_context.principal,
+        [
+            {
+                "apiName": "WithdrawCharge",
+                "displayName": "Charge with external side effect",
+                "status": "active",
+                "parameters": [
+                    {
+                        "name": "refund",
+                        "displayName": "Refund",
+                        "dataType": {"type": "objectRef", "objectType": "Refund"},
+                        "required": True,
+                    }
+                ],
+                "rules": [
+                    {
+                        "type": "modifyObject",
+                        "object": "$refund",
+                        "assignments": {"status": "approved"},
+                    }
+                ],
+                "sideEffects": [
+                    {
+                        "type": "event",
+                        "topic": "retail.charge.captured.test",
+                        "payload": {"refundId": "$refund.refundId"},
+                        "delivery": "outbox",
+                        "idempotencyKey": "withdraw-charge:$refund.refundId",
+                    }
+                ],
+                "permissions": {"execute": {"roles": ["owner"]}},
+                "governance": {
+                    "compensation": {"action": "WithdrawReverse", "mode": "manual"}
+                },
+            },
+            {
+                "apiName": "WithdrawReverse",
+                "displayName": "Reverse charge",
+                "status": "active",
+                "parameters": [
+                    {
+                        "name": "refund",
+                        "displayName": "Refund",
+                        "dataType": {"type": "objectRef", "objectType": "Refund"},
+                        "required": True,
+                    }
+                ],
+                "rules": [
+                    {
+                        "type": "modifyObject",
+                        "object": "$refund",
+                        "assignments": {"status": "reversed"},
+                    }
+                ],
+                "permissions": {"execute": {"roles": ["owner"]}},
+                "governance": {"riskTier": "low"},
+            },
+        ],
+    )
+    with _session() as session:
+        original = ActionService(session).execute(
+            project_context.project_id,
+            "WithdrawCharge",
+            {"refund": {"objectType": "Refund", "primaryKey": "RF-1"}},
+            project_context.principal,
+            idempotency_key="withdraw-charge-1",
+        )
+    assert original.status == "succeeded"
+    original_event = original.result["sideEffects"][0]["outboxEventId"]
+
+    with _session() as session:
+        compensation = ActionService(session).compensate_execution(
+            project_context.project_id,
+            original.id,
+            {},
+            project_context.principal,
+            idempotency_key="withdraw-reverse-1",
+            reason="customer returned the item",
+        )
+        assert compensation.status == "succeeded"
+        withdrawals = [
+            event
+            for event in session.scalars(
+                select(OutboxEvent).where(
+                    OutboxEvent.project_id == project_context.project_id,
+                    OutboxEvent.topic == "retail.charge.captured.test.withdraw",
+                )
+            ).all()
+        ]
+        assert len(withdrawals) == 1
+        assert withdrawals[0].payload["op"] == "withdraw"
+        assert withdrawals[0].payload["originalEventId"] == original_event
+        assert withdrawals[0].idempotency_key == f"withdraw:{original_event}"
+
+        # Re-running compensation reuses the same execution and does not duplicate.
+        ActionService(session).compensate_execution(
+            project_context.project_id,
+            original.id,
+            {},
+            project_context.principal,
+            idempotency_key="withdraw-reverse-1",
+            reason="customer returned the item",
+        )
+        assert (
+            len(
+                session.scalars(
+                    select(OutboxEvent).where(
+                        OutboxEvent.project_id == project_context.project_id,
+                        OutboxEvent.topic == "retail.charge.captured.test.withdraw",
+                    )
+                ).all()
+            )
+            == 1
+        )
+
+
 def test_compensation_executes_linked_action_with_audit_and_outbox(
     project_context: ProjectContext,
 ) -> None:

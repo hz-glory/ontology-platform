@@ -95,7 +95,7 @@ from odp_db.ontology_service import (
     OntologyServiceError,
     ProjectNotFound,
 )
-from odp_db.outbox_service import OutboxEventView
+from odp_db.outbox_service import OutboxEventView, emit_withdrawal_events
 from odp_db.semantic_index_jobs import enqueue_semantic_reindex
 
 _NUMERIC_PATTERN = re.compile(r"^-?\d+(?:\.\d+)?$")
@@ -1534,6 +1534,23 @@ class ActionService:
             compensation_reason=reason.strip() if reason else None,
         )
 
+        if result.status == ActionExecutionStatus.SUCCEEDED.value:
+            withdrawals = emit_withdrawal_events(
+                self.session,
+                project,
+                original.id,
+                original.result if isinstance(original.result, dict) else None,
+                result.id,
+                reason=reason,
+            )
+            if withdrawals:
+                compensating = self.session.get(ActionExecution, result.id)
+                if compensating is not None:
+                    compensating.result = {
+                        **(compensating.result or {}),
+                        "withdrawals": withdrawals,
+                    }
+                    self.session.commit()
         if result.status in {
             ActionExecutionStatus.PENDING_APPROVAL.value,
             ActionExecutionStatus.APPROVED.value,

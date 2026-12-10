@@ -2,9 +2,10 @@
 
 Unlike declared compensation (which runs a business-authored action), a revert
 reconstructs the pre-execution state of the objects and links an action edited
-and writes it back as a *new*, fully audited execution.  Side effects already
-delivered to external systems are not undone — matching the platform's
-compensation semantics.
+and writes it back as a *new*, fully audited execution. Declared side effects
+get one compensating ``<topic>.withdraw`` outbox event each (idempotent), so
+external systems can undo the original effect through the normal delivery /
+DLQ / replay path; an external consumer must implement the withdraw operation.
 
 A revert is only safe while the affected records still have the revision the
 original execution produced.  If anything else has edited them since, the
@@ -35,6 +36,7 @@ from odp_db.models import (
     Project,
 )
 from odp_db.object_service import ObjectService, ObjectView
+from odp_db.outbox_service import emit_withdrawal_events
 
 REVERT_ACTION_TYPE = "system:revert"
 _OBJECT_EVENTS = frozenset({"object.created", "object.updated", "object.archived"})
@@ -485,6 +487,18 @@ class RevertService:
         }
         if skipped_links:
             result["skipped"] = skipped_links
+        reason_value = request_payload.get("reason")
+        withdrawal_reason = reason_value if isinstance(reason_value, str) else None
+        withdrawals = emit_withdrawal_events(
+            self.session,
+            project,
+            execution.id,
+            execution.result if isinstance(execution.result, dict) else None,
+            revert_id,
+            reason=withdrawal_reason,
+        )
+        if withdrawals:
+            result["withdrawals"] = withdrawals
 
         revert_execution = ActionExecution(
             id=revert_id,

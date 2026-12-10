@@ -260,7 +260,8 @@ def _llms_document(endpoint: str) -> str:
             "- list_publish_proposals: List proposal statuses.",
             "",
             "Builder tools are listed only for builders or an active "
-            "`ontology:write_draft` support grant. There is deliberately no "
+            "`ontology:write_draft` support grant, or an API Key with the "
+            "`ontology:write` scope. There is deliberately no "
             "`publish` tool: the agent can propose changes but cannot publish them.",
             "",
             "Write tools are listed only when the caller's roles allow object writes. "

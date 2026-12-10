@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **外部副作用撤回 + API Key builder scope（2026-12-10，阶段 A 次轮）**：
+  - `emit_withdrawal_events` 在补偿执行成功与通用 revert 时，为每个声明副作用生成 `<topic>.withdraw` outbox 事件（含原事件 id、`op: withdraw`、原因、幂等键 `withdraw:<原事件id>`）；失败走既有重试/DLQ/重放，重复调用不重复生成。边界：外部消费方需实现 withdraw 端点，平台不承诺物理撤销对端已执行动作。
+  - API Key 新增 `ontology:write` scope（映射 `Role.BUILDER`，不含 owner/admin），可访问 MCP builder profile；原有 read/write/data:write 不获得草稿权限。
+  - **验证**：PG 端到端（补偿/revert 生成撤回事件、幂等）、scope 映射单测；全量 **899 passed**；ruff/mypy / schema 全绿。无新端点/页面，OpenAPI 保持 227/269，截图 95。
+  - **手册同步**：05 写回治理、09 最小权限与 MCP builder、10 角色手册、TUI `llms.txt` 说明、PRD §11.8/§11.9/§11.10 同步。
+
 - **CBAC 传播与单元格级标记（2026-12-10，阶段 A 首轮）**：
   - 核心 `markings` 增加 `_cellMarkings` / `_cellClassification` 保留键与 `mask_cell_data`；对象服务在写路径接受保留键，在详情/列表/导出/审计与派生计算前按调用方身份逐字段脱敏。
   - **关联传播**：`list_links` 与跨关系派生聚合在读取关联对象前做 `object_allowed` + 单元格脱敏过滤，避免通过链接或汇总值反推受限数据。
@@ -3012,6 +3018,7 @@ npm run build
 - [x] Object Explorer 图表（2026-12-09：配置生成图表/对象集比较 + 探索页截图 95 + 3 端点，全量 894 passed；主体功能缺口全部关闭）
 - [x] 完整三轮彩排验收（2026-12-09：3 轮 110/110 + 断网演练 + 四场景闭环 100%，证据存档）
 - [x] CBAC 传播与单元格级标记（2026-12-10：_cellMarkings/_cellClassification + 关联/派生/语义出口传播，全量 897 passed）
+- [x] 外部副作用撤回 + API Key builder scope（2026-12-10：<topic>.withdraw 幂等事件 + ontology:write scope，全量 899 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

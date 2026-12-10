@@ -17,7 +17,7 @@ from odp_api.schemas import ActionExecutionResponse
 from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
 from odp_db.action_service import ActionService
-from odp_db.models import ActionExecution, AuditEvent, ObjectRecord, Project, Tenant
+from odp_db.models import ActionExecution, AuditEvent, ObjectRecord, OutboxEvent, Project, Tenant
 from odp_db.object_service import ObjectService
 from odp_db.ontology_service import OntologyService
 from odp_db.revert_service import (
@@ -155,6 +155,15 @@ def test_revert_restores_before_state_and_records_execution(context: Context) ->
         )
         assert result["status"] == "succeeded"
         assert result["revertsExecutionId"] == str(original.id)
+        withdrawals = session.scalars(
+            select(OutboxEvent).where(
+                OutboxEvent.project_id == context.project_id,
+                OutboxEvent.topic == "retail.shipment.status_changed.withdraw",
+            )
+        ).all()
+        assert len(withdrawals) >= 1
+        assert withdrawals[0].payload["op"] == "withdraw"
+        assert withdrawals[0].payload["originalEventId"] == original.result["sideEffects"][0]["outboxEventId"]
         # The service view must satisfy the real API response model.
         ActionExecutionResponse(**result)
 

@@ -30,6 +30,9 @@ SCOPE_ROLES: dict[str, frozenset[Role]] = {
     # Action execution stays a ``write`` capability — see the
     # ``require_api_key_scope`` gates in object/action services.
     "data:write": frozenset({Role.OPERATOR, Role.VIEWER}),
+    # FDE automation key: can read/edit ontology drafts and submit publish
+    # proposals, but never publish (MANAGER_ROLES) — see §5.13 builder profile.
+    "ontology:write": frozenset({Role.BUILDER, Role.VIEWER}),
 }
 VALID_SCOPES = tuple(SCOPE_ROLES)
 

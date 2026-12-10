@@ -90,7 +90,7 @@ API Key 供 ERP / MES / CRM 等系统集成方以最小权限访问平台 REST A
 
 | 特性 | 说明 |
 | --- | --- |
-| **最小权限** | 三个作用域：`read`（视图者，只读）、`write`（操作者，写数据 + 发起动作，含 read）、`data:write`（Agent 数据录入专用：只写对象数据，不能发起动作）；不能提升为 owner/admin |
+| **最小权限** | 四个作用域：`read`（视图者，只读）、`write`（操作者，写数据 + 发起动作，含 read）、`data:write`（Agent 数据录入专用：只写对象数据，不能发起动作）、`ontology:write`（builder，读写本体草稿并提交发布提案，不能发布）；不能提升为 owner/admin |
 | **哈希存储** | 原始密钥 `odp_<40位十六进制>` **只在创建时返回一次**，之后仅显示前缀 `odp_xxxxxxxx` |
 | **治理一致** | 写路径的角色门、风险门、审批状态机与真人会话完全相同；每个请求记审计（actor 为 api key）；需要能力之外的写操作返回 403 `SCOPE_REQUIRED`（详情带 `requiredScopes`） |
 | **生命周期** | 可设置过期时间（`expiresAt`）；吊销即时生效（后续请求 401 `API_KEY_REVOKED`）；`lastUsedAt` 可识别僵尸密钥 |
@@ -254,7 +254,7 @@ assert hmac.compare_digest(expected, request.headers["X-ODP-Signature"])
 | 治理只读 | `get_action_execution`、`list_audit_events` | 查执行状态与审计轨迹 |
 | 数据录入 | `create_object`、`update_object` | 必填 `objectType`、属性 `data`、幂等键 `idempotencyKey`；更新另需 `primaryKey` 与 `expectedRevision` 乐观锁。与 REST 共用 service 层（角色门、校验、审计一致），写 `mcp.tool_called` 审计；`data:write` scope 的 API Key 可录数据但不能执行动作（需 `write`） |
 | 动作 | 每个启用的动作类型一个工具 | 名称取 `projections.mcp.toolName`，未配置时取动作 API 名的 snake_case（如 `approve_refund`）；仅 `projections.mcp.enabled=true` 的动作会暴露。提交后进入与人工完全相同的审批状态机——**Agent 没有审批工具，不能自批**（见 [05](./05-actions-governance.md)） |
-| Builder profile | `get_ontology_draft`、`update_ontology_draft`、`validate_ontology_draft`、`diff_ontology_draft`、`submit_publish_proposal`、`list_publish_proposals` | 仅 builder+ 角色或持 `ontology:write_draft` 支持授权的调用方可见。读写草稿、做 schema/语义/兼容性校验与 diff，并把草稿提交为**待客户审批的发布提案**；**没有 `publish` 工具**——Agent 可以改本体但不能自行发布 |
+| Builder profile | `get_ontology_draft`、`update_ontology_draft`、`validate_ontology_draft`、`diff_ontology_draft`、`submit_publish_proposal`、`list_publish_proposals` | 仅 builder+ 角色、持 `ontology:write` scope 的 API Key 或 `ontology:write_draft` 支持授权的调用方可见。读写草稿、做 schema/语义/兼容性校验与 diff，并把草稿提交为**待客户审批的发布提案**；**没有 `publish` 工具**——Agent 可以改本体但不能自行发布 |
 
 > 注意：`query_objects` 是**对象实例筛选工具**，不是 SQL 查询类型；SQL/聚合查询类型是独立的 REST 能力（见下节）。
 

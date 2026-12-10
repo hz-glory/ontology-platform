@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from odp_core.auth import Principal, require_role
 from odp_core.duration import parse_duration_seconds
 from odp_core.enums import BUILDER_ROLES, MEMBER_ROLES
+from odp_core.ids import uuid7
 from odp_core.settings import get_settings
 from odp_db.connection_config import ConnectionConfigError, engine_for_connection
 from odp_db.models import AuditEvent, Connection, OutboxEvent, Project
@@ -32,6 +33,7 @@ OUTBOX_STATUSES = frozenset({"pending", "succeeded", "failed", "dead"})
 _MAX_BACKOFF_SECONDS = 300.0
 _MIN_RETRY_DELAY_SECONDS = 0.001
 _MAX_RESPONSE_BYTES = 64 * 1024
+WITHDRAWAL_SUFFIX = ".withdraw"
 _POSTGRES_OPERATIONS = frozenset({"insert", "update", "upsert", "call"})
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
 
@@ -575,6 +577,70 @@ def deliver_event(
             retryable=False,
         )
     return _post_webhook(event, target, _delivery_body(event))
+
+
+def emit_withdrawal_events(
+    session: Session,
+    project: Project,
+    source_execution_id: uuid.UUID,
+    source_result: dict[str, Any] | None,
+    withdrawal_execution_id: uuid.UUID,
+    *,
+    reason: str | None = None,
+) -> list[dict[str, Any]]:
+    """Emit compensating withdrawal events for an execution's side effects.
+
+    Each declared side effect gets one ``<topic>.withdraw`` event carrying the
+    original event id. Idempotency keys make repeated compensation/revert calls
+    safe; delivery failures follow the normal retry/DLQ/replay path.
+    """
+
+    side_effects = (source_result or {}).get("sideEffects") or []
+    created: list[dict[str, Any]] = []
+    for effect in side_effects:
+        if not isinstance(effect, dict):
+            continue
+        original_id = effect.get("outboxEventId")
+        if not isinstance(original_id, str):
+            continue
+        key = f"withdraw:{original_id}"
+        existing = session.scalar(
+            select(OutboxEvent.id).where(
+                OutboxEvent.project_id == project.id,
+                OutboxEvent.idempotency_key == key,
+            )
+        )
+        if existing is not None:
+            continue
+        original_topic = str(effect.get("topic") or "action")
+        event = OutboxEvent(
+            id=uuid7(),
+            tenant_id=project.tenant_id,
+            project_id=project.id,
+            topic=f"{original_topic}{WITHDRAWAL_SUFFIX}"[:120],
+            payload={
+                "op": "withdraw",
+                "originalEventId": original_id,
+                "originalTopic": original_topic,
+                "sourceExecutionId": str(source_execution_id),
+                "withdrawalExecutionId": str(withdrawal_execution_id),
+                "reason": reason,
+            },
+            status="pending",
+            idempotency_key=key,
+        )
+        session.add(event)
+        created.append(
+            {
+                "originalEventId": original_id,
+                "topic": event.topic,
+                "idempotencyKey": key,
+                "outboxEventId": str(event.id),
+            }
+        )
+    if created:
+        session.flush()
+    return created
 
 
 class OutboxService:

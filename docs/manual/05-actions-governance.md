@@ -180,7 +180,7 @@ FDE 定义的**自动化**（`spec.automations`）会在条件命中时替你提
 | SLA 提醒/升级 | `APPROVAL_REMINDER_RATIO` / `APPROVAL_ESCALATION_RATIO` | 70% 提醒当前审批人，90% 升级给 owner/admin，100% 自动取消；每级一次，界面显示剩余时间与状态 badge |
 | 站内通知 | `approval.pending` / `.reminder` / `.escalated` / `.approved` / `.rejected` / `.cancelled` | 待办、临期、升级与结果都进通知中心，铃铛汇总未读 |
 | 审批委托 | Settings → 我的账号 → 审批委托 | 把审批决策权临时交给同租户 operator+ 成员；代理人出现在审批箱，投票与审计记录被代理人 |
-| 写回外部 | `effects[].delivery` | outbox 重试 + 死信重放 |
+| 写回外部 | `effects[].delivery` | outbox 重试 + 死信重放；补偿或撤销会为每个声明的副作用生成 `<topic>.withdraw` 事件（带原事件 id、`op: withdraw`、幂等键 `withdraw:<原事件id>`），外部消费方需实现撤回操作，失败仍走同一 DLQ/重放路径 |
 | 补偿 | `governance.compensation` | 成功执行后在窗口期内可从详情页发起；manual 模式必填原因，服务端二次校验，执行详情显示补偿链 |
 
 下一章：[06 业务应用](./06-business-apps.md)。
