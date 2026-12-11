@@ -285,6 +285,46 @@ def test_protected_resource_merge_requires_review(context: Context) -> None:
         assert approved.status == "approved"
 
 
+def test_global_branch_plan_covers_all_collections(context: Context) -> None:
+    pid = context.project_id
+    principal = context.principal
+    with _session() as session:
+        service = OntologyBranchService(session)
+        branch = service.create_branch(pid, "Global review", principal)
+        draft = service.get_draft(pid, branch["id"], principal)
+        pack = copy.deepcopy(draft["schema"])
+        next(
+            item for item in pack["spec"]["objectTypes"] if item["apiName"] == "Order"
+        )["displayName"] = "Global Order"
+        pack["spec"]["explorerCharts"] = [
+            {
+                "apiName": "orderStatus",
+                "displayName": "Order status",
+                "objectType": "Order",
+                "kind": "bar",
+                "groupBy": "status",
+                "metric": {"function": "count"},
+            }
+        ]
+        service.put_draft(pid, branch["id"], pack, draft["revision"], principal)
+
+        plan = service.global_plan(pid, branch["id"], principal)
+        assert plan["canMerge"]
+        entries = {
+            (item["collection"], item["apiName"], item["status"])
+            for items in plan["collections"].values()
+            for item in items
+        }
+        assert ("objectTypes", "Order", "branch_added") in entries or (
+            "objectTypes", "Order", "applied"
+        ) in entries
+        assert ("explorerCharts", "orderStatus", "branch_added") in entries
+
+        merge_plan = service.plan_merge(pid, branch["id"], principal)
+        assert "globalResources" in merge_plan
+        assert "explorerCharts" in merge_plan["globalResources"]["collections"]
+
+
 def test_discard_branch(context: Context) -> None:
     with _session() as session:
         service = OntologyBranchService(session)

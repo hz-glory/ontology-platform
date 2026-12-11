@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **Global Branching（2026-12-11，阶段 A 十轮，阶段 A 收口）**：
+  - 新增跨资源分支审阅：`global_resource_map` / `plan_global_resources` 覆盖对象类型、动作、查询、对象视图、自动化、探索图表/比较/pivot、实体解析、受保护资源、多源视图；逐集合标记 `branch_added` / `branch_removed` / `main_added` / `main_removed` / `applied` / `conflict`。
+  - `GET .../branches/{branchId}/global-plan` 与 `merge-plan.globalResources` 提供全局合并视图；与既有冲突策略、受保护资源审批联动复用同一分支流程。
+  - **验证**：核心计划单测（跨集合变更 + 冲突）、PG 分支审阅、API 端点；全量 **907 passed**；ruff/mypy / schema 全绿。OpenAPI **233/276**，无新页面，截图 96。
+  - **手册同步**：03 分支节补全局资源视图与端点，09/10/README 计数、PRD §11.8/§11.9/§11.10 与 PROGRESS 同步。**阶段 A（已知实现边界完善）全部完成。**
+
 - **OSDK 正式分发（2026-12-11，阶段 A 九轮）**：
   - SDK ZIP 升级为 registry-ready：TypeScript 带 `build` / `prepublishOnly` / `dist` 输出，Python 带 `readme`、`py.typed`；保持 manifest/README 与本体版本绑定。
   - 生成端点支持 `version` 固定到任一已发布版本；新增 `GET /sdk/versions`、`GET /sdk/distribution`（registry、sha256、安装命令）与 `GET/POST /sdk/subscriptions`（版本订阅写审计）。平台不代为上传 npm/PyPI。
@@ -3054,6 +3060,7 @@ npm run build
 - [x] 实体解析置信度模型（2026-12-11：逐字段权重 + 来源优先级加成 + confidenceDetails，全量 901 passed）
 - [x] Object Explorer pivot（2026-12-11：配置化交叉表 + 探索页截图 96，全量 902 passed）
 - [x] OSDK 正式分发（2026-12-11：registry-ready 包 + 版本固定 + distribution + 订阅，全量 903 passed）
+- [x] Global Branching（2026-12-11：跨资源分支审阅 + 冲突标记，全量 907 passed；阶段 A 收口）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

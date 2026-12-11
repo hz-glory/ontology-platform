@@ -458,7 +458,8 @@ FDE 可从任意**已发布版本**拉出工作分支，在分支上独立编辑
 
 - **分支生命周期**：`active` → `merged` / `discarded`；每个分支有独立 revision，写入时用 `If-Match` 防并发覆盖。
 - **冲突策略**：`safe`（有冲突拒绝合并）、`branch-wins`（冲突以分支为准）、`main-wins`（冲突以主线为准）。
-- **API**：`GET/POST /api/v1/projects/{id}/ontology/branches`；`GET /.../branches/{branchId}/draft`、`PUT .../draft`（If-Match）；`POST .../validate`；`GET .../merge-plan?strategy=...`；`POST .../merge`（If-Match 主 draft revision）；`DELETE .../{branchId}`。
+- **全局资源视图**：分支快照覆盖对象类型、动作、查询、对象视图、自动化、探索面板、实体解析、受保护资源与多源视图；`GET .../branches/{branchId}/global-plan` 逐集合列出 `branch_added` / `branch_removed` / `main_added` / `main_removed` / `applied` / `conflict`，`merge-plan` 也带同一份 `globalResources` 摘要。这让 FDE 在合并前能跨资源审阅，而不是只看对象字段 diff。
+- **API**：`GET/POST /api/v1/projects/{id}/ontology/branches`；`GET /.../branches/{branchId}/draft`、`PUT .../draft`（If-Match）；`POST .../validate`；`GET .../merge-plan?strategy=...`；`GET .../branches/{branchId}/global-plan`；`POST .../merge`（If-Match 主 draft revision）；`DELETE .../{branchId}`。
 - **合并后仍需发布**：分支合并只更新主 draft，数据兼容性校验、客户确认与 `publish` 走既有发布流程。
 - **受保护资源联动**：pack 的 `spec.protectedResources` 可声明关键对象/动作/查询/视图/自动化及 `requiredRoles` / `requiredGroups` / `minApprovals`。合并计划会列出命中的保护项；若分支改动了受保护资源，必须先由有权限的审批人以 `POST .../branches/{branchId}/protected-review` 留痕（按分支 revision 记录，支持多人门槛），否则合并返回 `PROTECTED_REVIEW_REQUIRED`。
 

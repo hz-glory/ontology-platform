@@ -93,6 +93,19 @@ class FakeBranchService:
     def discard_branch(self, *args: Any, **kwargs: Any) -> None:
         return None
 
+    def global_plan(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {
+            "branchId": str(BRANCH_ID),
+            "branchRevision": 1,
+            "canMerge": True,
+            "collections": {
+                "objectTypes": [
+                    {"collection": "objectTypes", "apiName": "Order", "status": "branch_added"}
+                ]
+            },
+            "conflicts": [],
+        }
+
     def approve_protected_merge(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         return {
             "branchId": str(BRANCH_ID),
@@ -180,6 +193,16 @@ def test_revert_endpoints(client: TestClient) -> None:
     assert reverted.status_code == 200
     assert reverted.json()["actionType"] == "system:revert"
     assert reverted.json()["revertsExecutionId"] == str(EXECUTION_ID)
+
+
+def test_branch_global_plan_endpoint(client: TestClient) -> None:
+    app.dependency_overrides[get_ontology_branch_service] = lambda: FakeBranchService()
+    response = client.get(
+        f"/api/v1/projects/{PROJECT_ID}/ontology/branches/{BRANCH_ID}/global-plan"
+    )
+    assert response.status_code == 200
+    assert response.json()["canMerge"] is True
+    assert "objectTypes" in response.json()["collections"]
 
 
 def test_branch_protected_review_endpoint(client: TestClient) -> None:

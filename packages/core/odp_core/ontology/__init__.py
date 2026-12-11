@@ -10,6 +10,7 @@ from .diff import (
     diff_packs,
 )
 from .formatting import format_display_values
+from .global_branching import global_resource_map, plan_global_resources
 from .loader import load_document, load_json_schema, validate_schema
 from .markings import (
     CELL_CLASSIFICATION_KEY,
@@ -81,6 +82,8 @@ __all__ = [
     "resolved_value_type_config",
     "CELL_CLASSIFICATION_KEY",
     "CELL_MARKINGS_KEY",
+    "global_resource_map",
+    "plan_global_resources",
     "classification_allowed",
     "mask_cell_data",
     "masked_properties",

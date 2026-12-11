@@ -22,6 +22,7 @@ from odp_core.auth import Principal, require_role
 from odp_core.enums import BUILDER_ROLES, MANAGER_ROLES, MEMBER_ROLES
 from odp_core.ids import uuid7
 from odp_core.ontology.branching import MergePlan, MergeStrategy, plan_merge
+from odp_core.ontology.global_branching import plan_global_resources
 from odp_core.ontology.protected_resources import protected_changes
 from odp_db.models import AuditEvent, OntologyBranch, OntologyVersion, Project
 from odp_db.ontology_service import (
@@ -385,9 +386,29 @@ class OntologyBranchService:
                 "protectedResources": protected_changes(
                     base.schema_json, plan.merged_pack
                 ),
+                "globalResources": plan_global_resources(
+                    base.schema_json, main_draft.schema_json, branch.schema_json
+                ),
             }
         )
         return payload
+
+    def global_plan(
+        self, project_id: uuid.UUID, branch_id: uuid.UUID, principal: Principal
+    ) -> dict[str, Any]:
+        """Cross-resource branch review: every ontology-defined asset, all at once."""
+
+        require_role(principal, MEMBER_ROLES)
+        branch = self._branch(project_id, branch_id, principal)
+        base = self._ontology.get_version(project_id, branch.base_version, principal)
+        main_draft = self._ontology.get_draft(project_id, principal)
+        return {
+            "branchId": str(branch.id),
+            "branchRevision": branch.revision,
+            **plan_global_resources(
+                base.schema_json, main_draft.schema_json, branch.schema_json
+            ),
+        }
 
     def _build_plan(
         self,

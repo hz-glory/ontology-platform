@@ -162,6 +162,16 @@ def discard_branch(
     service.discard_branch(project_id, branch_id, principal)
 
 
+@router.get("/projects/{project_id}/ontology/branches/{branch_id}/global-plan")
+def branch_global_plan(
+    project_id: UUID,
+    branch_id: UUID,
+    principal: PrincipalDep,
+    service: OntologyBranchServiceDep,
+) -> dict[str, Any]:
+    return service.global_plan(project_id, branch_id, principal)
+
+
 @router.post("/projects/{project_id}/ontology/branches/{branch_id}/protected-review")
 def approve_branch_protected_resources(
     project_id: UUID,
