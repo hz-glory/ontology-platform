@@ -55,6 +55,13 @@ ingress:
 storage:
   importClaimName: odp-imports
   importSize: 20Gi
+  backupClaimName: odp-backups
+  backupSize: 100Gi
+
+backup:
+  enabled: true
+  schedule: "0 2 * * *"
+  retentionDays: 30
 
 observability:
   logLevel: INFO

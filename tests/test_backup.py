@@ -9,7 +9,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from packages.ops.backup import backup_name, list_backups, restore_backup, run_backup
+from packages.ops.backup import (
+    backup_name,
+    backup_storage,
+    list_backups,
+    restore_backup,
+    run_backup,
+    verify_backup,
+)
 
 
 def test_backup_name_is_sorted_and_unique() -> None:
@@ -54,3 +61,37 @@ def test_restore_verifies_database(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
     stats = restore_backup(dump, "postgresql://postgres@localhost/odp_test")
     assert stats["objects"] == 9
+
+
+def test_backup_includes_storage_archive_and_checksum(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    storage = tmp_path / "imports"
+    storage.mkdir()
+    (storage / "batch.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    monkeypatch.setattr(
+        "packages.ops.backup.verify_database",
+        lambda _: {"tenants": 1, "objects": 7, "published": 1},
+    )
+    monkeypatch.setattr("packages.ops.backup._pg_bin", lambda _: "pg_dump")
+    monkeypatch.setattr("packages.ops.backup._run_command", _fake_pg_dump)
+
+    result = run_backup(
+        "postgresql://postgres@localhost/odp_test",
+        tmp_path / "backups",
+        now=datetime(2026, 11, 24, 13, 0, tzinfo=UTC),
+        storage_dir=storage,
+    )
+    manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["dumpSha256"]
+    assert manifest["storage"]["files"] == 1
+    verified = verify_backup(result.manifest_path, tmp_path / "backups")
+    assert verified["dumpIntegrity"] == "ok"
+    assert verified["storageIntegrity"] == "ok"
+
+
+def test_backup_storage_absent_is_reported(tmp_path: Path) -> None:
+    result = backup_storage(tmp_path / "missing", tmp_path, "odp-test")
+    assert result is not None
+    assert result["files"] == 0
+    assert result["path"] is None

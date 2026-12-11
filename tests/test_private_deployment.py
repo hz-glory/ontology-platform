@@ -37,6 +37,7 @@ def test_all_core_manifests_are_rendered() -> None:
     assert "PodDisruptionBudget" in kinds
     assert "HorizontalPodAutoscaler" in kinds
     assert "Ingress" in kinds
+    assert "CronJob" in kinds
 
 
 def test_workloads_are_ha_and_rolling() -> None:

@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **备份与恢复演练（2026-12-11，阶段 B 次轮）**：
+  - `packages/ops/backup.py` 扩展为 DB dump + 导入/对象存储目录 tar.gz 双备份，manifest 记录 dump/存档 sha256；新增 `verify_backup` 一致性校验。
+  - 新增 `scripts/restore_drill.py` 与 `make restore-drill`：备份 → 校验 → 恢复到 `ODP_DRILL_DATABASE_URL` 临时库 → 计数比对 → 输出 RPO/RTO 报告到 `var/drills/`；拒绝源库当演练目标。
+  - K8s 渲染新增 `03-backup.yaml` CronJob（默认每日 02:00、Forbid、挂 imports 与 backups PVC）。
+  - **验证**：备份/存储归档/校验单测 + CronJob 清单检查；全量 **914 passed**；ruff/mypy（181 files）/ schema 全绿。无新 REST 端点/页面，OpenAPI 233/276。
+  - **手册同步**：11 章补备份、恢复、演练与目标；PRD §11.10 B 行更新。
+
 - **私有化部署与 HA 基座（2026-12-11，阶段 B 首轮）**：
   - 新增 `deploy/private/values.yaml` 与 `scripts/render_private_deployment.py`（`make private-render` / `make private-validate`），确定性渲染 Namespace、ConfigMap/ServiceAccount、迁移 Job、四组 Deployment、Service、PDB、HPA、Ingress，无需本地 Helm。
   - HA 基线：api/worker/mcp/web 各 2 副本、RollingUpdate `maxUnavailable: 0`、readiness/liveness、资源 requests/limits、非 root、拓扑打散、PDB `minAvailable: 1`、HPA 2–6；数据库与签名密钥走 K8s Secret。
@@ -3069,6 +3076,7 @@ npm run build
 - [x] OSDK 正式分发（2026-12-11：registry-ready 包 + 版本固定 + distribution + 订阅，全量 903 passed）
 - [x] Global Branching（2026-12-11：跨资源分支审阅 + 冲突标记，全量 907 passed；阶段 A 收口）
 - [x] 私有化部署与 HA 基座（2026-12-11：K8s 清单渲染 + HA 基线 + 部署手册，全量 912 passed；阶段 B 启动）
+- [x] 备份与恢复演练（2026-12-11：DB+存储双备份、校验、RPO/RTO 报告、CronJob，全量 914 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

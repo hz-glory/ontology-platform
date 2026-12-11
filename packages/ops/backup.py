@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
+import tarfile
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -78,11 +80,80 @@ def verify_database(database_url: str) -> dict[str, int]:
     return {"tenants": tenants, "objects": objects, "published": published}
 
 
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def backup_storage(
+    storage_dir: Path | str | None,
+    output_dir: Path | str,
+    name: str,
+) -> dict[str, Any] | None:
+    """Archive the import/object-storage directory alongside the DB dump."""
+
+    if storage_dir is None:
+        return None
+    source = Path(storage_dir)
+    target_dir = Path(output_dir)
+    if not source.exists():
+        return {"path": None, "files": 0, "bytes": 0, "reason": "storage directory absent"}
+    archive = target_dir / f"{name}-storage.tar.gz"
+    files = [path for path in source.rglob("*") if path.is_file()]
+    with tarfile.open(archive, "w:gz") as bundle:
+        for path in files:
+            bundle.add(path, arcname=str(path.relative_to(source)))
+    return {
+        "path": archive.name,
+        "files": len(files),
+        "bytes": archive.stat().st_size,
+        "sha256": _sha256(archive),
+    }
+
+
+def verify_backup(
+    manifest_path: Path | str, output_dir: Path | str = DEFAULT_BACKUP_DIR
+) -> dict[str, Any]:
+    """Verify that a backup manifest's artifacts still exist and match hashes."""
+
+    manifest_file = Path(manifest_path)
+    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    target_dir = Path(output_dir)
+    dump = target_dir / str(manifest["dump"])
+    if not dump.is_file():
+        raise FileNotFoundError(dump)
+    result: dict[str, Any] = {
+        "name": manifest.get("name"),
+        "dump": dump.name,
+        "bytes": dump.stat().st_size,
+        "dumpIntegrity": "unverified",
+        "storageIntegrity": "not-applicable",
+    }
+    expected = manifest.get("dumpSha256")
+    if expected:
+        actual = _sha256(dump)
+        result["dumpIntegrity"] = "ok" if actual == expected else "mismatch"
+        if actual != expected:
+            raise RuntimeError("backup dump checksum mismatch")
+    storage = manifest.get("storage")
+    if isinstance(storage, dict) and storage.get("path"):
+        archive = target_dir / str(storage["path"])
+        if not archive.is_file() or _sha256(archive) != storage.get("sha256"):
+            result["storageIntegrity"] = "mismatch"
+            raise RuntimeError("storage backup checksum mismatch")
+        result["storageIntegrity"] = "ok"
+    return result
+
+
 def run_backup(
     database_url: str,
     output_dir: Path | str = DEFAULT_BACKUP_DIR,
     *,
     now: datetime | None = None,
+    storage_dir: Path | str | None = None,
 ) -> BackupResult:
     """Create a custom-format pg_dump plus a small JSON manifest."""
 
@@ -105,6 +176,8 @@ def run_backup(
         "createdAt": (now or datetime.now(UTC)).isoformat(),
         "dump": dump_path.name,
         "bytes": dump_path.stat().st_size,
+        "dumpSha256": _sha256(dump_path),
+        "storage": backup_storage(storage_dir, target_dir, name),
         "database": "redacted",
         "stats": stats,
     }

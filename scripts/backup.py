@@ -21,7 +21,8 @@ def main() -> None:
     # psycopg accepts both URL forms with driver prefix; pg_dump does not.
     pg_url = database_url.replace("postgresql+psycopg://", "postgresql://")
     output_dir = Path(os.environ.get("ODP_BACKUP_DIR", str(ROOT / "var" / "backups")))
-    result = run_backup(pg_url, output_dir)
+    storage_dir = os.environ.get("ODP_STORAGE_DIR")
+    result = run_backup(pg_url, output_dir, storage_dir=storage_dir)
     print(
         json.dumps(
             {

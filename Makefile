@@ -88,10 +88,9 @@ restore: ## Restore a backup dump (usage: make restore FILE=var/backups/odp-...d
 	@test -n "$(FILE)" || (echo 'usage: make restore FILE=<dump>' && exit 1)
 	uv run python scripts/restore.py "$(FILE)"
 
-restore-drill: ## Backup then restore into DATABASE_URL scratch DB and smoke-check
-	@test -n "$(DATABASE_URL)" || (echo 'DATABASE_URL must point to a scratch database' && exit 1)
-	uv run python scripts/backup.py
-	@DUMP=$$(ls -1t var/backups/*.dump | head -1) && test -n "$$DUMP" && uv run python scripts/restore.py "$$DUMP"
+restore-drill: ## Backup -> restore into ODP_DRILL_DATABASE_URL -> RPO/RTO report
+	@test -n "$(ODP_DRILL_DATABASE_URL)" || (echo 'ODP_DRILL_DATABASE_URL must point to a scratch database' && exit 1)
+	uv run python scripts/restore_drill.py
 
 test: ## Run Python tests
 	uv run pytest

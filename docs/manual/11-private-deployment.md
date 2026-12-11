@@ -61,8 +61,16 @@ kubectl apply -f deploy/generated/30-ingress.yaml
 3. 观察 `kubectl -n odp rollout status deployment/odp-api` 等四个工作负载；任一失败可用 `kubectl -n odp rollout undo deployment/<name>` 回滚镜像。
 4. 若新版本带数据库迁移，镜像回滚前需先按迁移回滚说明处理数据库（备份恢复章节补齐后给出一键流程）。
 
+## 备份与恢复演练
+
+- **自动备份**：渲染出的 `03-backup.yaml` 是 CronJob（默认每天 02:00，`concurrencyPolicy: Forbid`），在 Pod 内执行 `scripts/backup.py`：pg_dump 生成自定义格式 dump，并把导入/对象存储目录打包为 `*-storage.tar.gz`；manifest 记录对象数、租户数、dump 与存档的 sha256。
+- **手工备份**：`make backup`（可用 `ODP_BACKUP_DIR`、`ODP_STORAGE_DIR` 指向备份目录与存储目录），产物在 `var/backups/`；`verify_backup` 可随时校验哈希一致性。
+- **恢复**：`make restore FILE=var/backups/odp-....dump`（目标库由 `DATABASE_URL` 指定）。恢复后自动跑 `verify_database`（租户/对象/已发布本体版本计数）。
+- **演练**：`ODP_DRILL_DATABASE_URL=<临时库> make restore-drill` 会备份 → 校验 → 恢复到临时库 → 比对计数 → 写 `var/drills/restore-<时间>.json`，报告含 `rpoSeconds`（本次为 0，备份刚生成）与 `rtoSeconds`（实际恢复耗时）。脚本拒绝把源库当演练目标。
+- **目标**：生产建议每日全量备份、保留 30 天，RPO ≤ 24h；演练 RTO 以实际报告为准，首次上线应记录基线。灾备时将备份文件复制到异地对象存储，恢复流程相同。
+
 ## 当前边界
 
 - 外部 PostgreSQL 自身的高可用由客户基础设施负责；平台清单不包含 StatefulSet。
-- 备份/恢复演练、监控告警、SLO 与 Runbook 尚未纳入本章，属于阶段 B 后续轮次。
+- 监控告警、SLO 与 Runbook 尚未纳入本章，属于阶段 B 后续轮次。
 - Ingress 假设 `nginx` IngressClass 与 TLS Secret 已存在。

@@ -224,8 +224,75 @@ def render(values: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
         "01-config": [sa, config],
         "02-migrate": [migration],
         "10-workloads": [_deployment(values, c) for c in ("api", "worker", "mcp", "web")],
-        "20-services": services,
     }
+    if values.get("backup", {}).get("enabled"):
+        backup_env = _env(values, "worker") + [
+            {"name": "ODP_BACKUP_DIR", "value": "/var/backups"},
+            {
+                "name": "ODP_STORAGE_DIR",
+                "value": str(values["settings"]["importStorageDir"]),
+            },
+        ]
+        docs["03-backup"] = [
+            {
+                "apiVersion": "batch/v1",
+                "kind": "CronJob",
+                "metadata": {
+                    "name": "odp-backup",
+                    "namespace": ns,
+                    "labels": labels(values, "backup"),
+                },
+                "spec": {
+                    "schedule": str(values["backup"]["schedule"]),
+                    "concurrencyPolicy": "Forbid",
+                    "successfulJobsHistoryLimit": 3,
+                    "failedJobsHistoryLimit": 3,
+                    "jobTemplate": {
+                        "spec": {
+                            "backoffLimit": 2,
+                            "template": {
+                                "metadata": {"labels": labels(values, "backup")},
+                                "spec": {
+                                    "serviceAccountName": "odp-core",
+                                    "restartPolicy": "Never",
+                                    "containers": [
+                                        {
+                                            "name": "backup",
+                                            "image": str(values["image"]["python"]),
+                                            "imagePullPolicy": str(values["image"]["pullPolicy"]),
+                                            "command": ["python", "scripts/backup.py"],
+                                            "env": backup_env,
+                                            "volumeMounts": [
+                                                {
+                                                    "name": "imports",
+                                                    "mountPath": str(values["settings"]["importStorageDir"]),
+                                                },
+                                                {"name": "backups", "mountPath": "/var/backups"},
+                                            ],
+                                        }
+                                    ],
+                                    "volumes": [
+                                        {
+                                            "name": "imports",
+                                            "persistentVolumeClaim": {
+                                                "claimName": values["storage"]["importClaimName"]
+                                            },
+                                        },
+                                        {
+                                            "name": "backups",
+                                            "persistentVolumeClaim": {
+                                                "claimName": values["storage"]["backupClaimName"]
+                                            },
+                                        },
+                                    ],
+                                },
+                            },
+                        },
+                    },
+                },
+            }
+        ]
+    docs["20-services"] = services
     if values.get("podDisruptionBudget", {}).get("enabled"):
         pdbs = []
         for component in ("api", "mcp", "web"):
