@@ -312,6 +312,17 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                     path="spec.entityResolutions",
                 )
             )
+        if isinstance(resolution.get("sourcePriorityBonus"), (int, float)) and not isinstance(
+            resolution.get("sourcePriority"), list
+        ):
+            issues.append(
+                _issue(
+                    stage,
+                    "ENTITY_RESOLUTION_PRIORITY_REQUIRED",
+                    f"entityResolution {resolution_name}: sourcePriorityBonus requires sourcePriority",
+                    path="spec.entityResolutions",
+                )
+            )
         if resolution.get("autoMerge") is True and resolution.get("strategy") != "sourcePriority":
             issues.append(
                 _issue(
@@ -324,6 +335,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         for field_name in [
             *(resolution.get("confidenceFields") or []),
             *(resolution.get("goldenFields") or []),
+            *(resolution.get("confidenceWeights") or {}).keys(),
         ]:
             if isinstance(field_name, str) and field_name not in allowed:
                 issues.append(

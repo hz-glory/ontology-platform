@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **实体解析置信度模型（2026-12-11，阶段 A 五轮）**：
+  - `entityResolution` 新增 `confidenceWeights`（逐字段权重，默认 1.0）与 `sourcePriorityBonus`（survivor 来自最高优先级来源时追加、封顶 1.0）；置信度改为加权字段一致度，并输出 `confidenceDetails`（field / weight / agreement / expected）逐字段解释。`confidenceThreshold` 仍控制自动合并门槛。
+  - 发布时校验权重字段存在、`sourcePriorityBonus` 需配 `sourcePriority`。
+  - **验证**：PG 端到端（低置信度被门槛拦截、对齐字段后自动合并、goldenFields 回填）、发布校验；全量 **901 passed**；ruff/mypy / schema 全绿。无新端点/页面，OpenAPI 228/270，截图 95。
+  - **手册同步**：07 实体解析节补权重/加成/解释字段说明；PRD §11.8/§11.9/§11.10 与 PROGRESS 同步。
+
 - **staged writes 预览 + 多源黄金记录写回（2026-12-10，阶段 A 四轮）**：
   - `_simulate_impact` 改为按规则顺序惰性展开函数规则并维护虚拟暂存区，`$staged` 引用可在只读预览中参与计算，返回字段级 before/after；预览不落库、不写审计/outbox。
   - `MultiSourceViewService.write_back`（owner/admin）新增 `POST .../multi-source-views/{name}/write-back`：按 `matchKeys` 更新/创建目标对象，过滤目标类型不允许的字段与主键，走对象写入的校验、revision、审计、幂等与索引入队；返回 created/updated/skipped/errors。
@@ -3033,6 +3039,7 @@ npm run build
 - [x] 外部副作用撤回 + API Key builder scope（2026-12-10：<topic>.withdraw 幂等事件 + ontology:write scope，全量 899 passed）
 - [x] 语义索引增量重建（2026-12-10：单对象 upsert/删除 job + 批量整类型重建，全量 900 passed）
 - [x] staged writes 预览 + 多源黄金记录写回（2026-12-10：$staged 预览 + write-back 端点，全量 901 passed）
+- [x] 实体解析置信度模型（2026-12-11：逐字段权重 + 来源优先级加成 + confidenceDetails，全量 901 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

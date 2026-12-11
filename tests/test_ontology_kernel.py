@@ -236,6 +236,8 @@ def test_entity_resolutions_validate_references() -> None:
             "sourceProperty": "name",
             "sourcePriority": ["ERP", "MES"],
             "confidenceFields": ["status"],
+            "confidenceWeights": {"status": 1.0, "name": 0.0},
+            "sourcePriorityBonus": 0.2,
             "goldenFields": ["riskTier"],
             "confidenceThreshold": 0.7,
             "autoMerge": True,
@@ -253,6 +255,12 @@ def test_entity_resolutions_validate_references() -> None:
     bad_field["spec"]["entityResolutions"][0]["goldenFields"] = ["missing"]
     assert "ENTITY_RESOLUTION_FIELD_NOT_FOUND" in issue_codes(
         validate_pack_document(bad_field)
+    )
+
+    bad_weight = copy.deepcopy(survivorship)
+    bad_weight["spec"]["entityResolutions"][0]["confidenceWeights"] = {"missing": 1.0}
+    assert "ENTITY_RESOLUTION_FIELD_NOT_FOUND" in issue_codes(
+        validate_pack_document(bad_weight)
     )
 
 

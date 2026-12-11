@@ -77,7 +77,7 @@ spec:
 ```
 
 - `strategy: manual` 时由人工裁决；`sourcePriority` 时按 `sourcePriority` 数组顺序选高优先级来源为 survivor（同优先级取字段更完整者，再按主键排序）。
-- `confidenceFields` 比较各成员的同名属性值，置信度 = 一致字段占比；`confidenceThreshold`（默认 0.8）决定自动合并门槛。`goldenFields` 从按优先级排序的成员中逐字段取第一个非空值写入 survivor，写 `entity.golden_record` 审计（含 before/after 与 revision 递增）。
+- `confidenceFields` 列出参与打分的字段；`confidenceWeights` 可逐字段设置权重（默认 1.0），字段得分 = 权重 × 与该组 survivor 取值一致的成员占比，按权重加权平均。`sourcePriorityBonus` 在 survivor 来自最高优先级来源时追加（0–1，封顶 1.0）。`confidenceThreshold`（默认 0.8）决定自动合并门槛。调查结果的 `confidenceDetails` 逐字段给出 `field` / `weight` / `agreement` / `expected`，可解释分数来源。`goldenFields` 从按优先级排序的成员中逐字段取第一个非空值写入 survivor，写 `entity.golden_record` 审计（含 before/after 与 revision 递增）。
 - `GET /api/v1/projects/{id}/entity-resolution` 列出规则；`GET .../{name}/duplicates` 返回按 matchKeys 分组的重复对象，含来源、完整度、`suggestedSurvivor`、`confidence` 与 `goldenRecord`。
 - `POST .../{name}/merge` 由 owner/admin 指定 `survivor` 与 `duplicates`（`survivor` 可省略，改由来源优先级自动选）：其余对象走既有软归档路径（幂等键 `merge:<rule>:<survivor>:<pk>`），并写 `entity.resolved` 审计。合并不物理删除，误合可通过归档恢复撤销。
 - `POST .../{name}/auto-merge` 对 `autoMerge: true` 的规则批量裁决置信度达标的组；worker 每 30 秒巡检一次。自动合并写 `entity.auto_merged` 审计（含 survivor、confidence、strategy），同样可经归档恢复撤销。

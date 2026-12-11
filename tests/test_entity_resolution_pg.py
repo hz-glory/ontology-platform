@@ -162,7 +162,9 @@ def test_source_priority_survivorship_and_auto_merge(context: Context) -> None:
                 "strategy": "sourcePriority",
                 "sourcePriority": ["ERP", "MES"],
                 "confidenceFields": ["status"],
-                "confidenceThreshold": 0.5,
+                "confidenceWeights": {"status": 1.0, "name": 0.0},
+                "sourcePriorityBonus": 0.2,
+                "confidenceThreshold": 0.8,
                 "goldenFields": ["leadTimeDays"],
                 "autoMerge": True,
             }
@@ -171,7 +173,10 @@ def test_source_priority_survivorship_and_auto_merge(context: Context) -> None:
         ontology.publish(pid, updated.revision, principal)
 
         objects = ObjectService(session)
-        for primary_key, source, risk in (("S-1", "MES", "low"), ("S-2", "ERP", "high")):
+        for primary_key, source, risk, status in (
+            ("S-1", "MES", "low", "active"),
+            ("S-2", "ERP", "high", "suspended"),
+        ):
             current = objects.get_object(pid, "Supplier", primary_key, principal)
             objects.update_object(
                 pid,
@@ -180,6 +185,7 @@ def test_source_priority_survivorship_and_auto_merge(context: Context) -> None:
                 {
                     "sourceSystem": source,
                     "riskTier": risk,
+                    "status": status,
                     **({"leadTimeDays": 30} if source == "MES" else {}),
                 },
                 current.revision,
@@ -192,8 +198,26 @@ def test_source_priority_survivorship_and_auto_merge(context: Context) -> None:
         group = report["duplicates"][0]
         assert group["suggestedSurvivor"] == "S-2"
         assert group["goldenRecord"]["leadTimeDays"] == 30
-        assert group["confidence"] >= 0.5
+        assert any(
+            detail["field"] == "status" and detail["weight"] == 1.0
+            for detail in group["confidenceDetails"]
+        )
+        # One status mismatch + source-priority bonus (0.5 + 0.2) is below 0.8.
+        assert group["confidence"] == 0.7
+        assert service.auto_merge(pid, "supplierDedupe", principal)["merged"] == 0
 
+        current = objects.get_object(pid, "Supplier", "S-1", principal)
+        objects.update_object(
+            pid,
+            "Supplier",
+            "S-1",
+            {"status": "suspended"},
+            current.revision,
+            principal,
+            idempotency_key="survivorship-align-status",
+        )
+        report = service.find_duplicates(pid, "supplierDedupe", principal)
+        assert report["duplicates"][0]["confidence"] == 1.0
         result = service.auto_merge(pid, "supplierDedupe", principal)
         assert result["merged"] >= 1
 

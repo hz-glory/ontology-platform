@@ -209,6 +209,11 @@
           "items": { "$ref": "#/$defs/apiName" },
           "uniqueItems": true
         },
+        "confidenceWeights": {
+          "type": "object",
+          "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
+        },
+        "sourcePriorityBonus": { "type": "number", "minimum": 0, "maximum": 1 },
         "confidenceThreshold": { "type": "number", "minimum": 0, "maximum": 1 },
         "goldenFields": {
           "type": "array",

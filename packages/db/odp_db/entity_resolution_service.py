@@ -73,7 +73,7 @@ class EntityResolutionService:
             if len(members) < 2:
                 continue
             ordered = self._ordered_members(members, rule, source)
-            confidence = self._confidence(members, rule)
+            confidence, confidence_details = self._confidence(members, rule)
             duplicates.append(
                 {
                     "signature": dict(zip(keys, signature, strict=True)),
@@ -89,6 +89,7 @@ class EntityResolutionService:
                     ],
                     "suggestedSurvivor": ordered[0].primary_key,
                     "confidence": confidence,
+                    "confidenceDetails": confidence_details,
                     "goldenRecord": self._golden_record(ordered, rule),
                 }
             )
@@ -278,18 +279,58 @@ class EntityResolutionService:
             ),
         )
 
-    @staticmethod
-    def _confidence(members: list[ObjectRecord], rule: dict[str, Any]) -> float:
+    @classmethod
+    def _confidence(
+        cls, members: list[ObjectRecord], rule: dict[str, Any]
+    ) -> tuple[float, list[dict[str, Any]]]:
+        """Weighted, explainable confidence from field agreement + source rank.
+
+        Each comparable field contributes ``weight * agreement`` where
+        agreement is the share of members whose value equals the survivor's.
+        ``confidenceWeights`` overrides the default weight of 1.0. A source
+        priority bonus is added when the survivor comes from the highest
+        priority source; the result is capped at 1.0.
+        """
+
+        if len(members) < 2:
+            return 1.0, []
         fields = [str(item) for item in rule.get("confidenceFields") or []]
-        if not fields:
-            return 1.0
-        comparable = fields + [str(item) for item in rule.get("matchKeys") or []]
-        base = members[0].data
-        matched = 0
-        for field in dict.fromkeys(comparable):
-            if any(member.data.get(field) == base.get(field) for member in members[1:]):
-                matched += 1
-        return round(matched / len(dict.fromkeys(comparable)), 4)
+        comparable = list(dict.fromkeys(fields + [str(item) for item in rule.get("matchKeys") or []]))
+        if not comparable:
+            return 1.0, []
+        raw_weights = rule.get("confidenceWeights")
+        weights = raw_weights if isinstance(raw_weights, dict) else {}
+        ordered = cls._ordered_members(members, rule, rule.get("sourceProperty"))
+        survivor = ordered[0].data
+        details: list[dict[str, Any]] = []
+        total_weight = 0.0
+        weighted = 0.0
+        for field in comparable:
+            raw_weight = weights.get(field, 1.0)
+            weight = float(raw_weight) if isinstance(raw_weight, (int, float)) else 1.0
+            agreeing = sum(
+                1 for member in members if member.data.get(field) == survivor.get(field)
+            )
+            agreement = agreeing / len(members)
+            details.append(
+                {
+                    "field": field,
+                    "weight": round(weight, 4),
+                    "agreement": round(agreement, 4),
+                    "expected": survivor.get(field),
+                }
+            )
+            weighted += weight * agreement
+            total_weight += weight
+        score = weighted / total_weight if total_weight else 0.0
+        bonus = rule.get("sourcePriorityBonus")
+        if (
+            isinstance(bonus, (int, float))
+            and isinstance(rule.get("sourcePriority"), list)
+            and cls._source_rank(ordered[0], rule, rule.get("sourceProperty")) == 0
+        ):
+            score = min(1.0, score + float(bonus))
+        return round(score, 4), details
 
     @classmethod
     def _golden_record(
