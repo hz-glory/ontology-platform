@@ -1,0 +1,68 @@
+# 11 · 单客户私有化部署（阶段 B）
+
+本章描述**单客户生产级私有化**的部署基线。平台不依赖公网 SaaS 组件：应用以容器运行在你自己的 Kubernetes 集群，数据库使用外部高可用 PostgreSQL（需 pgvector，建议 pg16+），对象存储使用客户已有的 S3/MinIO。当前章节覆盖部署与 HA 基座；备份恢复、监控告警、SLO/Runbook 在后续轮次补齐。
+
+## 渲染清单
+
+平台不要求本地安装 Helm。所有清单由 Python 从单一 values 文件确定性渲染：
+
+```bash
+make private-render      # 读取 deploy/private/values.yaml → deploy/generated/*.yaml
+make private-validate    # 校验清单结构与 HA 基线
+```
+
+输入：`deploy/private/values.yaml`。常用字段：`namespace` / `release`、`image.python` / `image.web`、`replicaCount`、`resources`、`autoscaling`、`podDisruptionBudget`、`database.secretName`、`auth.secretName`、`ingress.host` / `tlsSecretName`、`storage.importClaimName`。输出按应用顺序编号：
+
+| 文件 | 内容 |
+| --- | --- |
+| `00-namespace.yaml` | Namespace |
+| `01-config.yaml` | ServiceAccount + ConfigMap |
+| `02-migrate.yaml` | 数据库迁移 Job（注解 `odp.core/phase: pre-upgrade`） |
+| `10-workloads.yaml` | api / worker / mcp / web 四个 Deployment |
+| `20-services.yaml` | 三个 ClusterIP Service |
+| `21-pdb.yaml` | PDB（api / mcp / web） |
+| `22-hpa.yaml` | HPA（api / web） |
+| `30-ingress.yaml` | HTTPS Ingress（`/api`、`/mcp`、`/`） |
+
+## HA 基线
+
+- api / worker / mcp / web 默认各 **2 副本**；`strategy: RollingUpdate`，`maxUnavailable: 0`，保证升级期间不中断。
+- 每个 Pod 有 readiness/liveness 探针、资源 requests/limits、`runAsNonRoot` 与 `allowPrivilegeEscalation: false`。
+- `topologySpreadConstraints` 尽量把副本分散到不同节点；PDB `minAvailable: 1` 防止节点排空时全部驱逐；HPA 在 CPU > 70% 时从 2 扩到 6。
+- 数据库 URL、API 签名密钥通过 Kubernetes Secret 引用，不写入镜像或 ConfigMap。导入文件走 PVC。
+
+## 首次部署
+
+```bash
+# 1. 在集群中创建 Secret（示例，请用客户密钥管理方式）
+kubectl -n odp create secret generic odp-database \
+  --from-literal=DATABASE_URL='postgresql+psycopg://odp:PASSWORD@postgres:5432/odp'
+kubectl -n odp create secret generic odp-auth --from-literal=SECRET_KEY='...'
+kubectl -n odp create secret tls odp-tls --cert=cert.pem --key=key.pem
+
+# 2. 按顺序应用
+kubectl apply -f deploy/generated/00-namespace.yaml
+kubectl apply -f deploy/generated/01-config.yaml
+kubectl apply -f deploy/generated/02-migrate.yaml
+kubectl -n odp wait --for=condition=complete job/odp-migrate --timeout=600s
+kubectl apply -f deploy/generated/10-workloads.yaml
+kubectl apply -f deploy/generated/20-services.yaml
+kubectl apply -f deploy/generated/21-pdb.yaml
+kubectl apply -f deploy/generated/22-hpa.yaml
+kubectl apply -f deploy/generated/30-ingress.yaml
+```
+
+`make schema` / `make migration-check` 应在发布前通过；迁移 Job 失败时先查 `kubectl -n odp logs job/odp-migrate`，不要继续应用新版本工作负载。
+
+## 升级与回滚
+
+1. 在 `deploy/private/values.yaml` 修改 `image.python` / `image.web` 到目标版本标签，保留旧标签备用。
+2. `make private-render` 后按上面的顺序应用；迁移 Job 用 `pre-upgrade` 阶段先执行。
+3. 观察 `kubectl -n odp rollout status deployment/odp-api` 等四个工作负载；任一失败可用 `kubectl -n odp rollout undo deployment/<name>` 回滚镜像。
+4. 若新版本带数据库迁移，镜像回滚前需先按迁移回滚说明处理数据库（备份恢复章节补齐后给出一键流程）。
+
+## 当前边界
+
+- 外部 PostgreSQL 自身的高可用由客户基础设施负责；平台清单不包含 StatefulSet。
+- 备份/恢复演练、监控告警、SLO 与 Runbook 尚未纳入本章，属于阶段 B 后续轮次。
+- Ingress 假设 `nginx` IngressClass 与 TLS Secret 已存在。

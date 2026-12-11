@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **私有化部署与 HA 基座（2026-12-11，阶段 B 首轮）**：
+  - 新增 `deploy/private/values.yaml` 与 `scripts/render_private_deployment.py`（`make private-render` / `make private-validate`），确定性渲染 Namespace、ConfigMap/ServiceAccount、迁移 Job、四组 Deployment、Service、PDB、HPA、Ingress，无需本地 Helm。
+  - HA 基线：api/worker/mcp/web 各 2 副本、RollingUpdate `maxUnavailable: 0`、readiness/liveness、资源 requests/limits、非 root、拓扑打散、PDB `minAvailable: 1`、HPA 2–6；数据库与签名密钥走 K8s Secret。
+  - 手册新增 `docs/manual/11-private-deployment.md`（首次部署顺序、升级/回滚、当前边界），并加入手册索引。
+  - **验证**：渲染/HA/迁移 Job/Ingress 清单测试 5 项通过；全量 **912 passed**；ruff/mypy（181 files）/ schema 全绿。OpenAPI 保持 233/276，无新页面/截图。
+  - **状态**：阶段 A 十项已全部完成；阶段 B 已启动，备份恢复、监控告警、SLO/Runbook 与长稳验证待后续轮次。
+
 - **Global Branching（2026-12-11，阶段 A 十轮，阶段 A 收口）**：
   - 新增跨资源分支审阅：`global_resource_map` / `plan_global_resources` 覆盖对象类型、动作、查询、对象视图、自动化、探索图表/比较/pivot、实体解析、受保护资源、多源视图；逐集合标记 `branch_added` / `branch_removed` / `main_added` / `main_removed` / `applied` / `conflict`。
   - `GET .../branches/{branchId}/global-plan` 与 `merge-plan.globalResources` 提供全局合并视图；与既有冲突策略、受保护资源审批联动复用同一分支流程。
@@ -3061,6 +3068,7 @@ npm run build
 - [x] Object Explorer pivot（2026-12-11：配置化交叉表 + 探索页截图 96，全量 902 passed）
 - [x] OSDK 正式分发（2026-12-11：registry-ready 包 + 版本固定 + distribution + 订阅，全量 903 passed）
 - [x] Global Branching（2026-12-11：跨资源分支审阅 + 冲突标记，全量 907 passed；阶段 A 收口）
+- [x] 私有化部署与 HA 基座（2026-12-11：K8s 清单渲染 + HA 基线 + 部署手册，全量 912 passed；阶段 B 启动）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

@@ -1,0 +1,70 @@
+namespace: odp
+release: odp-core
+image:
+  python: odp-python:dev
+  web: odp-web:dev
+  pullPolicy: IfNotPresent
+
+replicaCount:
+  api: 2
+  worker: 2
+  mcp: 2
+  web: 2
+
+resources:
+  api:
+    requests: { cpu: "500m", memory: "512Mi" }
+    limits: { cpu: "2", memory: "2Gi" }
+  worker:
+    requests: { cpu: "500m", memory: "512Mi" }
+    limits: { cpu: "2", memory: "2Gi" }
+  mcp:
+    requests: { cpu: "250m", memory: "256Mi" }
+    limits: { cpu: "1", memory: "1Gi" }
+  web:
+    requests: { cpu: "250m", memory: "256Mi" }
+    limits: { cpu: "1", memory: "1Gi" }
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilization: 70
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+database:
+  # 私有化生产建议使用外部高可用 PostgreSQL（pgvector/pg16+）。
+  secretName: odp-database
+  secretKey: DATABASE_URL
+  migrateCommand: ["alembic", "-c", "packages/db/alembic.ini", "upgrade", "head"]
+
+auth:
+  mode: jwt
+  secretName: odp-auth
+  secretKey: SECRET_KEY
+
+ingress:
+  enabled: true
+  host: odp.customer.local
+  className: nginx
+  tlsSecretName: odp-tls
+
+storage:
+  importClaimName: odp-imports
+  importSize: 20Gi
+
+observability:
+  logLevel: INFO
+  serviceNamePrefix: odp
+
+settings:
+  workerPollInterval: "1.0"
+  workerMaxAttempts: "8"
+  syncScheduleInterval: "30.0"
+  importStorageDir: /var/lib/odp/imports
+  publicApiUrl: https://odp.customer.local
+  publicWebUrl: https://odp.customer.local
+  mcpPublicUrl: https://odp.customer.local/mcp

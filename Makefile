@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 PYTHON_SOURCES := packages apps/api apps/worker apps/mcp tests scripts
 
-.PHONY: help install web-install web-check infra dev api worker mcp web migrate migrate-down migration-check revision seed demo-data demo-seed demo-reset demo-rebuild demo-snapshot demo-scenarios demo-rehearsal bench agent-eval backup restore restore-drill test lint fmt check schema smoke docker-up docker-down clean
+.PHONY: help install web-install web-check infra dev api worker mcp web migrate migrate-down migration-check revision seed demo-data demo-seed demo-reset demo-rebuild demo-snapshot demo-scenarios demo-rehearsal bench private-render private-validate agent-eval backup restore restore-drill test lint fmt check schema smoke docker-up docker-down clean
 
 help:
 	@awk 'BEGIN {FS = ":.*##"; printf "ODP Core\n\n"} /^[a-zA-Z_-]+:.*?##/ {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -112,6 +112,12 @@ check: lint test schema ## Run all Python checks
 
 smoke: ## Check local service health endpoints
 	./scripts/smoke.sh
+
+private-render: ## Render private-deployment Kubernetes manifests from deploy/private/values.yaml
+	uv run python scripts/render_private_deployment.py
+
+private-validate: ## Validate rendered private-deployment manifests
+	uv run pytest -q tests/test_private_deployment.py
 
 docker-up: ## Build and start the full Docker Compose stack
 	docker compose up --build
