@@ -1,0 +1,63 @@
+{
+  "title": "ODP Core · Operations",
+  "uid": "odp-core-ops",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": { "value": "Prometheus", "text": "Prometheus" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "API availability (5m)",
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "odp:slo:availability_5m", "datasource": { "type": "prometheus", "uid": "${datasource}" } }],
+      "fieldConfig": { "defaults": { "unit": "percentunit" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP requests / 5xx",
+      "gridPos": { "h": 9, "w": 12, "x": 6, "y": 0 },
+      "targets": [
+        { "expr": "sum(rate(odp_http_requests_total[5m]))", "legendFormat": "requests", "datasource": { "type": "prometheus", "uid": "${datasource}" } },
+        { "expr": "sum(rate(odp_http_responses_total{status=~\"5..\"}[5m]))", "legendFormat": "5xx", "datasource": { "type": "prometheus", "uid": "${datasource}" } }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Dead outbox events",
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+      "targets": [{ "expr": "odp_outbox_dead_total", "datasource": { "type": "prometheus", "uid": "${datasource}" } }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Outbox pending / dead",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 9 },
+      "targets": [
+        { "expr": "odp_outbox_pending", "legendFormat": "pending", "datasource": { "type": "prometheus", "uid": "${datasource}" } },
+        { "expr": "odp_outbox_dead_total", "legendFormat": "dead", "datasource": { "type": "prometheus", "uid": "${datasource}" } }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Approvals pending",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 9 },
+      "targets": [{ "expr": "odp_approvals_pending", "datasource": { "type": "prometheus", "uid": "${datasource}" } }]
+    },
+    {
+      "type": "stat",
+      "title": "Worker last job (unix)",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 18 },
+      "targets": [{ "expr": "odp_worker_last_job_timestamp", "datasource": { "type": "prometheus", "uid": "${datasource}" } }]
+    }
+  ]
+}

@@ -69,6 +69,12 @@ kubectl apply -f deploy/generated/30-ingress.yaml
 - **演练**：`ODP_DRILL_DATABASE_URL=<临时库> make restore-drill` 会备份 → 校验 → 恢复到临时库 → 比对计数 → 写 `var/drills/restore-<时间>.json`，报告含 `rpoSeconds`（本次为 0，备份刚生成）与 `rtoSeconds`（实际恢复耗时）。脚本拒绝把源库当演练目标。
 - **目标**：生产建议每日全量备份、保留 30 天，RPO ≤ 24h；演练 RTO 以实际报告为准，首次上线应记录基线。灾备时将备份文件复制到异地对象存储，恢复流程相同。
 
+## 监控、SLO 与 Runbook
+
+- API `/metrics`（及 `/api/v1/metrics`）暴露请求数、限流与按状态码计数；`/metrics/ops` 额外暴露 outbox 死信/积压、待审批、失败动作、对象数、语义索引数与 worker 最近完成时间。两者都不进入 OpenAPI。
+- 告警规则在 `deploy/alerts.yml`：API 错误率/无流量/限流、SLO 可用性（99.5%）、outbox 死信与积压、审批积压、失败动作、worker 停摆、语义索引落后。Grafana 面板模板在 `deploy/grafana/odp-core.json`。
+- 10 个运维场景的处理步骤见 [`docs/runbook.md`](../runbook.md)。
+
 ## 当前边界
 
 - 外部 PostgreSQL 自身的高可用由客户基础设施负责；平台清单不包含 StatefulSet。

@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **监控告警与 SLO/Runbook（2026-12-11，阶段 B 三轮）**：
+  - API `/metrics/ops` 暴露 outbox 死信/积压、待审批、失败动作、对象数、语义索引数与 worker 最近完成时间（不进入 OpenAPI）。
+  - `deploy/alerts.yml` 扩充 SLO 录制规则与 8 项告警（API 错误率、可用性、outbox、审批、失败动作、worker 停摆、语义索引落后）；`deploy/grafana/odp-core.json` 提供面板模板。
+  - 新增 `docs/runbook.md`：10 个运维场景的症状/检查/处理/升级步骤，并从手册 11 与 README 链接。
+  - **验证**：指标文本、告警规则、Grafana 面板、Runbook 覆盖测试 4 项；全量 **918 passed**；ruff/mypy（181 files）/ schema 全绿。OpenAPI 保持 233/276。
+  - **手册同步**：11 章新增监控/SLO/Runbook 节，README 索引与 PRD §11.10 B 行更新。
+
 - **备份与恢复演练（2026-12-11，阶段 B 次轮）**：
   - `packages/ops/backup.py` 扩展为 DB dump + 导入/对象存储目录 tar.gz 双备份，manifest 记录 dump/存档 sha256；新增 `verify_backup` 一致性校验。
   - 新增 `scripts/restore_drill.py` 与 `make restore-drill`：备份 → 校验 → 恢复到 `ODP_DRILL_DATABASE_URL` 临时库 → 计数比对 → 输出 RPO/RTO 报告到 `var/drills/`；拒绝源库当演练目标。
@@ -3077,6 +3084,7 @@ npm run build
 - [x] Global Branching（2026-12-11：跨资源分支审阅 + 冲突标记，全量 907 passed；阶段 A 收口）
 - [x] 私有化部署与 HA 基座（2026-12-11：K8s 清单渲染 + HA 基线 + 部署手册，全量 912 passed；阶段 B 启动）
 - [x] 备份与恢复演练（2026-12-11：DB+存储双备份、校验、RPO/RTO 报告、CronJob，全量 914 passed）
+- [x] 监控告警与 SLO/Runbook（2026-12-11：/metrics/ops + 告警规则 + Grafana + 10 场景 Runbook，全量 918 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

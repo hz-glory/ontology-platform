@@ -27,3 +27,70 @@ groups:
           severity: warning
         annotations:
           summary: "No ODP API traffic in 15 minutes"
+
+  - name: odp-core-operations
+    rules:
+      - record: odp:slo:availability_5m
+        expr: |
+          1 - (
+            sum(rate(odp_http_responses_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(odp_http_responses_total[5m])), 0.001)
+          )
+
+      - alert: OdpSloAvailabilityBurn
+        expr: odp:slo:availability_5m < 0.995
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ODP API availability below 99.5% SLO"
+          description: "Open the operations runbook, scenario API 5xx."
+
+      - alert: OdpOutboxDeadLetters
+        expr: odp_outbox_dead_total > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ODP outbox has dead-lettered side effects"
+          description: "Inspect /ontology/integrations or replay from the execution detail page."
+
+      - alert: OdpOutboxBacklog
+        expr: odp_outbox_pending > 1000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ODP outbox pending events above 1000"
+
+      - alert: OdpApprovalBacklog
+        expr: odp_approvals_pending > 50
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ODP approval inbox has more than 50 pending decisions"
+
+      - alert: OdpFailedActions
+        expr: increase(odp_action_executions_failed_total[15m]) > 5
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 5 failed action executions in 15 minutes"
+
+      - alert: OdpWorkerStalled
+        expr: time() - odp_worker_last_job_timestamp > 600
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No ODP worker job completed in 10 minutes"
+
+      - alert: OdpSemanticIndexLag
+        expr: odp_objects_total - odp_semantic_index_objects > 5000
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Semantic index is more than 5000 objects behind"
