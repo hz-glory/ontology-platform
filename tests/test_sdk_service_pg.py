@@ -119,3 +119,42 @@ def test_generate_version_bound_osdk_package(context: Context) -> None:
         code = bundle.read("odp_sdk/client.py").decode()
         assert "def list_links" in code
         assert "def run_query" in code
+
+
+def test_sdk_distribution_manifest_versions_and_subscriptions(context: Context) -> None:
+    with _session() as session:
+        service = SDKService(session)
+        versions = service.list_versions(context.project_id, context.principal)
+        assert versions and versions[0]["version"] >= 1
+        pinned = versions[0]["version"]
+
+        manifest = service.distribution_manifest(
+            context.project_id,
+            context.principal,
+            language="typescript",
+            version=pinned,
+        )
+        assert manifest["registry"] == "npm"
+        assert len(manifest["sha256"]) == 64
+        assert manifest["sdkVersion"] == f"0.1.{pinned}"
+
+        subscription = service.create_subscription(
+            context.project_id,
+            context.principal,
+            version=pinned,
+            channel="customer-prod",
+        )
+        assert subscription["version"] == pinned
+        listed = service.list_subscriptions(context.project_id, context.principal)
+        assert any(item["id"] == subscription["id"] for item in listed)
+
+        from odp_db.sdk_service import SdkVersionNotFound
+
+        try:
+            service.generate_package(
+                context.project_id, context.principal, language="python", version=9999
+            )
+        except SdkVersionNotFound:
+            pass
+        else:
+            raise AssertionError("missing version must be rejected")

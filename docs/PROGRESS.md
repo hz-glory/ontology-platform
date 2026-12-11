@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **OSDK 正式分发（2026-12-11，阶段 A 九轮）**：
+  - SDK ZIP 升级为 registry-ready：TypeScript 带 `build` / `prepublishOnly` / `dist` 输出，Python 带 `readme`、`py.typed`；保持 manifest/README 与本体版本绑定。
+  - 生成端点支持 `version` 固定到任一已发布版本；新增 `GET /sdk/versions`、`GET /sdk/distribution`（registry、sha256、安装命令）与 `GET/POST /sdk/subscriptions`（版本订阅写审计）。平台不代为上传 npm/PyPI。
+  - **验证**：PG 版本列表/固定版本/distribution 摘要/订阅闭环、API 端点；全量 **903 passed**；ruff/mypy / schema 全绿。OpenAPI **232/275**，无新页面，截图 96。
+  - **手册同步**：09 SDK 节与端点速查、10/README 计数、PRD §11.8/§11.9/§11.10 与 PROGRESS 同步。
+
 - **Object Explorer pivot（2026-12-11，阶段 A 八轮）**：
   - pack 新增 `spec.explorerPivots`（`rows` / `columns` / `metric` / 可选 `filter`），`ObjectExplorerService.pivot` 复用 `aggregate_objects` 生成 `rowKeys` / `columnKeys` / `cells` 交叉表；发布时校验维度字段与指标合法性。
   - Web「Ontology · 探索」页渲染 pivot 表格（截图 **96**），新增 `GET .../explorer/pivots/{name}`；演示包加入「缺陷代码 × 严重度」交叉表，本体发布 v5 并刷新快照。
@@ -3047,6 +3053,7 @@ npm run build
 - [x] staged writes 预览 + 多源黄金记录写回（2026-12-10：$staged 预览 + write-back 端点，全量 901 passed）
 - [x] 实体解析置信度模型（2026-12-11：逐字段权重 + 来源优先级加成 + confidenceDetails，全量 901 passed）
 - [x] Object Explorer pivot（2026-12-11：配置化交叉表 + 探索页截图 96，全量 902 passed）
+- [x] OSDK 正式分发（2026-12-11：registry-ready 包 + 版本固定 + distribution + 订阅，全量 903 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

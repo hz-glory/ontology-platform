@@ -24,6 +24,7 @@ from odp_db.ontology_service import OntologyServiceError
 from odp_db.revert_service import RevertServiceError
 from odp_db.saml_service import SamlError
 from odp_db.scim_service import ScimError
+from odp_db.sdk_service import SdkVersionNotFound
 from odp_db.support_grant_service import SupportGrantError
 from odp_db.webhook_service import WebhookServiceError
 
@@ -80,6 +81,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AuthServiceError, auth_service_error_handler)
     app.add_exception_handler(ApiKeyServiceError, auth_service_error_handler)
     app.add_exception_handler(OntologyServiceError, ontology_service_error_handler)
+    app.add_exception_handler(SdkVersionNotFound, domain_error_handler)
     app.add_exception_handler(ExplorerPanelNotFound, domain_error_handler)
     app.add_exception_handler(MultiSourceViewNotFound, domain_error_handler)
     app.add_exception_handler(AutomationNotFound, domain_error_handler)

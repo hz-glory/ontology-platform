@@ -4,7 +4,7 @@
 
 ## OpenAPI 文档与交互式调试
 
-API 遵循 **OpenAPI 3.1** 规范，当前 **229 个路径 / 271 个操作**全部自动生成文档（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
+API 遵循 **OpenAPI 3.1** 规范，当前 **232 个路径 / 275 个操作**全部自动生成文档（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
 
 - **Swagger UI**：<http://localhost:8000/docs> —— 按功能分组浏览、在线调试、查看请求/响应 schema：
 
@@ -47,7 +47,7 @@ API 遵循 **OpenAPI 3.1** 规范，当前 **229 个路径 / 271 个操作**全�
 | **命名函数（沙箱）** | `GET /api/v1/projects/{id}/functions`、`POST .../functions/{name}/call`、`POST .../functions/{name}/aggregate` | [03](./03-ontology-modeling.md) |
 | **对象视图定义** | `GET /api/v1/projects/{id}/object-views`、`GET .../{name}` | [03](./03-ontology-modeling.md) |
 | **发布影响分析** | `GET /api/v1/projects/{id}/ontology/impact` | [03](./03-ontology-modeling.md) |
-| **类型化 SDK** | `GET /api/v1/projects/{id}/sdk?language=typescript\|python`、`GET .../sdk/package?language=...`（版本绑定 ZIP 包） | [09](./09-api-and-mcp.md) |
+| **类型化 SDK** | `GET /api/v1/projects/{id}/sdk?language=typescript\|python&version=...`、`GET .../sdk/package?language=...&version=...`、`GET .../sdk/versions`、`GET .../sdk/distribution`、`GET/POST .../sdk/subscriptions` | [09](./09-api-and-mcp.md) |
 | **数据质量评估** | `GET /api/v1/projects/{id}/quality?limit=...` | [07](./07-integrations.md) |
 | **对象探索面板** | `GET /api/v1/projects/{id}/explorer/panels`、`GET .../explorer/charts/{name}`、`GET .../explorer/compare/{name}`、`GET .../explorer/pivots/{name}` | [06](./06-business-apps.md) |
 | **多源对象视图** | `GET /api/v1/projects/{id}/multi-source-views`、`GET .../multi-source-views/{name}/records?limit=...`、`POST .../multi-source-views/{name}/write-back` | [03](./03-ontology-modeling.md) |
@@ -151,7 +151,9 @@ curl -X POST "http://localhost:8000/api/v1/projects/{project_id}/objects/Supplie
 
 `GET /api/v1/projects/{id}/sdk?language=typescript|python` 会从**最新已发布本体**生成可直接使用的客户端源码（纯文本响应）：对象类型与动作输入类型、ODP 数据类型到 TS/Python 类型的映射，以及带 list / get / execute / listLinks / runQuery 方法的 `OdpClient`。构造时直接传项目 UUID。`language` 非法返回 400 `INVALID_REQUEST`。
 
-**正式包下载**：`GET /api/v1/projects/{id}/sdk/package?language=typescript|python` 返回 ZIP（`application/zip`，文件名 `odp-sdk-v<本体版本>-<语言>.zip`），内含 `manifest.json`（本体版本、`sdkVersion=0.1.<version>`）、`README.md`，以及 TypeScript 的 `package.json` / `tsconfig.json` / `src/index.ts` 或 Python 的 `pyproject.toml` / `odp_sdk/__init__.py` / `odp_sdk/client.py`。Ontology 概览页右上角提供 TS / Python 两个下载入口。包与本体版本绑定：发布新版本后重新生成即可。
+**正式包下载**：`GET /api/v1/projects/{id}/sdk/package?language=typescript|python&version=<本体版本>` 返回 ZIP（`application/zip`，文件名 `odp-sdk-v<本体版本>-<语言>.zip`），内含 `manifest.json`（本体版本、`sdkVersion=0.1.<version>`）、`README.md`，以及 TypeScript 的 `package.json` / `tsconfig.json` / `src/index.ts` 或 Python 的 `pyproject.toml` / `odp_sdk/__init__.py` / `odp_sdk/client.py` / `odp_sdk/py.typed`。TS 包带 `build` / `prepublishOnly` 脚本与 `dist` 输出配置，Python 包带 `readme` 与 `py.typed`，可直接进入 npm / PyPI 发布流水线（实际发布需要客户自己的 registry 凭据，平台不代为上传）。Ontology 概览页右上角提供 TS / Python 两个下载入口。
+
+**版本订阅**：`GET .../sdk/versions` 列出已发布本体版本与对应 `sdkVersion`；`GET .../sdk/distribution?language=...&version=...` 返回注册表类型、sha256、文件名与安装命令；`POST .../sdk/subscriptions`（`{"version", "channel"}`）记录消费方的版本固定，`GET .../sdk/subscriptions` 列出订阅。订阅写审计，不改变本体版本。
 
 这份 SDK 与 REST / MCP 共用同一份本体契约：对象属性、动作参数与权限随版本更新，客户应用不必手写对象结构或请求路径。
 

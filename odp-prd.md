@@ -2654,6 +2654,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - N3 明确不做：接口继承与接口级动作约束、属性格式表达式的任意代码执行、typeGroups 的 overlay patch。
 - N4 明确不做：真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器、跨记录 `unique` 规则的自动判定。
 - N5 明确不做：OCR/VLM 文档抽取（需外部模型）、Agent Builder/Manager、真实提供方的 LLM-as-judge 回归评测。
+- **OSDK 正式分发（2026-12-11，阶段 A 九轮）**：SDK 包升级为 registry-ready（TS 带 build/prepublishOnly/dist 配置，Python 带 readme/py.typed），新增版本固定 `version` 参数、`GET /sdk/versions`、`GET /sdk/distribution`（sha256/安装命令）与 `GET/POST /sdk/subscriptions`（审计化版本订阅）。平台不代为上传 npm/PyPI。OpenAPI 232 路径 / 275 操作，全量 903 passed。
 - **Object Explorer pivot（2026-12-11，阶段 A 八轮）**：pack 新增 `spec.explorerPivots`（rows / columns / metric / filter），生成可解释的双维度交叉表；Web 探索页渲染 pivot 表格（截图 96），新增 `GET .../explorer/pivots/{name}`。OpenAPI 229 路径 / 271 操作，全量 902 passed。
 - **实体解析置信度模型（2026-12-11，阶段 A 五轮）**：`entityResolution` 新增 `confidenceWeights`（逐字段权重）与 `sourcePriorityBonus`，置信度改为加权字段一致度 + 来源优先级加分（封顶 1.0），`find_duplicates` 返回 `confidenceDetails` 逐字段解释；自动合并门槛仍由 `confidenceThreshold` 控制。全量 901 passed。
 - **staged writes 预览 + 多源黄金记录写回（2026-12-10，阶段 A 四轮）**：只读预览按规则顺序模拟 `$staged`，显示字段级 before/after 且不落库；多源视图新增 `POST .../write-back`（owner/admin），按 matchKeys 更新/创建目标对象并走既有校验/审计/幂等。OpenAPI 228 路径 / 270 操作，全量 901 passed。
@@ -2705,7 +2706,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 | 派生属性 | 表达式型可筛选/排序/分面/聚合/导出；跨关系聚合型物化后需 `POST /ontology/derived/refresh` 显式刷新 | 手册 03「派生属性」 |
 | MCP builder profile | ~~API Key 没有 builder scope~~ ✅ 2026-12-10 已补：`ontology:write` scope 映射 builder 角色，可读写草稿并提交发布提案，仍不能发布 | §5.13 交付状态、手册 09 |
 | Object Explorer | ~~不是自由 pivot 交叉表~~ ✅ 2026-12-11 已补：`spec.explorerPivots` 配置化双维度交叉表；边界：维度/指标由 FDE 预先声明，非客户自助拖拽 | §11.8「Object Explorer pivot」、手册 06 |
-| OSDK | 生成版本绑定 ZIP 项目骨架；不负责发布到 npm/PyPI，也不提供订阅安装通道 | §11.8「完整 OSDK 包」、手册 09 |
+| OSDK | ~~不提供订阅安装通道~~ ✅ 2026-12-11 已补：registry-ready 包 + 版本固定 + distribution manifest + 审计化订阅；边界：平台不代为上传 npm/PyPI，凭据与发布流水线在客户侧 | §11.8「OSDK 正式分发」、手册 09 |
 | markings/CBAC | ~~单元格级标记、沿关联对象/AI 输出的传播继承仍未做~~ ✅ 2026-12-10 已补：对象数据 `_cellMarkings` / `_cellClassification` 逐字段执行；关联对象在链接列表与跨关系聚合前过滤，语义索引排除敏感字段与单元格标记值，搜索结果按主体验证；剩余：沿多跳关系继承的自动传播策略（需显式声明） | §11.8「CBAC 传播与单元格级标记」、手册 03/04/09 |
 | 分支治理 | protected resources 已与分支合并/发布提案联动；跨 object/action/app/pipeline 的 Global Branching 仍未做 | §11.8「受保护资源 + 分支提案联动」、手册 03 |
 | 外部副作用 | ~~外部系统副作用自动撤回仍未做~~ ✅ 2026-12-10 已补：补偿/revert 生成 `<topic>.withdraw` 事件（幂等）；边界：外部消费方必须实现 withdraw 操作，平台不保证对端业务已执行的外部动作可物理撤销 | §11.8「外部副作用撤回 + API Key builder scope」、手册 05 |
@@ -2718,7 +2719,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 
 | 阶段 | 目标 | 范围 | 退出条件 |
 |---|---|---|---|
-| **A. 已知边界完善** | 消除 §11.9 C 组中影响生产可用性的限制 | 按优先级逐轮：① CBAC 沿关联对象/AI 工具输出传播 + 单元格级标记（✅ 2026-12-10）；② 外部副作用自动撤回/补偿（✅ 2026-12-10）；③ API Key 的 `ontology:write_draft` builder scope（✅ 2026-12-10）；④ 语义索引增量重建（✅ 2026-12-10）；⑤ staged writes 只读预览（✅ 2026-12-10）；⑥ 多源视图黄金记录写回（✅ 2026-12-10）；⑦ 实体解析置信度模型（✅ 2026-12-11）；⑧ Object Explorer pivot（✅ 2026-12-11）；⑨ OSDK 正式分发通道；⑩ Global Branching。纯产品深度项（⑧–⑩）排在私有化必需项之后 | 每项有实现、PG/API 测试、手册与 §11.9 C 组状态更新 |
+| **A. 已知边界完善** | 消除 §11.9 C 组中影响生产可用性的限制 | 按优先级逐轮：① CBAC 沿关联对象/AI 工具输出传播 + 单元格级标记（✅ 2026-12-10）；② 外部副作用自动撤回/补偿（✅ 2026-12-10）；③ API Key 的 `ontology:write_draft` builder scope（✅ 2026-12-10）；④ 语义索引增量重建（✅ 2026-12-10）；⑤ staged writes 只读预览（✅ 2026-12-10）；⑥ 多源视图黄金记录写回（✅ 2026-12-10）；⑦ 实体解析置信度模型（✅ 2026-12-11）；⑧ Object Explorer pivot（✅ 2026-12-11）；⑨ OSDK 正式分发通道（✅ 2026-12-11）；⑩ Global Branching。纯产品深度项（⑧–⑩）排在私有化必需项之后 | 每项有实现、PG/API 测试、手册与 §11.9 C 组状态更新 |
 | **B. 单客户私有化生产可用** | 可交付、可运维、可恢复、可观测 | Helm/K8s 部署与 HA、容量规划、备份/恢复演练与灾备、Prometheus/Grafana 监控与告警路由、SLO/Runbook、生产认证与安全加固、升级与回滚手册、长稳（soak）验证 | 在私有化目标环境完成一次完整部署→恢复→升级→回滚演练；监控告警可用；Runbook 覆盖 10 个运维场景；三轮彩排仍全绿 |
 | **C. SaaS 化** | 多租户规模化与商业化 | 计费/用量配额、自定义域名、多区域与数据驻留、英文 i18n、移动端、无障碍、Marketplace/生态 | 在 A、B 完成后单独排期，不提前启动 |
 

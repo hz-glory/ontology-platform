@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import uuid
@@ -13,10 +14,19 @@ from sqlalchemy.orm import Session
 
 from odp_core.auth import Principal, require_role
 from odp_core.enums import MEMBER_ROLES, OntologyVersionStatus
-from odp_db.models import OntologyVersion, Project
+from odp_core.ids import uuid7
+from odp_db.models import AuditEvent, OntologyVersion, Project
 from odp_db.ontology_service import ProjectNotFound
 
 Language = Literal["typescript", "python"]
+
+
+class SdkVersionNotFound(ValueError):
+    code = "SDK_VERSION_NOT_FOUND"
+    status_code = 404
+
+    def __init__(self, version: int) -> None:
+        super().__init__(f"published ontology version not found: {version}")
 
 
 class SDKService:
@@ -25,8 +35,132 @@ class SDKService:
     def __init__(self, session: Session) -> None:
         self.session = session
 
-    def _published(
+    def list_versions(
         self, project_id: uuid.UUID, principal: Principal
+    ) -> list[dict[str, Any]]:
+        """List published ontology versions available for SDK pinning."""
+
+        require_role(principal, MEMBER_ROLES)
+        rows = self.session.scalars(
+            select(OntologyVersion)
+            .where(
+                OntologyVersion.project_id == project_id,
+                OntologyVersion.status == OntologyVersionStatus.PUBLISHED.value,
+            )
+            .order_by(OntologyVersion.version.desc())
+        ).all()
+        return [
+            {
+                "version": int(row.version),
+                "sdkVersion": f"0.1.{int(row.version)}",
+                "revision": int(row.revision),
+                "publishedAt": row.published_at.isoformat() if row.published_at else None,
+            }
+            for row in rows
+        ]
+
+    def distribution_manifest(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        language: Language = "typescript",
+        version: int | None = None,
+    ) -> dict[str, Any]:
+        """Registry metadata and integrity digest for a generated package."""
+
+        filename, archive = self.generate_package(
+            project_id, principal, language=language, version=version
+        )
+        return {
+            "name": "odp-osdk",
+            "sdkVersion": f"0.1.{filename.split('-v')[1].split('-')[0]}",
+            "language": language,
+            "filename": f"{filename}.zip",
+            "sha256": hashlib.sha256(archive).hexdigest(),
+            "size": len(archive),
+            "registry": "npm" if language == "typescript" else "pypi",
+            "install": (
+                "npm install ./odp-sdk.tgz"
+                if language == "typescript"
+                else "pip install ./odp-sdk.zip"
+            ),
+        }
+
+    def create_subscription(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        *,
+        version: int,
+        channel: str,
+    ) -> dict[str, Any]:
+        """Record a consumer's version pin as an audited subscription."""
+
+        require_role(principal, MEMBER_ROLES)
+        available = {item["version"] for item in self.list_versions(project_id, principal)}
+        if version not in available:
+            raise SdkVersionNotFound(version)
+        project = self.session.get(Project, project_id)
+        if project is None:
+            raise ProjectNotFound(project_id)
+        subscription_id = uuid7()
+        self.session.add(
+            AuditEvent(
+                id=subscription_id,
+                tenant_id=project.tenant_id,
+                project_id=project.id,
+                actor_type=principal.actor_type.value,
+                actor_id=principal.actor_id,
+                event_type="sdk.subscription_created",
+                resource_type="sdk_subscription",
+                resource_id=str(subscription_id),
+                event_metadata={
+                    "version": version,
+                    "sdkVersion": f"0.1.{version}",
+                    "channel": channel,
+                    "subscriber": principal.subject,
+                },
+            )
+        )
+        self.session.commit()
+        return {
+            "id": str(subscription_id),
+            "projectId": str(project_id),
+            "version": version,
+            "sdkVersion": f"0.1.{version}",
+            "channel": channel,
+        }
+
+    def list_subscriptions(
+        self, project_id: uuid.UUID, principal: Principal
+    ) -> list[dict[str, Any]]:
+        require_role(principal, MEMBER_ROLES)
+        rows = self.session.scalars(
+            select(AuditEvent)
+            .where(
+                AuditEvent.project_id == project_id,
+                AuditEvent.event_type == "sdk.subscription_created",
+            )
+            .order_by(AuditEvent.created_at.desc())
+        ).all()
+        return [
+            {
+                "id": str(row.id),
+                "version": (row.event_metadata or {}).get("version"),
+                "sdkVersion": (row.event_metadata or {}).get("sdkVersion"),
+                "channel": (row.event_metadata or {}).get("channel"),
+                "subscriber": (row.event_metadata or {}).get("subscriber"),
+                "createdAt": row.created_at.isoformat(),
+            }
+            for row in rows
+        ]
+
+    def _published(
+        self,
+        project_id: uuid.UUID,
+        principal: Principal,
+        requested_version: int | None = None,
     ) -> tuple[OntologyVersion | None, dict[str, Any], uuid.UUID]:
         require_role(principal, MEMBER_ROLES)
         statement = select(Project).where(Project.id == project_id)
@@ -35,16 +169,22 @@ class SDKService:
         project = self.session.scalar(statement)
         if project is None:
             raise ProjectNotFound(project_id)
-        version = self.session.scalar(
-            select(OntologyVersion)
-            .where(
-                OntologyVersion.project_id == project.id,
-                OntologyVersion.status == OntologyVersionStatus.PUBLISHED.value,
-            )
-            .order_by(OntologyVersion.version.desc())
-            .limit(1)
+        version_statement = select(OntologyVersion).where(
+            OntologyVersion.project_id == project.id,
+            OntologyVersion.status == OntologyVersionStatus.PUBLISHED.value,
         )
-        spec = (version.schema_json.get("spec") if version is not None else {}) or {}
+        if requested_version is not None:
+            version_statement = version_statement.where(
+                OntologyVersion.version == requested_version
+            )
+        selected = self.session.scalar(
+            version_statement.order_by(OntologyVersion.version.desc()).limit(1)
+        )
+        if requested_version is not None and selected is None:
+            raise SdkVersionNotFound(requested_version)
+        version = selected
+        raw_spec = (version.schema_json.get("spec") if version is not None else {}) or {}
+        spec = raw_spec if isinstance(raw_spec, dict) else {}
         return version, spec, project.id
 
     def _parts(self, spec: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
@@ -59,8 +199,9 @@ class SDKService:
         principal: Principal,
         *,
         language: Language = "typescript",
+        version: int | None = None,
     ) -> str:
-        _version, spec, project_id = self._published(project_id, principal)
+        _version, spec, project_id = self._published(project_id, principal, version)
         objects, actions, _queries = self._parts(spec)
         if language == "python":
             return self._python(project_id, objects, actions)
@@ -72,11 +213,12 @@ class SDKService:
         principal: Principal,
         *,
         language: Language = "typescript",
+        version: int | None = None,
     ) -> tuple[str, bytes]:
         """Return a version-bound, installable OSDK package as a ZIP archive."""
 
-        version, spec, pid = self._published(project_id, principal)
-        ontology_version = int(version.version) if version is not None else 0
+        version_row, spec, pid = self._published(project_id, principal, version)
+        ontology_version = int(version_row.version) if version_row is not None else 0
         sdk_version = f"0.1.{ontology_version}"
         objects, actions, queries = self._parts(spec)
         code = (
@@ -123,14 +265,29 @@ class SDKService:
                         {
                             "name": "odp-osdk",
                             "version": sdk_version,
-                            "main": "src/index.ts",
-                            "types": "src/index.ts",
-                            "private": True,
+                            "main": "dist/index.js",
+                            "types": "dist/index.d.ts",
+                            "files": ["dist", "README.md"],
+                            "scripts": {
+                                "build": "tsc -p tsconfig.json",
+                                "prepublishOnly": "npm run build",
+                            },
+                            "devDependencies": {"typescript": "^5.4.0"},
                         },
                         indent=2,
                     ),
                     "tsconfig.json": json.dumps(
-                        {"compilerOptions": {"target": "ES2020", "module": "ESNext", "strict": True}},
+                        {
+                            "compilerOptions": {
+                                "target": "ES2020",
+                                "module": "ESNext",
+                                "moduleResolution": "node",
+                                "declaration": True,
+                                "strict": True,
+                                "outDir": "dist",
+                            },
+                            "include": ["src"],
+                        },
                         indent=2,
                     ),
                     "src/index.ts": code,
@@ -143,10 +300,13 @@ class SDKService:
                         "[build-system]\nrequires = ['setuptools>=68']\nbuild-backend = 'setuptools.build_meta'\n\n"
                         "[project]\nname = 'odp-osdk'\n"
                         f"version = '{sdk_version}'\ndescription = 'Generated ODP Core typed SDK'\n"
+                        "readme = 'README.md'\n"
                         "requires-python = '>=3.10'\ndependencies = ['httpx']\n\n"
                         "[tool.setuptools]\npackages = ['odp_sdk']\n"
+                        "package-data = { odp_sdk = ['py.typed'] }\n"
                     ),
                     "odp_sdk/__init__.py": "from .client import OdpClient\n\n__all__ = ['OdpClient']\n",
+                    "odp_sdk/py.typed": "",
                     "odp_sdk/client.py": code,
                 }
             )
