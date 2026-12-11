@@ -5443,3 +5443,12 @@ spec:
       right: "status:eq:confirmed"
       fields: [status, orderNumber]
       limit: 20
+
+  explorerPivots:
+    - apiName: defectByCodeSeverity
+      displayName: 缺陷代码 × 严重度
+      objectType: Defect
+      rows: defectCode
+      columns: severity
+      metric: { function: count }
+      limit: 20

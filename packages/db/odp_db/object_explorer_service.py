@@ -39,6 +39,9 @@ class ObjectExplorerService:
         for item in spec.get("explorerComparisons") or []:
             if isinstance(item, dict):
                 panels.append({**item, "panelType": "comparison"})
+        for item in spec.get("explorerPivots") or []:
+            if isinstance(item, dict):
+                panels.append({**item, "panelType": "pivot"})
         return panels
 
     def chart(
@@ -83,6 +86,63 @@ class ObjectExplorerService:
             "groupBy": chart.get("groupBy"),
             "metric": metric.to_dict(),
             "points": points,
+            "total": result.total,
+        }
+
+    def pivot(
+        self, project_id: uuid.UUID, name: str, principal: Principal
+    ) -> dict[str, Any]:
+        """Cross-tabulate one object type by two declared properties."""
+
+        require_role(principal, MEMBER_ROLES)
+        pivot = next(
+            (
+                item
+                for item in self._spec(project_id).get("explorerPivots") or []
+                if isinstance(item, dict) and item.get("apiName") == name
+            ),
+            None,
+        )
+        if pivot is None:
+            raise ExplorerPanelNotFound(name)
+        row_field = str(pivot.get("rows"))
+        column_field = str(pivot.get("columns"))
+        raw_metric = pivot.get("metric")
+        metric_config = raw_metric if isinstance(raw_metric, dict) else {}
+        function = str(metric_config.get("function") or "count")
+        metric = AggregateMetric(function, metric_config.get("property"), alias="value")
+        filters = [ObjectFilter.parse(pivot["filter"])] if isinstance(pivot.get("filter"), str) else []
+        result = ObjectService(self.session).aggregate_objects(
+            project_id,
+            str(pivot.get("objectType")),
+            principal,
+            filters=filters,
+            group_by=[row_field, column_field],
+            metrics=[metric],
+            limit=int(pivot.get("limit") or 20),
+        )
+        row_keys: list[str] = []
+        column_keys: list[str] = []
+        cells: dict[str, dict[str, Any]] = {}
+        for row in result.rows:
+            row_key = str(row.group.get(row_field) or "—")
+            column_key = str(row.group.get(column_field) or "—")
+            if row_key not in cells:
+                cells[row_key] = {}
+                row_keys.append(row_key)
+            if column_key not in column_keys:
+                column_keys.append(column_key)
+            cells[row_key][column_key] = row.metrics.get("value")
+        return {
+            "apiName": name,
+            "displayName": pivot.get("displayName"),
+            "objectType": pivot.get("objectType"),
+            "rows": row_field,
+            "columns": column_field,
+            "metric": metric.to_dict(),
+            "rowKeys": row_keys,
+            "columnKeys": column_keys,
+            "cells": cells,
             "total": result.total,
         }
 

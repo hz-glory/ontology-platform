@@ -421,11 +421,18 @@ spec:
       left: "status:eq:draft"
       right: "status:eq:confirmed"
       fields: [status, orderNumber]
+  explorerPivots:
+    - apiName: defectByCodeSeverity
+      displayName: 缺陷代码 × 严重度
+      objectType: Defect
+      rows: defectCode
+      columns: severity
+      metric: { function: count }
 ```
 
-图表支持 `bar` / `line` / `pie`，`count` / `sum` / `avg` / `min` / `max` 指标与可选 `filter`，复用对象聚合的字段/派生列口径；比较面板对两个筛选对象集按主键比对，列出新增、移除与字段变更。发布时校验对象类型、分组字段与比较字段存在，非 `count` 指标必须指定数值属性。所有查询走对象服务，行级策略与分类标记同样生效。
+图表支持 `bar` / `line` / `pie`，`count` / `sum` / `avg` / `min` / `max` 指标与可选 `filter`，复用对象聚合的字段/派生列口径；比较面板对两个筛选对象集按主键比对，列出新增、移除与字段变更。`explorerPivots` 用 `rows` / `columns` 两个属性做交叉表，返回 `rowKeys` / `columnKeys` / `cells`（单元格值为聚合指标）。发布时校验对象类型、分组/比较/交叉字段存在，非 `count` 指标必须指定数值属性。所有查询走对象服务，行级策略与分类标记同样生效。
 
-**API**：`GET /api/v1/projects/{id}/explorer/panels`、`GET .../explorer/charts/{name}`、`GET .../explorer/compare/{name}`。
+**API**：`GET /api/v1/projects/{id}/explorer/panels`、`GET .../explorer/charts/{name}`、`GET .../explorer/compare/{name}`、`GET .../explorer/pivots/{name}`。
 
 ## 发布前影响分析
 

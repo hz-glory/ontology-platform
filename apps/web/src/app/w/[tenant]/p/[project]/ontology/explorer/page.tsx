@@ -3,6 +3,7 @@ import {
   fetchExplorerComparison,
   fetchExplorerPanels,
   fetchExplorerChart,
+  fetchExplorerPivot,
 } from "@/lib/api";
 import { getDevContext } from "@/lib/ontology";
 
@@ -22,7 +23,9 @@ export default async function ExplorerPage({ params }: ExplorerPageProps) {
         const data =
           panel.panelType === "chart"
             ? await fetchExplorerChart(context.project.id, panel.apiName)
-            : await fetchExplorerComparison(context.project.id, panel.apiName);
+            : panel.panelType === "pivot"
+              ? await fetchExplorerPivot(context.project.id, panel.apiName)
+              : await fetchExplorerComparison(context.project.id, panel.apiName);
         return { panel, data };
       } catch {
         return { panel, data: null };
@@ -50,7 +53,13 @@ export default async function ExplorerPage({ params }: ExplorerPageProps) {
             <Panel key={panel.apiName}>
               <div className="flex items-center justify-between gap-3">
                 <h3 className="text-sm font-semibold">{panel.displayName}</h3>
-                <Badge tone="neutral">{panel.panelType === "chart" ? panel.kind ?? "bar" : "compare"}</Badge>
+                <Badge tone="neutral">
+                  {panel.panelType === "chart"
+                    ? panel.kind ?? "bar"
+                    : panel.panelType === "pivot"
+                      ? "pivot"
+                      : "compare"}
+                </Badge>
               </div>
               <p className="mt-1 font-mono text-[10px] text-ink/40">
                 {panel.apiName} · {panel.objectType}
@@ -83,6 +92,33 @@ export default async function ExplorerPage({ params }: ExplorerPageProps) {
                       );
                     })
                   )}
+                </div>
+              ) : "rowKeys" in data ? (
+                <div className="mt-4 overflow-x-auto">
+                  <table className="w-full border-collapse text-[11px]">
+                    <thead>
+                      <tr>
+                        <th className="border border-ink/10 px-2 py-1 text-left">{data.rows}</th>
+                        {data.columnKeys.map((key) => (
+                          <th key={key} className="border border-ink/10 px-2 py-1 text-right">
+                            {key}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.rowKeys.map((row) => (
+                        <tr key={row}>
+                          <td className="border border-ink/10 px-2 py-1 font-medium">{row}</td>
+                          {data.columnKeys.map((column) => (
+                            <td key={column} className="border border-ink/10 px-2 py-1 text-right font-mono">
+                              {String(data.cells[row]?.[column] ?? "—")}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               ) : "summary" in data ? (
                 <div className="mt-4 space-y-2">

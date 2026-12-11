@@ -344,6 +344,25 @@ def test_explorer_panels_validate_references() -> None:
     )
 
 
+def test_explorer_pivots_validate_references() -> None:
+    pack = load_pack()
+    pack["spec"]["explorerPivots"] = [
+        {
+            "apiName": "orderStatusByTier",
+            "displayName": "订单状态 × 等级",
+            "objectType": "Order",
+            "rows": "status",
+            "columns": "supplierId",
+            "metric": {"function": "count"},
+        }
+    ]
+    assert validate_pack_document(pack).ok
+
+    invalid = copy.deepcopy(pack)
+    invalid["spec"]["explorerPivots"][0]["columns"] = "missing"
+    assert "EXPLORER_PIVOT_FIELD_NOT_FOUND" in issue_codes(validate_pack_document(invalid))
+
+
 def test_quality_rules_validate_references() -> None:
     pack = load_pack()
     pack["spec"]["qualityRules"] = [

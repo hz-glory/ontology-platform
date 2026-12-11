@@ -2508,6 +2508,26 @@ export type ExplorerChart = {
   points: ExplorerChartPoint[];
   total: number;
 };
+export type ExplorerPivot = {
+  apiName: string;
+  displayName: string;
+  rows: string;
+  columns: string;
+  rowKeys: string[];
+  columnKeys: string[];
+  cells: Record<string, Record<string, unknown>>;
+  total: number;
+};
+
+export async function fetchExplorerPivot(
+  projectId: string,
+  name: string,
+): Promise<ExplorerPivot> {
+  return requestJson<ExplorerPivot>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/explorer/pivots/${encodeURIComponent(name)}`,
+  );
+}
+
 export type ExplorerComparison = {
   apiName: string;
   displayName: string;
@@ -2524,7 +2544,7 @@ export type ExplorerComparison = {
 export type ExplorerPanel = {
   apiName: string;
   displayName: string;
-  panelType: "chart" | "comparison";
+  panelType: "chart" | "comparison" | "pivot";
   kind?: "bar" | "line" | "pie";
   objectType: string;
 };

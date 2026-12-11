@@ -2654,6 +2654,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - N3 明确不做：接口继承与接口级动作约束、属性格式表达式的任意代码执行、typeGroups 的 overlay patch。
 - N4 明确不做：真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器、跨记录 `unique` 规则的自动判定。
 - N5 明确不做：OCR/VLM 文档抽取（需外部模型）、Agent Builder/Manager、真实提供方的 LLM-as-judge 回归评测。
+- **Object Explorer pivot（2026-12-11，阶段 A 八轮）**：pack 新增 `spec.explorerPivots`（rows / columns / metric / filter），生成可解释的双维度交叉表；Web 探索页渲染 pivot 表格（截图 96），新增 `GET .../explorer/pivots/{name}`。OpenAPI 229 路径 / 271 操作，全量 902 passed。
 - **实体解析置信度模型（2026-12-11，阶段 A 五轮）**：`entityResolution` 新增 `confidenceWeights`（逐字段权重）与 `sourcePriorityBonus`，置信度改为加权字段一致度 + 来源优先级加分（封顶 1.0），`find_duplicates` 返回 `confidenceDetails` 逐字段解释；自动合并门槛仍由 `confidenceThreshold` 控制。全量 901 passed。
 - **staged writes 预览 + 多源黄金记录写回（2026-12-10，阶段 A 四轮）**：只读预览按规则顺序模拟 `$staged`，显示字段级 before/after 且不落库；多源视图新增 `POST .../write-back`（owner/admin），按 matchKeys 更新/创建目标对象并走既有校验/审计/幂等。OpenAPI 228 路径 / 270 操作，全量 901 passed。
 - **语义索引增量重建（2026-12-10，阶段 A 三轮）**：单对象写入投递 `semantic_index_object` job（按项目+类型+主键合并），worker 只更新或移除该对象向量；CSV/同步/发布继续使用整类型 `semantic_reindex`。全量 900 passed。
@@ -2681,7 +2682,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 | 方向 | 不做的内容 | 原因/替代 |
 |---|---|---|
 | 低代码搭建 | 面向客户的拖拽搭建器、完整 Workshop/Slate/Quiver 画布、BI 报表 | FDE-led 口径：用 schema/配置即代码生成客户日常界面，客户不自建 |
-| 分析 | Map/Gantt/流程挖掘、任意 pivot 交叉表、图算法 | 用现有 Object Explorer 的图表/对象集比较 + 本体图谱替代 |
+| 分析 | Map/Gantt/流程挖掘、图算法 | 用现有 Object Explorer 的图表/对象集比较/配置化 pivot + 本体图谱替代 |
 | Agent | Agent Builder/Manager、Chatbot Studio、逻辑编排式 LLM 配置 | 用受限 MCP builder profile + Copilot 工具轨迹替代 |
 | 文档 | OCR/VLM 文档抽取 | 文本附件分块检索可用；PDF/图片返回 `DOCUMENT_EXTRACTION_UNSUPPORTED` |
 | 运维/连接器 | 真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器 | CSV/REST/PG 连接器 + outbox/Webhook 已覆盖演示与首批客户 |
@@ -2703,7 +2704,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 | 值类型 | `precision/scale/min/max` 与日期/时间戳在写入时执行；`unit`/`displayFormat` 为展示元数据，不改变存储值 | §11.8「值级语义与物化派生」、手册 03 |
 | 派生属性 | 表达式型可筛选/排序/分面/聚合/导出；跨关系聚合型物化后需 `POST /ontology/derived/refresh` 显式刷新 | 手册 03「派生属性」 |
 | MCP builder profile | ~~API Key 没有 builder scope~~ ✅ 2026-12-10 已补：`ontology:write` scope 映射 builder 角色，可读写草稿并提交发布提案，仍不能发布 | §5.13 交付状态、手册 09 |
-| Object Explorer | 支持 bar/line/pie 与对象集比较，不是自由 pivot 交叉表 | §11.8「Object Explorer 图表」、手册 06 |
+| Object Explorer | ~~不是自由 pivot 交叉表~~ ✅ 2026-12-11 已补：`spec.explorerPivots` 配置化双维度交叉表；边界：维度/指标由 FDE 预先声明，非客户自助拖拽 | §11.8「Object Explorer pivot」、手册 06 |
 | OSDK | 生成版本绑定 ZIP 项目骨架；不负责发布到 npm/PyPI，也不提供订阅安装通道 | §11.8「完整 OSDK 包」、手册 09 |
 | markings/CBAC | ~~单元格级标记、沿关联对象/AI 输出的传播继承仍未做~~ ✅ 2026-12-10 已补：对象数据 `_cellMarkings` / `_cellClassification` 逐字段执行；关联对象在链接列表与跨关系聚合前过滤，语义索引排除敏感字段与单元格标记值，搜索结果按主体验证；剩余：沿多跳关系继承的自动传播策略（需显式声明） | §11.8「CBAC 传播与单元格级标记」、手册 03/04/09 |
 | 分支治理 | protected resources 已与分支合并/发布提案联动；跨 object/action/app/pipeline 的 Global Branching 仍未做 | §11.8「受保护资源 + 分支提案联动」、手册 03 |
@@ -2717,7 +2718,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 
 | 阶段 | 目标 | 范围 | 退出条件 |
 |---|---|---|---|
-| **A. 已知边界完善** | 消除 §11.9 C 组中影响生产可用性的限制 | 按优先级逐轮：① CBAC 沿关联对象/AI 工具输出传播 + 单元格级标记（✅ 2026-12-10）；② 外部副作用自动撤回/补偿（✅ 2026-12-10）；③ API Key 的 `ontology:write_draft` builder scope（✅ 2026-12-10）；④ 语义索引增量重建（✅ 2026-12-10）；⑤ staged writes 只读预览（✅ 2026-12-10）；⑥ 多源视图黄金记录写回（✅ 2026-12-10）；⑦ 实体解析置信度模型（✅ 2026-12-11）；⑧ Object Explorer pivot；⑨ OSDK 正式分发通道；⑩ Global Branching。纯产品深度项（⑧–⑩）排在私有化必需项之后 | 每项有实现、PG/API 测试、手册与 §11.9 C 组状态更新 |
+| **A. 已知边界完善** | 消除 §11.9 C 组中影响生产可用性的限制 | 按优先级逐轮：① CBAC 沿关联对象/AI 工具输出传播 + 单元格级标记（✅ 2026-12-10）；② 外部副作用自动撤回/补偿（✅ 2026-12-10）；③ API Key 的 `ontology:write_draft` builder scope（✅ 2026-12-10）；④ 语义索引增量重建（✅ 2026-12-10）；⑤ staged writes 只读预览（✅ 2026-12-10）；⑥ 多源视图黄金记录写回（✅ 2026-12-10）；⑦ 实体解析置信度模型（✅ 2026-12-11）；⑧ Object Explorer pivot（✅ 2026-12-11）；⑨ OSDK 正式分发通道；⑩ Global Branching。纯产品深度项（⑧–⑩）排在私有化必需项之后 | 每项有实现、PG/API 测试、手册与 §11.9 C 组状态更新 |
 | **B. 单客户私有化生产可用** | 可交付、可运维、可恢复、可观测 | Helm/K8s 部署与 HA、容量规划、备份/恢复演练与灾备、Prometheus/Grafana 监控与告警路由、SLO/Runbook、生产认证与安全加固、升级与回滚手册、长稳（soak）验证 | 在私有化目标环境完成一次完整部署→恢复→升级→回滚演练；监控告警可用；Runbook 覆盖 10 个运维场景；三轮彩排仍全绿 |
 | **C. SaaS 化** | 多租户规模化与商业化 | 计费/用量配额、自定义域名、多区域与数据驻留、英文 i18n、移动端、无障碍、Marketplace/生态 | 在 A、B 完成后单独排期，不提前启动 |
 

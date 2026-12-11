@@ -1506,6 +1506,16 @@ def test_explorer_chart_and_comparison(project_context: ProjectContext) -> None:
                 "fields": ["status"],
             }
         ]
+        pack["spec"]["explorerPivots"] = [
+            {
+                "apiName": "orderStatusByTier",
+                "displayName": "订单状态 × 等级",
+                "objectType": "Order",
+                "rows": "status",
+                "columns": "supplierId",
+                "metric": {"function": "count"},
+            }
+        ]
         updated = service.put_draft(pid, pack, draft.revision, principal)
         service.publish(pid, updated.revision, principal)
         objects = ObjectService(session)
@@ -1526,12 +1536,22 @@ def test_explorer_chart_and_comparison(project_context: ProjectContext) -> None:
         assert {item["apiName"] for item in explorer.list_panels(pid, principal)} == {
             "ordersByStatus",
             "orderSetDiff",
+            "orderStatusByTier",
         }
         chart = explorer.chart(pid, "ordersByStatus", principal)
         assert sum(int(point["value"] or 0) for point in chart["points"]) >= 2
         comparison = explorer.compare(pid, "orderSetDiff", principal)
         assert comparison["summary"]["added"] == 1
         assert comparison["summary"]["removed"] == 1
+
+        pivot = explorer.pivot(pid, "orderStatusByTier", principal)
+        assert pivot["rows"] == "status"
+        assert pivot["columns"] == "supplierId"
+        assert sum(
+            int(value or 0)
+            for row in pivot["cells"].values()
+            for value in row.values()
+        ) >= 2
 
 
 def test_cell_markings_and_link_propagation(project_context: ProjectContext) -> None:

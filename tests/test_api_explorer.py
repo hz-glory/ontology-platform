@@ -29,10 +29,21 @@ class FakeService:
     def list_panels(
         self, project_id: uuid.UUID, principal: Principal
     ) -> list[dict[str, Any]]:
-        return [{"apiName": "ordersByStatus", "panelType": "chart"}]
+        return [
+            {"apiName": "ordersByStatus", "panelType": "chart"},
+            {"apiName": "orderStatusByTier", "panelType": "pivot"},
+        ]
 
     def chart(self, project_id: uuid.UUID, name: str, principal: Principal) -> dict[str, Any]:
         return {"apiName": name, "points": [{"label": "draft", "value": 3}]}
+
+    def pivot(self, project_id: uuid.UUID, name: str, principal: Principal) -> dict[str, Any]:
+        return {
+            "apiName": name,
+            "rowKeys": ["draft"],
+            "columnKeys": ["low"],
+            "cells": {"draft": {"low": 2}},
+        }
 
     def compare(self, project_id: uuid.UUID, name: str, principal: Principal) -> dict[str, Any]:
         return {"apiName": name, "summary": {"added": 1, "removed": 0, "changed": 0}}
@@ -53,6 +64,10 @@ def test_explorer_endpoints(client: TestClient) -> None:
     chart = client.get(f"/api/v1/projects/{PROJECT_ID}/explorer/charts/ordersByStatus")
     assert chart.status_code == 200
     assert chart.json()["points"][0]["value"] == 3
+
+    pivot = client.get(f"/api/v1/projects/{PROJECT_ID}/explorer/pivots/orderStatusByTier")
+    assert pivot.status_code == 200
+    assert pivot.json()["cells"]["draft"]["low"] == 2
 
     compare = client.get(f"/api/v1/projects/{PROJECT_ID}/explorer/compare/orderSetDiff")
     assert compare.status_code == 200

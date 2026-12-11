@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **Object Explorer pivot（2026-12-11，阶段 A 八轮）**：
+  - pack 新增 `spec.explorerPivots`（`rows` / `columns` / `metric` / 可选 `filter`），`ObjectExplorerService.pivot` 复用 `aggregate_objects` 生成 `rowKeys` / `columnKeys` / `cells` 交叉表；发布时校验维度字段与指标合法性。
+  - Web「Ontology · 探索」页渲染 pivot 表格（截图 **96**），新增 `GET .../explorer/pivots/{name}`；演示包加入「缺陷代码 × 严重度」交叉表，本体发布 v5 并刷新快照。
+  - **验证**：发布校验、PG 聚合、API 端点；web typecheck 通过；全量 **902 passed**；ruff/mypy / schema 全绿。OpenAPI **229/271**。
+  - **手册同步**：03/06/09/10/README 增加 pivot 配置、截图与端点计数；PRD §11.8/§11.9/§11.10 与 PROGRESS 同步。
+
 - **实体解析置信度模型（2026-12-11，阶段 A 五轮）**：
   - `entityResolution` 新增 `confidenceWeights`（逐字段权重，默认 1.0）与 `sourcePriorityBonus`（survivor 来自最高优先级来源时追加、封顶 1.0）；置信度改为加权字段一致度，并输出 `confidenceDetails`（field / weight / agreement / expected）逐字段解释。`confidenceThreshold` 仍控制自动合并门槛。
   - 发布时校验权重字段存在、`sourcePriorityBonus` 需配 `sourcePriority`。
@@ -3040,6 +3046,7 @@ npm run build
 - [x] 语义索引增量重建（2026-12-10：单对象 upsert/删除 job + 批量整类型重建，全量 900 passed）
 - [x] staged writes 预览 + 多源黄金记录写回（2026-12-10：$staged 预览 + write-back 端点，全量 901 passed）
 - [x] 实体解析置信度模型（2026-12-11：逐字段权重 + 来源优先级加成 + confidenceDetails，全量 901 passed）
+- [x] Object Explorer pivot（2026-12-11：配置化交叉表 + 探索页截图 96，全量 902 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 
