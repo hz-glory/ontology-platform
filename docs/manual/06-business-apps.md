@@ -95,6 +95,12 @@
 
 **API**：`GET /api/v1/projects/{id}/fulfillment-risks`、`GET .../fulfillment-risks/investigate?salesOrder=SO-01992`。
 
+## 行动分析
+
+「Ontology · 行动分析」页把动作执行日志当作本体对象展示：状态分布、最近执行与目标对象一跳；查询与聚合口径和对象探索一致，敏感字段按分类标记脱敏。详见 [05](./05-actions-governance.md#行动日志本体对象action-log-as-object)。
+
+![行动分析](./images/98-action-log-explorer.png)
+
 ## 对象探索
 
 「Ontology · 探索」页展示 FDE 随本体发布的分析面板：状态分布图、对象集比较表与双维度交叉表（pivot）。客户只读取图表与差异，面板定义来自 `spec.explorerCharts` / `spec.explorerComparisons`（见 [03](./03-ontology-modeling.md#对象探索面板fde)），口径随版本更新；查询与对象列表共用权限、对象级策略与分类标记，不暴露越权字段。

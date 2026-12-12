@@ -12,6 +12,7 @@ from odp_api.errors import register_exception_handlers
 from odp_api.middleware.rate_limit import Metrics, RateLimitMiddleware, RateLimits
 from odp_api.middleware.request_id import RequestIdMiddleware
 from odp_api.routers import (
+    action_logs,
     actions,
     agent,
     agent_eval_experiments,
@@ -108,6 +109,7 @@ OPENAPI_TAGS = [
     {"name": "object-sets", "description": "Saved object sets (project-scoped reusable filters) and their execution."},
     {"name": "kpis", "description": "Operational metrics (OTIF, OEE, defect rate, inventory availability, supplier fulfillment)."},
     {"name": "actions", "description": "Published action contracts: catalog and parameter preview."},
+    {"name": "action-logs", "description": "Read-only action execution log projected as an ontology object."},
     {"name": "action-executions", "description": "Action execution lifecycle: submit, approval inbox, approve/reject decisions, compensation."},
     {"name": "groups", "description": "Permission groups and membership used by action permissions and approval gates."},
     {"name": "imports", "description": "CSV import: upload, column mapping, link materialization, progress, and error rows."},
@@ -242,6 +244,7 @@ def create_app() -> FastAPI:
     app.include_router(functions.router)
     app.include_router(exports.router)
     app.include_router(kpis.router)
+    app.include_router(action_logs.router)
     app.include_router(actions.router)
     app.include_router(executions.router)
     app.include_router(reverts.router)

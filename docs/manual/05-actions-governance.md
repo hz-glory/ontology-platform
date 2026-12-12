@@ -166,6 +166,16 @@ flowchart TD
 
 FDE 定义的**自动化**（`spec.automations`）会在条件命中时替你提交动作：例如"状态=pending 的退款自动提交批准"。worker 巡检触发的动作同样走审批状态机，并带当日幂等键 `automation:<规则>:<主键>:<日期>`，每次触发写 `automation.triggered` 审计。客户可在「审批箱」看到这些由系统触发、仍需人工决策的单据。
 
+## 行动日志本体对象（Action Log as Object）
+
+动作执行历史以只读本体对象 `ActionExecutionLog` 暴露：属性包含执行 ID、动作类型、状态、操作者、目标对象、风险等级、时间、耗时与错误码；通过 `ActionLogTarget` 关系一跳到目标对象。它与对象列表共用筛选/排序语法，并支持按字段分组聚合供 Explorer 作图。
+
+- **只读投影**：不产生新的写入口，不复制执行为可编辑业务对象；所有行来自既有执行与审计记录。
+- **权限与脱敏**：沿用成员角色门；`errorCode` 带 `confidential` 分类，低许可用户看到 `••••`，owner/admin 可见原值。
+- **用途**：异常语料、SLA 分析、Evals 评测集；可在「Ontology · 行动分析」页直接查看状态分布与最近执行。
+
+**API**：`GET /api/v1/projects/{id}/action-logs/contract`、`GET .../action-logs`、`GET .../action-logs/{executionId}`、`POST .../action-logs/aggregate`。
+
 ## 治理速查
 
 | 治理项 | 配置位置 | 运行时行为 |

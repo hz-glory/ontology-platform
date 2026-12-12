@@ -20,6 +20,7 @@ const tabs = [
   { label: "关系", segment: "links" },
   { label: "动作", segment: "actions" },
   { label: "执行日志", segment: "actions/executions" },
+  { label: "行动分析", segment: "action-log-explorer" },
   { label: "AI 建模", segment: "assist" },
   { label: "设计", segment: "designer" },
   { label: "编辑", segment: "editor" },

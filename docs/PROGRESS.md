@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **D2 Action Log 作为本体对象（2026-12-12，阶段 D 次轮）**：
+  - 新增只读投影对象类型 `ActionExecutionLog` 与 `ActionLogTarget` 关系，属性覆盖执行 ID/动作/状态/操作者/目标对象/风险/时间/耗时/错误码；与对象列表共用筛选与排序语法，支持按字段分组聚合。
+  - 不产生写入口；`errorCode` 标记 `confidential`，低许可用户脱敏；Web「Ontology · 行动分析」页展示状态分布与最近执行，并可一跳到目标对象（截图 **98**）。
+  - API：contract / list / get / aggregate 四个端点；全量 **923 passed**；ruff/mypy（185 files）/ schema / web typecheck+build 全绿。OpenAPI **239/282**。
+  - **手册同步**：05/06/01/09/10/README 增加行动日志对象与端点计数；PRD §11.8/§11.11 与 PROGRESS 同步。
+
 - **D1 AI 辅助建模（2026-12-12，阶段 D 首轮）**：
   - 新增 `OntologyAssistService`：确定性解析 `CREATE TABLE` / ALTER TABLE 外键或结构化 `tables`，生成完整 pack 草稿、对象/属性/关系建议与置信度；列名 snake_case → lowerCamel、表名 → PascalCase；发布前 schema/语义校验在 `suggest` 阶段给出 `applicable`。
   - API：`POST .../ontology/assist/suggest`（只读建议）与 `POST .../ontology/assist/apply`（审核后写入 draft，带 If-Match，写 `ontology.assist_applied` 审计；**不发布**）。
@@ -3098,6 +3104,8 @@ npm run build
 - [x] 私有化部署与 HA 基座（2026-12-11：K8s 清单渲染 + HA 基线 + 部署手册，全量 912 passed；阶段 B 启动）
 - [x] 备份与恢复演练（2026-12-11：DB+存储双备份、校验、RPO/RTO 报告、CronJob，全量 914 passed）
 - [x] 监控告警与 SLO/Runbook（2026-12-11：/metrics/ops + 告警规则 + Grafana + 10 场景 Runbook，全量 918 passed）
+- [x] D1 AI 辅助建模（2026-12-12：DDL → 本体草稿 + 建议 + Web 页截图 97，全量 921 passed）
+- [x] D2 Action Log 作为本体对象（2026-12-12：只读投影 + 聚合 + 行动分析页截图 98，全量 923 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

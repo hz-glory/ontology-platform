@@ -15,6 +15,7 @@ from odp_core.auth import (
     get_development_principal,
 )
 from odp_core.settings import Settings, get_settings
+from odp_db.action_log_object_service import ActionLogObjectService
 from odp_db.action_service import ActionService
 from odp_db.agent_eval_service import AgentEvalService
 from odp_db.agent_service import AgentService
@@ -505,6 +506,17 @@ def get_multi_source_view_service(
 
 MultiSourceViewServiceDep = Annotated[
     MultiSourceViewService, Depends(get_multi_source_view_service)
+]
+
+
+def get_action_log_object_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ActionLogObjectService:
+    return ActionLogObjectService(session)
+
+
+ActionLogObjectServiceDep = Annotated[
+    ActionLogObjectService, Depends(get_action_log_object_service)
 ]
 
 

@@ -14,6 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from odp_api.schemas import ApiModel
 from odp_core.auth import AuthenticationError, AuthorizationError
 from odp_core.ids import uuid7
+from odp_db.action_log_object_service import ActionLogNotFound
 from odp_db.api_key_service import ApiKeyServiceError
 from odp_db.auth_service import AuthServiceError
 from odp_db.automation_service import AutomationDisabled, AutomationNotFound
@@ -81,6 +82,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AuthServiceError, auth_service_error_handler)
     app.add_exception_handler(ApiKeyServiceError, auth_service_error_handler)
     app.add_exception_handler(OntologyServiceError, ontology_service_error_handler)
+    app.add_exception_handler(ActionLogNotFound, domain_error_handler)
     app.add_exception_handler(SdkVersionNotFound, domain_error_handler)
     app.add_exception_handler(ExplorerPanelNotFound, domain_error_handler)
     app.add_exception_handler(MultiSourceViewNotFound, domain_error_handler)

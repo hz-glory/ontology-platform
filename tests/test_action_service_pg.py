@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
+from odp_db.action_log_object_service import ActionLogObjectService
 from odp_db.action_service import (
     ActionAlreadyCompensated,
     ActionApprovalPermissionDenied,
@@ -3889,6 +3890,41 @@ def test_automation_effects_fallback_history_and_runtime_control(
 
         refund = ObjectService(session).get_object(pid, "Refund", "RF-1", principal)
         assert refund.data["status"] == "approved"
+
+
+def test_action_log_projection_is_queryable_and_cbac_aware(
+    project_context: ProjectContext,
+) -> None:
+    pid = project_context.project_id
+    principal = project_context.principal
+    with _session() as session:
+        execution = ActionService(session).execute(
+            pid,
+            "UpdateShipmentStatus",
+            _shipment_parameters(),
+            principal,
+            idempotency_key="action-log-projection-1",
+        )
+        service = ActionLogObjectService(session)
+        contract = service.contract(pid, principal)
+        assert contract["apiName"] == "ActionExecutionLog"
+        page = service.list_records(pid, principal, limit=10)
+        assert any(item["primaryKey"] == str(execution.id) for item in page["items"])
+        detail = service.get(pid, execution.id, principal)
+        assert detail["data"]["actionType"] == "UpdateShipmentStatus"
+        assert detail["links"][0]["primaryKey"] == "SH-1"
+        aggregated = service.aggregate(pid, principal, group_by=["actionType"])
+        assert aggregated["rows"]
+
+        viewer = Principal(
+            subject="action-log-viewer",
+            actor_type=ActorType.DEVELOPMENT,
+            roles=frozenset({Role.VIEWER}),
+            tenant_id=project_context.tenant_id,
+            is_development=True,
+        )
+        viewer_detail = service.get(pid, execution.id, viewer)
+        assert viewer_detail["data"]["errorCode"] == "••••"
 
 
 def test_staged_writes_preview_simulates_read_your_writes(

@@ -2500,6 +2500,31 @@ export type ExportJob = {
   updatedAt: string;
 };
 
+export type ActionLogItem = {
+  primaryKey: string;
+  data: Record<string, unknown>;
+  links: Array<{ linkType: string; objectType: string; primaryKey: string }>;
+};
+
+export async function fetchActionLogs(
+  projectId: string,
+  limit = 20,
+): Promise<{ items: ActionLogItem[]; total: number }> {
+  return requestJson<{ items: ActionLogItem[]; total: number }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/action-logs?limit=${limit}`,
+  );
+}
+
+export async function aggregateActionLogs(
+  projectId: string,
+  groupBy: string,
+): Promise<{ rows: Array<{ group: Record<string, unknown>; metrics: { value: unknown } }> }> {
+  return requestJson<{ rows: Array<{ group: Record<string, unknown>; metrics: { value: unknown } }> }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/action-logs/aggregate`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ groupBy: [groupBy], function: "count" }) },
+  );
+}
+
 export type AssistSuggestion = {
   kind: string;
   apiName: string;
