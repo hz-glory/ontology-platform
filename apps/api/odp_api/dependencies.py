@@ -46,6 +46,7 @@ from odp_db.object_service import ObjectService
 from odp_db.object_set_service import ObjectSetService
 from odp_db.object_view_service import ObjectViewService
 from odp_db.oidc_service import OidcService
+from odp_db.ontology_assist_service import OntologyAssistService
 from odp_db.ontology_branch_service import OntologyBranchService
 from odp_db.ontology_service import OntologyService
 from odp_db.outbox_service import OutboxService
@@ -504,6 +505,17 @@ def get_multi_source_view_service(
 
 MultiSourceViewServiceDep = Annotated[
     MultiSourceViewService, Depends(get_multi_source_view_service)
+]
+
+
+def get_ontology_assist_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> OntologyAssistService:
+    return OntologyAssistService(session)
+
+
+OntologyAssistServiceDep = Annotated[
+    OntologyAssistService, Depends(get_ontology_assist_service)
 ]
 
 

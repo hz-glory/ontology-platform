@@ -2500,6 +2500,46 @@ export type ExportJob = {
   updatedAt: string;
 };
 
+export type AssistSuggestion = {
+  kind: string;
+  apiName: string;
+  reason: string;
+  confidence: number;
+};
+export type AssistResult = {
+  pack: Record<string, unknown>;
+  spec: Record<string, unknown>;
+  suggestions: AssistSuggestion[];
+  warnings: Array<Record<string, unknown>>;
+  applicable: boolean;
+  sourceTables: number;
+};
+
+export async function suggestOntology(
+  projectId: string,
+  ddl: string,
+): Promise<AssistResult> {
+  return requestJson<AssistResult>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/assist/suggest`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ddl }) },
+  );
+}
+
+export async function applyOntologyAssist(
+  projectId: string,
+  pack: Record<string, unknown>,
+  expectedRevision: number,
+): Promise<Record<string, unknown>> {
+  return requestJson<Record<string, unknown>>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/ontology/assist/apply`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "If-Match": `"${expectedRevision}"` },
+      body: JSON.stringify({ pack, expectedRevision }),
+    },
+  );
+}
+
 export type ExplorerChartPoint = { label: unknown; value: unknown };
 export type ExplorerChart = {
   apiName: string;

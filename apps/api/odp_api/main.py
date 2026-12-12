@@ -46,6 +46,7 @@ from odp_api.routers import (
     object_views,
     objects,
     ontology,
+    ontology_assist,
     ontology_branches,
     outbox,
     overlay,
@@ -127,6 +128,10 @@ OPENAPI_TAGS = [
     {
         "name": "object-explorer",
         "description": "Config-generated object explorer charts and set comparisons.",
+    },
+    {
+        "name": "ontology-assist",
+        "description": "FDE-side ontology drafting from source schemas (review before apply).",
     },
     {"name": "agent", "description": "Copilot threads and streaming turns with tool traces, citations, and action proposals."},
     {"name": "agent-eval-experiments", "description": "Persisted eval experiments with baselines and comparison."},
@@ -210,6 +215,7 @@ def create_app() -> FastAPI:
     app.include_router(notifications.router)
     app.include_router(delegations.router)
     app.include_router(ontology.router)
+    app.include_router(ontology_assist.router)
     app.include_router(ontology_branches.router)
     app.include_router(publish_proposals.router)
     app.include_router(objects.router)

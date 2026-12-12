@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **D1 AI 辅助建模（2026-12-12，阶段 D 首轮）**：
+  - 新增 `OntologyAssistService`：确定性解析 `CREATE TABLE` / ALTER TABLE 外键或结构化 `tables`，生成完整 pack 草稿、对象/属性/关系建议与置信度；列名 snake_case → lowerCamel、表名 → PascalCase；发布前 schema/语义校验在 `suggest` 阶段给出 `applicable`。
+  - API：`POST .../ontology/assist/suggest`（只读建议）与 `POST .../ontology/assist/apply`（审核后写入 draft，带 If-Match，写 `ontology.assist_applied` 审计；**不发布**）。
+  - Web 新增「Ontology · AI 建模」页（粘贴 DDL、建议列表、草稿 JSON、写入按钮），截图 **97**；不引入 OCR/VLM，核心抽取离线可用。
+  - **验证**：DDL 解析生成有效 pack、结构化表输入、API 端点；全量 **921 passed**；ruff/mypy（183 files）/ schema / web typecheck+build 全绿。OpenAPI **235/278**。
+  - **手册同步**：03/01/09/10/README 增加 AI 建模说明、页签、端点与计数；PRD §11.8/§11.11 与 PROGRESS 同步。
+
 - **Palantir 功能性再对照与阶段 D 规划（2026-12-12，规划轮）**：
   - `odp-prd.md` 新增 §11.11：按 Ontology / 数据集成 / 分析应用 / 动作治理 / AI / 交付协作六域重新对照 Palantir 功能性特性，仅标注功能状态，明确排除 HA/备份/监控/容量等非功能与 SaaS/商业化项。
   - 列出 11 项下一阶段功能候选（D1–D11），含用户价值、边界、规模与验收口径；推荐阶段 D 前五项：AI 辅助建模、Action Log 作为对象、派生属性 search-around、混合检索 + 概念/指标语义层、通用 JDBC/OData 连接器；并说明 D6–D11 暂缓原因。

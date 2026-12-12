@@ -452,6 +452,18 @@ spec:
 
 发布前可查看 **diff 对比**：按对象/关系/动作分组列出新增、删除、变更（属性级展开），破坏性变更（删除被引用的类型、修改主键等）会被实例感知检查拦截。
 
+## AI 辅助建模（FDE）
+
+FDE 可把现有 DDL 或表结构直接交给平台生成可审阅的本体草稿：「Ontology · AI 建模」页粘贴 `CREATE TABLE` 语句，或调用 API 传 `tables` 结构。提取器确定性解析表名、列、类型、主键与外键，生成对象类型、属性与外键关系（snake_case 自动转 lowerCamel / PascalCase），并给出逐条建议与置信度。
+
+- 产出是**完整 pack 草稿**，可直接 diff、逐条人工覆盖；`applicable=false` 时说明存在校验问题，先修输入。
+- `POST /api/v1/projects/{id}/ontology/assist/apply` 在 FDE 审核后把 pack 写入当前 draft（带 `If-Match` revision），写 `ontology.assist_applied` 审计；**不会自动发布**。
+- 不做 OCR/VLM 文档抽取，也不取代 FDE 判断；模型网关只用于可选润色，核心抽取与校验离线可用。
+
+![AI 辅助建模](./images/97-ontology-assist.png)
+
+**API**：`POST /api/v1/projects/{id}/ontology/assist/suggest`、`POST .../assist/apply`。
+
 ## 本体分支与 delta 合并（FDE）
 
 FDE 可从任意**已发布版本**拉出工作分支，在分支上独立编辑 draft，而主 draft 继续演进。合并时做三方比较（基线 → 主线、基线 → 分支）：只改一方的字段自动合并；两边改了**同一字段**则记为冲突，必须显式选择策略后才能合并。

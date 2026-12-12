@@ -2654,6 +2654,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - N3 明确不做：接口继承与接口级动作约束、属性格式表达式的任意代码执行、typeGroups 的 overlay patch。
 - N4 明确不做：真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器、跨记录 `unique` 规则的自动判定。
 - N5 明确不做：OCR/VLM 文档抽取（需外部模型）、Agent Builder/Manager、真实提供方的 LLM-as-judge 回归评测。
+- **D1 AI 辅助建模（2026-12-12，阶段 D 首轮）**：新增 FDE 侧 DDL/表结构 → 本体草稿的确定性提取器与 `assist/suggest` / `assist/apply` 端点，生成对象/属性/外键关系建议并经 draft 审核后写入（不自动发布），Web「Ontology · AI 建模」页支持粘贴 DDL、查看建议与写入草稿。OpenAPI 235 路径 / 278 操作，全量 921 passed。
 - **Global Branching（2026-12-11，阶段 A 十轮）**：新增跨资源分支审阅 `GET .../branches/{branchId}/global-plan` 与 `plan_global_resources`，覆盖对象/动作/查询/视图/自动化/探索面板/实体解析/保护资源/多源视图，逐集合标记 added/removed/applied/conflict；merge-plan 同步返回 `globalResources`。边界：跨的是本体包内定义的资源，外部 app/pipeline 的行业配置仍需按 FDE 配置即代码另行纳入。OpenAPI 233 路径 / 276 操作，全量 907 passed。
 - **OSDK 正式分发（2026-12-11，阶段 A 九轮）**：SDK 包升级为 registry-ready（TS 带 build/prepublishOnly/dist 配置，Python 带 readme/py.typed），新增版本固定 `version` 参数、`GET /sdk/versions`、`GET /sdk/distribution`（sha256/安装命令）与 `GET/POST /sdk/subscriptions`（审计化版本订阅）。平台不代为上传 npm/PyPI。OpenAPI 232 路径 / 275 操作，全量 903 passed。
 - **Object Explorer pivot（2026-12-11，阶段 A 八轮）**：pack 新增 `spec.explorerPivots`（rows / columns / metric / filter），生成可解释的双维度交叉表；Web 探索页渲染 pivot 表格（截图 96），新增 `GET .../explorer/pivots/{name}`。OpenAPI 229 路径 / 271 操作，全量 902 passed。
@@ -2745,7 +2746,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 
 | # | 候选 | 用户价值 | 边界 | 规模 | 验收口径 |
 |---|---|---|---|---|---|
-| D1 | AI 辅助建模（FDE 侧） | 从 DDL/表结构/CSV 表头生成本体草稿与属性/映射建议，压缩 FDE 建模时间 | 不做 OCR/VLM；产出可 diff/review 的 draft，不自动发布；建议可逐条覆盖；写审计 | M | 20 表 DDL 生成通过 schema 校验的可发布草稿；PK/title/link/映射建议准确率 ≥80%；逐条可 diff/撤销 |
+| D1 | AI 辅助建模（FDE 侧）✅ 2026-12-12 | 从 DDL/表结构/CSV 表头生成本体草稿与属性/映射建议，压缩 FDE 建模时间 | 不做 OCR/VLM；产出可 diff/review 的 draft，不自动发布；建议可逐条覆盖；写审计 | M | 20 表 DDL 生成通过 schema 校验的可发布草稿；PK/title/link/映射建议准确率 ≥80%；逐条可 diff/撤销 |
 | D2 | Action Log 作为本体对象类型 | 执行历史一等公民，可查询/作图/异常语料/评测集 | 只读投影 + 指向目标对象的 link；不产生新写入口；沿用审计与 CBAC | M | Explorer 可按类型/结果/时间/actor 查询与作图，一跳到目标对象；敏感字段脱敏 |
 | D3 | 派生属性 search-around | 引用单个关联对象字段（如订单.客户名），不再源系统预计算 | 一跳、只读、深度/步数门禁；不引入任意代码 | M | 同一派生字段在列表筛选/排序/分面/聚合/导出与详情一致；超限发布被拒；无裸 SQL |
 | D4 | 混合检索 + 概念/指标语义层 | Copilot 回答更准，能命中业务概念而非字面向量 | BM25(tsvector/中文 bigram) + 向量融合；FDE 配置概念词条；不做外部模型训练 | M | golden eval 上相对纯向量有可测提升；结果带对象引用；检索出口按 CBAC 过滤 |
