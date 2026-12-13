@@ -27,6 +27,7 @@ from odp_db.models import (
     Tenant,
 )
 from odp_db.object_service import (
+    AggregateMetric,
     HumanSessionRequired,
     IdempotencyConflict,
     InvalidObjectQuery,
@@ -1351,6 +1352,83 @@ def test_materialized_derived_property_is_stored_and_filterable(
             limit=10,
         )
         assert "S-MAT" in [item.primary_key for item in page.items]
+
+
+def test_derived_link_reference_is_queryable(project_context: ProjectContext) -> None:
+    pid = project_context.project_id
+    principal = project_context.principal
+    with _session() as session:
+        service = OntologyService(session)
+        draft = service.get_draft(pid, principal)
+        pack = copy.deepcopy(draft.schema_json)
+        order_type = next(
+            item for item in pack["spec"]["objectTypes"] if item["apiName"] == "Order"
+        )
+        order_type["properties"].append(
+            {
+                "apiName": "supplierLeadTimeDouble",
+                "displayName": "Supplier lead time doubled",
+                "dataType": {"type": "double"},
+                "derived": {
+                    "language": "cel",
+                    "expression": "supplier.leadTimeDays * 2",
+                    "linkRefs": {
+                        "supplier": {
+                            "linkType": "OrderSupplier",
+                            "direction": "outgoing",
+                            "property": "leadTimeDays",
+                        }
+                    },
+                },
+            }
+        )
+        updated = service.put_draft(pid, pack, draft.revision, principal)
+        service.publish(pid, updated.revision, principal)
+
+        objects = ObjectService(session)
+        objects.create_object(
+            pid,
+            "Supplier",
+            {**_supplier_data("S-LR"), "leadTimeDays": 30},
+            principal,
+            idempotency_key="derived-link-supplier",
+        )
+        order_data = _order_data("O-LR")
+        order_data["supplierId"] = "S-LR"
+        objects.create_object(pid, "Order", order_data, principal, idempotency_key="derived-link-order")
+        order_record = objects.get_object(pid, "Order", "O-LR", principal)
+        supplier_record = objects.get_object(pid, "Supplier", "S-LR", principal)
+        session.add(
+            ObjectLink(
+                tenant_id=project_context.tenant_id,
+                project_id=pid,
+                link_type="OrderSupplier",
+                from_object_id=order_record.id,
+                to_object_id=supplier_record.id,
+            )
+        )
+        session.commit()
+
+        view = objects.get_object(pid, "Order", "O-LR", principal)
+        assert view.data["supplierLeadTimeDouble"] == 60
+
+        page = objects.list_objects(
+            pid,
+            "Order",
+            principal,
+            filters=(ObjectFilter("supplierLeadTimeDouble", "eq", "60"),),
+            limit=10,
+        )
+        assert "O-LR" in [item.primary_key for item in page.items]
+
+        aggregate = objects.aggregate_objects(
+            pid,
+            "Order",
+            principal,
+            group_by=["supplierLeadTimeDouble"],
+            metrics=[AggregateMetric("count")],
+        )
+        assert any(row.group.get("supplierLeadTimeDouble") in (60, 60.0) for row in aggregate.rows)
 
 
 def test_classification_and_markings_hide_objects_and_fields(

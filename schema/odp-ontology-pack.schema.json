@@ -630,7 +630,20 @@
               },
               "additionalProperties": false
             },
-            "materialized": { "type": "boolean", "default": false }
+            "materialized": { "type": "boolean", "default": false },
+            "linkRefs": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "required": ["linkType", "direction", "property"],
+                "properties": {
+                  "linkType": { "$ref": "#/$defs/typeName" },
+                  "direction": { "type": "string", "enum": ["outgoing", "incoming"] },
+                  "property": { "$ref": "#/$defs/apiName" }
+                },
+                "additionalProperties": false
+              }
+            }
           },
           "additionalProperties": false
         }

@@ -908,6 +908,57 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                                         path=derived_path,
                                     )
                                 )
+            link_refs = derived_config.get("linkRefs")
+            if isinstance(link_refs, dict):
+                for alias, ref in link_refs.items():
+                    if not isinstance(ref, dict) or not isinstance(alias, str):
+                        continue
+                    available.add(alias)
+                    link = (
+                        link_map.get(ref.get("linkType"))
+                        if isinstance(ref.get("linkType"), str)
+                        else None
+                    )
+                    if link is None:
+                        issues.append(
+                            _issue(
+                                stage,
+                                "DERIVED_LINK_REF_UNKNOWN_LINK",
+                                f"{where}: linkRef {alias} uses unknown link type",
+                                path=derived_path,
+                            )
+                        )
+                        continue
+                    direction = ref.get("direction")
+                    if direction not in {"outgoing", "incoming"}:
+                        issues.append(
+                            _issue(
+                                stage,
+                                "DERIVED_LINK_REF_DIRECTION_INVALID",
+                                f"{where}: linkRef {alias} direction must be outgoing or incoming",
+                                path=derived_path,
+                            )
+                        )
+                        continue
+                    target_name = link.get("to") if direction == "outgoing" else link.get("from")
+                    target = object_map.get(target_name) if isinstance(target_name, str) else None
+                    target_property = next(
+                        (
+                            item
+                            for item in _dict_items(target.get("properties"))
+                            if item.get("apiName") == ref.get("property")
+                        ),
+                        None,
+                    ) if target is not None else None
+                    if target_property is None:
+                        issues.append(
+                            _issue(
+                                stage,
+                                "DERIVED_LINK_REF_UNKNOWN_PROPERTY",
+                                f"{where}: linkRef {alias} property not found on {target_name}",
+                                path=derived_path,
+                            )
+                        )
             if property_name in {primary_key, title_key}:
                 issues.append(
                     _issue(

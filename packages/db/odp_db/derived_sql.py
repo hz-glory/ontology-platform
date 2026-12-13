@@ -11,12 +11,13 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import Numeric, cast, func, literal
+from sqlalchemy import Numeric, cast, func, literal, select
+from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
-from odp_db.models import ObjectRecord
+from odp_db.models import ObjectLink, ObjectRecord
 
-_TOKEN = re.compile(r"\s*(?:(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|([()+\-*/]))")
+_TOKEN = re.compile(r"\s*(?:(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|([()+\-*/.]))")
 _NUMERIC_TYPES = frozenset({"integer", "long", "double", "decimal"})
 
 
@@ -80,6 +81,12 @@ def _parse(tokens: list[tuple[str, str]]) -> tuple[Any, int] | None:
                 return None
             return ("number", value), index + 1
         if kind == "name":
+            if (
+                index + 2 < len(tokens)
+                and tokens[index + 1] == ("operator", ".")
+                and tokens[index + 2][0] == "name"
+            ):
+                return ("linkref", value, tokens[index + 2][1]), index + 3
             return ("name", value), index + 1
         if kind == "operator" and value == "-":
             nested = parse_factor(index + 1)
@@ -121,10 +128,46 @@ def _build(
     properties: dict[str, dict[str, Any]],
     shared_types: dict[str, dict[str, Any]],
     seen: frozenset[str],
+    link_refs: dict[str, Any] | None = None,
+    object_type: str | None = None,
 ) -> ColumnElement[Any] | None:
     kind = node[0]
     if kind == "number":
         return cast(literal(node[1]), Numeric)
+    if kind == "linkref":
+        alias, property_name = node[1], node[2]
+        ref = (link_refs or {}).get(alias)
+        if not isinstance(ref, dict) or not object_type:
+            return None
+        direction = ref.get("direction")
+        link_type = ref.get("linkType")
+        if direction not in {"outgoing", "incoming"} or not isinstance(link_type, str):
+            return None
+        anchor = (
+            ObjectLink.from_object_id if direction == "outgoing" else ObjectLink.to_object_id
+        )
+        related = (
+            ObjectLink.to_object_id if direction == "outgoing" else ObjectLink.from_object_id
+        )
+        linked = aliased(ObjectRecord)
+        link = (
+            select(related)
+            .where(
+                ObjectLink.project_id == ObjectRecord.project_id,
+                ObjectLink.link_type == link_type,
+                anchor == ObjectRecord.id,
+            )
+            .limit(1)
+        )
+        return (
+            select(cast(linked.data[property_name].astext, Numeric))
+            .where(
+                linked.id.in_(link),
+                linked.deleted_at.is_(None),
+            )
+            .limit(1)
+            .scalar_subquery()
+        )
     if kind == "name":
         name = node[1]
         config = properties.get(name)
@@ -137,18 +180,20 @@ def _build(
             nested = derived.get("expression")
             if not isinstance(nested, str):
                 return None
-            return compile_derived_sql(nested, properties, shared_types, seen | {name})
+            return compile_derived_sql(
+                nested, properties, shared_types, seen | {name}, link_refs, object_type
+            )
         data_type = _concrete_type(config.get("dataType"), shared_types)
         if data_type.get("type") not in _NUMERIC_TYPES:
             return None
         return cast(ObjectRecord.data[name].astext, Numeric)
     if kind == "negate":
-        inner = _build(node[1], properties, shared_types, seen)
+        inner = _build(node[1], properties, shared_types, seen, link_refs, object_type)
         return -inner if inner is not None else None
     if kind == "binary":
         _, operator, left_node, right_node = node
-        left = _build(left_node, properties, shared_types, seen)
-        right = _build(right_node, properties, shared_types, seen)
+        left = _build(left_node, properties, shared_types, seen, link_refs, object_type)
+        right = _build(right_node, properties, shared_types, seen, link_refs, object_type)
         if left is None or right is None:
             return None
         if operator == "+":
@@ -167,6 +212,8 @@ def compile_derived_sql(
     properties: dict[str, dict[str, Any]],
     shared_types: dict[str, dict[str, Any]],
     seen: frozenset[str] = frozenset(),
+    link_refs: dict[str, Any] | None = None,
+    object_type: str | None = None,
 ) -> ColumnElement[Any] | None:
     """Return a numeric SQL expression, or ``None`` when not compilable."""
 
@@ -178,4 +225,4 @@ def compile_derived_sql(
     parsed = _parse(tokens)
     if parsed is None:
         return None
-    return _build(parsed, properties, shared_types, seen)
+    return _build(parsed, properties, shared_types, seen, link_refs, object_type)

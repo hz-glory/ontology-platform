@@ -1016,7 +1016,11 @@ def _object_query_filters(
         derived_expression: Any | None = None
         if isinstance(derived, dict):
             derived_expression = compile_derived_sql(
-                derived.get("expression"), properties, shared_types
+                derived.get("expression"),
+                properties,
+                shared_types,
+                link_refs=derived.get("linkRefs"),
+                object_type=object_type,
             )
             if derived_expression is None:
                 raise InvalidObjectQuery(
@@ -1042,6 +1046,7 @@ def _queryable_derived_sql(
     name: str,
     properties: dict[str, dict[str, Any]],
     shared_types: dict[str, dict[str, Any]],
+    object_type: str | None = None,
 ) -> Any | None:
     """Return compiled SQL for a derived property, or ``None`` if read-time only."""
 
@@ -1051,13 +1056,20 @@ def _queryable_derived_sql(
     derived = config.get("derived")
     if not isinstance(derived, dict):
         return None
-    return compile_derived_sql(derived.get("expression"), properties, shared_types)
+    return compile_derived_sql(
+        derived.get("expression"),
+        properties,
+        shared_types,
+        link_refs=derived.get("linkRefs"),
+        object_type=object_type,
+    )
 
 
 def _validate_facets(
     facets: Sequence[str],
     properties: dict[str, dict[str, Any]],
     shared_types: dict[str, dict[str, Any]],
+    object_type: str | None = None,
 ) -> list[tuple[str, str]]:
     """Validate facet properties and classify them as scalar/array/range (§9.55)."""
 
@@ -1082,7 +1094,7 @@ def _validate_facets(
                 details=[{"field": name}],
             )
         if isinstance(property_config.get("derived"), dict) and _queryable_derived_sql(
-            name, properties, shared_types
+            name, properties, shared_types, object_type
         ) is None:
             raise InvalidFacetQuery(
                 "facets are not supported for this derived expression",
@@ -1151,6 +1163,7 @@ def _validate_group_by(
     group_by: Sequence[str],
     properties: dict[str, dict[str, Any]],
     shared_types: dict[str, dict[str, Any]],
+    object_type: str | None = None,
 ) -> list[str]:
     normalized: list[str] = []
     for name in group_by:
@@ -1168,7 +1181,7 @@ def _validate_group_by(
                 details=[{"field": name}],
             )
         if isinstance(property_config.get("derived"), dict) and _queryable_derived_sql(
-            name, properties, shared_types
+            name, properties, shared_types, object_type
         ) is None:
             raise InvalidAggregateQuery(
                 "group-by is not supported for this derived expression",
@@ -1393,6 +1406,16 @@ def apply_derived_properties(
         value: Any = None
         aggregate = derived_config.get("aggregate")
         aggregate_value: Any = None
+        link_refs = derived_config.get("linkRefs")
+        if isinstance(link_refs, dict):
+            for alias, ref in link_refs.items():
+                if not isinstance(ref, dict) or not isinstance(alias, str):
+                    continue
+                rows = (link_values or {}).get(
+                    (str(ref.get("linkType")), str(ref.get("direction"))), ()
+                )
+                first = rows[0] if rows else {}
+                context[alias] = {str(ref.get("property")): first.get(str(ref.get("property")))}
         if isinstance(aggregate, dict):
             link_type = aggregate.get("linkType")
             direction = aggregate.get("direction")
@@ -2321,7 +2344,11 @@ class ObjectService:
             derived_expression: Any | None = None
             if isinstance(derived, dict):
                 derived_expression = compile_derived_sql(
-                    derived.get("expression"), properties, shared_types
+                    derived.get("expression"),
+                    properties,
+                    shared_types,
+                    link_refs=derived.get("linkRefs"),
+                    object_type=object_type,
                 )
                 if derived_expression is None:
                     raise InvalidObjectQuery(
@@ -2418,12 +2445,12 @@ class ObjectService:
         if not metrics:
             raise InvalidAggregateQuery("at least one aggregate metric is required")
 
-        normalized_group_by = _validate_group_by(group_by, properties, shared_types)
+        normalized_group_by = _validate_group_by(group_by, properties, shared_types, object_type)
         derived_sql = {
             name: sql
             for name in set(normalized_group_by)
             | {metric.property for metric in metrics if metric.property}
-            if (sql := _queryable_derived_sql(name, properties, shared_types)) is not None
+            if (sql := _queryable_derived_sql(name, properties, shared_types, object_type)) is not None
         }
         expressions, aliases, type_names = _aggregate_expressions(
             metrics,
@@ -2516,7 +2543,7 @@ class ObjectService:
                 f"at most {_MAX_FILTERS} filters are allowed",
                 details=[{"count": len(filters)}],
             )
-        normalized_facets = _validate_facets(facets, properties, shared_types)
+        normalized_facets = _validate_facets(facets, properties, shared_types, object_type)
         query_filters = _object_query_filters(
             project.id,
             object_type,
@@ -2533,7 +2560,7 @@ class ObjectService:
 
         result_facets: list[ObjectFacet] = []
         for name, kind in normalized_facets:
-            derived_sql = _queryable_derived_sql(name, properties, shared_types)
+            derived_sql = _queryable_derived_sql(name, properties, shared_types, object_type)
             if kind == "array":
                 result_facets.append(
                     ObjectFacet(
@@ -3325,19 +3352,25 @@ class ObjectService:
     ) -> dict[tuple[str, str], dict[uuid.UUID, list[dict[str, Any]]]]:
         """Load linked-object data needed by cross-link derived aggregates."""
 
-        aggregates = [
-            item["derived"]["aggregate"]
+        derived_configs = [
+            item["derived"]
             for item in (type_index.config_json.get("properties") or [])
-            if isinstance(item, dict)
-            and isinstance(item.get("derived"), dict)
-            and isinstance(item["derived"].get("aggregate"), dict)
+            if isinstance(item, dict) and isinstance(item.get("derived"), dict)
         ]
-        if not aggregates or not records:
+        link_specs: list[dict[str, Any]] = []
+        for config in derived_configs:
+            aggregate = config.get("aggregate")
+            if isinstance(aggregate, dict):
+                link_specs.append(aggregate)
+            link_refs = config.get("linkRefs")
+            if isinstance(link_refs, dict):
+                link_specs.extend(ref for ref in link_refs.values() if isinstance(ref, dict))
+        if not link_specs or not records:
             return {}
 
         source_ids = {record.id for record in records}
         result: dict[tuple[str, str], dict[uuid.UUID, list[dict[str, Any]]]] = {}
-        for aggregate in aggregates:
+        for aggregate in link_specs:
             link_type = aggregate.get("linkType")
             direction = aggregate.get("direction")
             if not isinstance(link_type, str) or direction not in {"outgoing", "incoming"}:

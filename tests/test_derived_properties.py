@@ -7,7 +7,13 @@ from pathlib import Path
 from typing import Any
 
 from odp_core.cel import cel_identifiers
-from odp_core.ontology import load_document, validate_pack_semantics
+from odp_core.ontology import (
+    ValidationStage,
+    load_document,
+    load_json_schema,
+    validate_pack_semantics,
+    validate_schema,
+)
 from odp_db.object_service import apply_derived_properties, apply_materialized_derived_properties
 
 PACK_PATH = (
@@ -16,6 +22,22 @@ PACK_PATH = (
     / "examples"
     / "retail-supply-chain.pack.yaml"
 )
+
+
+PACK_SCHEMA = Path(__file__).resolve().parents[1] / "schema" / "odp-ontology-pack.schema.json"
+
+
+def validate_pack_document(pack: dict[str, Any]) -> object:
+    return validate_schema(
+        load_json_schema(PACK_SCHEMA), pack, stage=ValidationStage.PACK_SCHEMA
+    ).merge(validate_pack_semantics(pack))
+
+
+def issue_codes(result: object) -> set[str]:
+    return {
+        issue.code
+        for issue in result.errors  # type: ignore[attr-defined]
+    }
 
 
 def _pack() -> dict[str, Any]:
@@ -183,6 +205,34 @@ def test_materialized_derived_properties_are_computed_on_write() -> None:
     data = apply_materialized_derived_properties(config, {"orderId": "O-1", "leadTimeDays": 60})
     assert data["leadTimeMonths"] == 2.0
     assert "leadTimeWeeks" not in data
+
+
+def test_link_reference_derived_property_validation() -> None:
+    pack = _pack()
+    order = next(item for item in pack["spec"]["objectTypes"] if item["apiName"] == "Order")
+    order["properties"].append(
+        {
+            "apiName": "supplierLeadTimeDouble",
+            "displayName": "Supplier lead time doubled",
+            "dataType": {"type": "double"},
+            "derived": {
+                "language": "cel",
+                "expression": "supplier.leadTimeDays * 2",
+                "linkRefs": {
+                    "supplier": {
+                        "linkType": "OrderSupplier",
+                        "direction": "outgoing",
+                        "property": "leadTimeDays",
+                    }
+                },
+            },
+        }
+    )
+    assert validate_pack_document(pack).ok
+
+    invalid = copy.deepcopy(pack)
+    invalid["spec"]["objectTypes"][0]["properties"][-1]["derived"]["linkRefs"]["supplier"]["property"] = "missing"
+    assert "DERIVED_LINK_REF_UNKNOWN_PROPERTY" in issue_codes(validate_pack_document(invalid))
 
 
 def test_overly_complex_derived_expression_is_reported() -> None:

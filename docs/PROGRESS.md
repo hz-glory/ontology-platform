@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **D3 派生属性 search-around（2026-12-13，阶段 D 三轮）**：
+  - `derived.linkRefs` 允许声明一跳关联对象字段别名；表达式支持 `alias.property` 数值引用，SQL 编译生成关联子查询，读时求值从已有 link 数据取值；同一派生字段在详情、筛选、排序、分面、聚合、CSV 导出与物化刷新中一致可用。
+  - 发布校验新增链接类型/方向/目标字段检查（`DERIVED_LINK_REF_*`），仅一跳数值源，不引入裸 SQL。
+  - **验证**：发布校验单测 + PG 端到端（关联对象字段派生值、按派生字段筛选/聚合）；全量 **925 passed**；ruff/mypy（185 files）/ schema 全绿。无新端点/页面，OpenAPI 239/282，截图 98。
+  - **手册同步**：03 派生属性节新增 search-around 配置示例；PRD §11.8/§11.11 与 PROGRESS 同步。
+
 - **D2 Action Log 作为本体对象（2026-12-12，阶段 D 次轮）**：
   - 新增只读投影对象类型 `ActionExecutionLog` 与 `ActionLogTarget` 关系，属性覆盖执行 ID/动作/状态/操作者/目标对象/风险/时间/耗时/错误码；与对象列表共用筛选与排序语法，支持按字段分组聚合。
   - 不产生写入口；`errorCode` 标记 `confidential`，低许可用户脱敏；Web「Ontology · 行动分析」页展示状态分布与最近执行，并可一跳到目标对象（截图 **98**）。
@@ -3106,6 +3112,7 @@ npm run build
 - [x] 监控告警与 SLO/Runbook（2026-12-11：/metrics/ops + 告警规则 + Grafana + 10 场景 Runbook，全量 918 passed）
 - [x] D1 AI 辅助建模（2026-12-12：DDL → 本体草稿 + 建议 + Web 页截图 97，全量 921 passed）
 - [x] D2 Action Log 作为本体对象（2026-12-12：只读投影 + 聚合 + 行动分析页截图 98，全量 923 passed）
+- [x] D3 派生属性 search-around（2026-12-13：linkRefs 单对象引用 + 全查询路径一致，全量 925 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

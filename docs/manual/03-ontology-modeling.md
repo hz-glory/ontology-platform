@@ -148,6 +148,24 @@ spec:
 - `valueFormatting` / `conditionalFormatting` 只影响展示，不改变存储值或校验结果。
 - 值类型随本体版本发布与 diff；FDE 用 YAML 定义即可，无需额外界面。
 
+**单对象关系引用（search-around）**：派生表达式可引用一跳关联对象的字段，不必在源系统预计算。用 `derived.linkRefs` 声明别名与来源，再在表达式中写 `别名.字段`：
+
+```yaml
+- apiName: supplierLeadTimeDouble
+  displayName: Supplier lead time doubled
+  dataType: { type: double }
+  derived:
+    language: cel
+    expression: "supplier.leadTimeDays * 2"
+    linkRefs:
+      supplier:
+        linkType: OrderSupplier
+        direction: outgoing
+        property: leadTimeDays
+```
+
+别名参与发布时的引用检查；表达式在详情、列表筛选/排序、分面、聚合、CSV 导出与物化刷新中口径一致。仅支持一跳与数值源字段，超限发布被拒绝，不使用裸 SQL。
+
 **派生属性（可读也可查）**：`derived.expression` 为 CEL 表达式，在新对象写入时只读。仅由数字字面量、数值属性、更早的派生属性、`+ - * /`、括号与一元负号组成的算术表达式会被编译成 SQL，因此可以直接用于对象列表的**筛选、排序**与 **CSV 导出**（`cols` 显式指定派生列）。使用 `size()` / 函数调用等更复杂语法的表达式仍可读但不可查，筛选/排序/分面/聚合时会返回稳定错误。派生属性也支持标量/区间分面与 `group_by` + count/sum/avg/min/max 聚合；派生数组分面仍不支持。发布时拒绝超过 500 字符或 10 个属性引用的表达式。
 
 **跨关系聚合**：派生属性也可以用 `derived.aggregate` 从关联对象取值汇总，而不必写 CEL 表达式：
