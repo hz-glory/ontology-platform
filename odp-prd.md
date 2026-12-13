@@ -2654,6 +2654,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - N3 明确不做：接口继承与接口级动作约束、属性格式表达式的任意代码执行、typeGroups 的 overlay patch。
 - N4 明确不做：真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器、跨记录 `unique` 规则的自动判定。
 - N5 明确不做：OCR/VLM 文档抽取（需外部模型）、Agent Builder/Manager、真实提供方的 LLM-as-judge 回归评测。
+- **D4 混合检索 + 概念语义层（2026-12-13，阶段 D 四轮）**：`spec.semanticConcepts` 由 FDE 配置业务词条/同义词并发布校验；检索 `mode=vector|hybrid|bm25`，hybrid 用概念扩展 + 归一化 RRF 融合 pgvector 与 tsvector/BM25，对象策略下推 SQL、CBAC 在排序/分页前生效，命中带业务概念、信号与对象引用；Copilot `semantic_search` 默认 hybrid。Golden 评测 `scripts/semantic_eval.py`：demo 纯向量 recall@5=0、混合 0.917。无新端点，OpenAPI 239/282。
 - **D3 派生属性 search-around（2026-12-13，阶段 D 三轮）**：`derived.linkRefs` 声明一跳关联对象字段别名，表达式支持 `alias.property` 数值引用；详情/筛选/排序/分面/聚合/导出与物化刷新共用口径，发布时校验链接/字段/方向。全量 925 passed，无新端点，OpenAPI 239/282。
 - **D2 Action Log 作为本体对象（2026-12-12，阶段 D 次轮）**：只读投影 `ActionExecutionLog` + `ActionLogTarget` 关系，支持对象化筛选/排序/分组聚合与一跳到目标对象；敏感 `errorCode` 按 CBAC 脱敏；新增 4 个 API 与 Web「Ontology · 行动分析」页（截图 98）。OpenAPI 239 路径 / 282 操作，全量 923 passed。
 - **D1 AI 辅助建模（2026-12-12，阶段 D 首轮）**：新增 FDE 侧 DDL/表结构 → 本体草稿的确定性提取器与 `assist/suggest` / `assist/apply` 端点，生成对象/属性/外键关系建议并经 draft 审核后写入（不自动发布），Web「Ontology · AI 建模」页支持粘贴 DDL、查看建议与写入草稿。OpenAPI 235 路径 / 278 操作，全量 921 passed。
@@ -2741,7 +2742,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 | 数据集成 | 连接器框架 + PG/REST/CSV、剖析/映射/增量/调度/血缘、文件 glob/对象存储 CSV/JSONL、CDC、质量门禁与隔离区、实体解析（加权置信度/自动裁决/黄金记录/写回） | 通用 JDBC/OData 连接器 ◐/✗；对象历史快照回放 ✗ | SAP/Salesforce 原生连接器、Flink/Kafka 流式索引、跨记录 unique 自动判定 |
 | 分析应用 | 对象浏览器、保存视图、全局搜索、Explorer 图表/对象集比较/pivot、配置即代码 Object View/Inbox、scenario what-if、控制塔/质量/供应链/订单 360 + S1–S4 闭环 | Object View 评论/版本 ◐ | Workshop/Slate/Quiver 搭建器、BI 报表、面向客户的拖拽规则编辑器 |
 | 动作与治理 | Action 契约/事务/幂等/审批/审计/outbox、CEL 函数与 staged writes、补偿/revert/`<topic>.withdraw`、Automations 全效果、dry-run、对象级策略 + 单元格标记 + CBAC 传播、Global Branching + 受保护资源 + blast radius | Action Log 作为本体对象类型 ✗；inline edit ✗；多跳 markings 自动继承 ◐；跨外部 app/pipeline 分支 ✗；受限 Python 沙箱 ✗/待决策 | 任意代码/自定义容器、项目级自定义角色 |
-| AI | 模型网关 + token 预算/护栏、MCP runtime/builder、Copilot 工具循环/引用/提案/SSE、pgvector 增量语义索引、文档分块检索、Evals golden/实验对比 | 混合检索（BM25 + 向量）✗；语义层概念/指标 RAG ◐；真实 LLM-as-judge ✗（批次明确不做） | Agent Builder/Manager、Chatbot Studio、AIP Logic、OCR/VLM 抽取 |
+| AI | 模型网关 + token 预算/护栏、MCP runtime/builder、Copilot 工具循环/引用/提案/SSE、pgvector 增量语义索引、文档分块检索、Evals golden/实验对比、混合检索（BM25 + 向量）+ FDE 概念词条 + golden 检索评测 | 语义层概念/指标 RAG ✅（概念词条/同义词 + 混合检索）；真实 LLM-as-judge ✗（批次明确不做） | Agent Builder/Manager、Chatbot Studio、AIP Logic、OCR/VLM 抽取 |
 | 交付/协作 | OpenAPI/REST/开发者控制台、API Key scope、OSDK registry-ready 包与版本订阅、FDE support grant/提案、租户/成员/组/角色、OIDC/SAML/SCIM/MFA、通知中心、审计保留 | 业务通知邮件通道（基础设施项） | Marketplace、实时协同编辑、多租户计费/域名/多区域 |
 
 #### B. 下一阶段功能候选（单一客户可完整交付）
@@ -2751,7 +2752,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 | D1 | AI 辅助建模（FDE 侧）✅ 2026-12-12 | 从 DDL/表结构/CSV 表头生成本体草稿与属性/映射建议，压缩 FDE 建模时间 | 不做 OCR/VLM；产出可 diff/review 的 draft，不自动发布；建议可逐条覆盖；写审计 | M | 20 表 DDL 生成通过 schema 校验的可发布草稿；PK/title/link/映射建议准确率 ≥80%；逐条可 diff/撤销 |
 | D2 | Action Log 作为本体对象类型 ✅ 2026-12-12 | 执行历史一等公民，可查询/作图/异常语料/评测集 | 只读投影 + 指向目标对象的 link；不产生新写入口；沿用审计与 CBAC | M | Explorer 可按类型/结果/时间/actor 查询与作图，一跳到目标对象；敏感字段脱敏 |
 | D3 | 派生属性 search-around ✅ 2026-12-13 | 引用单个关联对象字段（如订单.客户名），不再源系统预计算 | 一跳、只读、深度/步数门禁；不引入任意代码 | M | 同一派生字段在列表筛选/排序/分面/聚合/导出与详情一致；超限发布被拒；无裸 SQL |
-| D4 | 混合检索 + 概念/指标语义层 | Copilot 回答更准，能命中业务概念而非字面向量 | BM25(tsvector/中文 bigram) + 向量融合；FDE 配置概念词条；不做外部模型训练 | M | golden eval 上相对纯向量有可测提升；结果带对象引用；检索出口按 CBAC 过滤 |
+| D4 | 混合检索 + 概念/指标语义层 ✅ 2026-12-13 | Copilot 回答更准，能命中业务概念而非字面向量 | BM25(tsvector/中文 bigram) + 向量融合；FDE 配置概念词条；不做外部模型训练 | M | golden eval 上相对纯向量有可测提升；结果带对象引用；检索出口按 CBAC 过滤 |
 | D5 | 通用 JDBC/OData 连接器 | 私有化客户接入真实 Oracle/SQL Server/SAP OData 等系统 | 仅通用协议适配器；不含 SAP/Salesforce 原生语义连接器与流式；复用映射/增量/血缘/写回 | L | 完成剖析→映射→增量同步→血缘→写回闭环；失败可见可重试；不新开裸写通道 |
 | D6 | Object View 评论 / inline edit | 业务用户在收件箱与列表内快速留痕/改字段 | 异步评论、非实时协同；inline edit 必须经动作契约，禁止裸 PATCH | S | 评论可 @人、按对象聚合、写审计；inline edit 与表单共用校验/权限/幂等 |
 | D7 | 细粒度资源版本（视图/函数/自动化） | 单独回滚某个配置资产，不必回滚整本体 | 与 Global Branching/本体版本互补，不重复 | M | 各资产有版本列表/diff/单独回滚；回滚写审计且不破坏本体发布版本 |
@@ -2765,7 +2766,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 1. **D1 AI 辅助建模** — 唯一具乘数效应的 FDE 产能杠杆，完全复用模型网关/MCP builder/schema 校验，零新基础设施。
 2. **D2 Action Log 作为对象** — 列在 UI 逆向「最值得抄 7 项」且至今未做；把已交付动作运行时/审计变成可分析资产，与 Evals/Explorer 咬合；纯只读投影。
 3. **D3 派生属性 search-around** — 语义表达力最后一块具体拼图；规模 M、边界清晰，直接强化「不预计算即可忠实建模」主张。
-4. **D4 混合检索 + 概念/指标语义层** — 客户可感知的 Copilot 质量提升；复用增量索引与 tsvector，不触碰被排除的 Agent Builder/OCR。
+4. **D4 混合检索 + 概念/指标语义层 ✅ 2026-12-13** — 客户可感知的 Copilot 质量提升；复用增量索引与 tsvector，不触碰被排除的 Agent Builder/OCR。
 5. **D5 通用 JDBC/OData 连接器** — 私有化客户接入真系统的最高价值项；刻意限定通用协议，避开明确排除的原生连接器与流式。
 
 暂缓：D6/D7 是 UX/治理补充（战略价值低或与已有版本机制重叠）；D8/D10 规模 L 且与已交付 revision/Global Branching 重叠；D9 更适合并入阶段 B 安全加固；D11 触及「任意代码」产品边界且仍是开放决策。

@@ -109,6 +109,7 @@ class FakeSemanticService:
         *,
         limit: int = 10,
         min_score: float = 0.0,
+        mode: str = "vector",
     ) -> SemanticSearchResult:
         self.calls["search"] = {
             "projectId": project_id,
@@ -116,6 +117,7 @@ class FakeSemanticService:
             "query": query,
             "limit": limit,
             "minScore": min_score,
+            "mode": mode,
         }
         return SemanticSearchResult(
             object_type=object_type,

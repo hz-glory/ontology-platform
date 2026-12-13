@@ -53,6 +53,7 @@ make demo-scenarios args=status     # 两个故障点 inactive、无 dead outbox
    - 审批人不能自批：用另一浏览器身份或在执行详情点「批准」（审批按钮已接入 UI）。
    - 每步看预览的字段级 before/after、审批要求与副作用；完成后状态从 33% 走到 100%。
 5. 在 Copilot 输入 `用语义搜索找和"表面划伤相关的缺陷"`，展示工具调用与 Defect 引用——同一本体同时服务页面与 AI。
+6. 演示同义词命中业务概念：输入 `刮擦`，`semantic_search` 默认 `hybrid`，返回里 `matchedConcepts=surfaceScratchConcept` 并给出 Defect 引用。现场跑 `uv run python scripts/semantic_eval.py` 对比：纯向量 recall@5 = 0，混合检索显著更高（示例约 0.917，含概念扩展）——证明命中业务概念而非字面向量。
 
 ### 6–9.5 分钟：S2 供应链风险响应
 

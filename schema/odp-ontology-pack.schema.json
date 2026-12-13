@@ -525,6 +525,24 @@
       },
       "additionalProperties": false
     },
+    "semanticConcept": {
+      "type": "object",
+      "required": ["apiName", "displayName", "objectType", "terms"],
+      "properties": {
+        "apiName": { "$ref": "#/$defs/apiName" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "objectType": { "$ref": "#/$defs/typeName" },
+        "terms": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": { "type": "string", "minLength": 2, "maxLength": 200 }
+        },
+        "property": { "$ref": "#/$defs/apiName" }
+      },
+      "additionalProperties": false
+    },
     "function": {
       "type": "object",
       "required": ["apiName", "displayName", "language", "expression"],
@@ -1389,6 +1407,11 @@
       "type": "object",
       "required": ["objectTypes"],
       "properties": {
+        "semanticConcepts": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/semanticConcept" }
+        },
         "entityResolutions": {
           "type": "array",
           "items": { "$ref": "#/$defs/entityResolution" }

@@ -11,6 +11,7 @@ from odp_api.errors import ERROR_RESPONSES
 from odp_api.schemas import ObjectResponse
 from odp_api.semantic_schemas import (
     SemanticHitResponse,
+    SemanticMatchedConceptResponse,
     SemanticReindexResponse,
     SemanticSearchRequest,
     SemanticSearchResponse,
@@ -85,6 +86,7 @@ def semantic_search_endpoint(
         principal,
         limit=payload.limit,
         min_score=payload.min_score,
+        mode=payload.mode,
     )
     return SemanticSearchResponse(
         object_type=result.object_type,
@@ -95,7 +97,22 @@ def semantic_search_endpoint(
         indexed=result.indexed,
         total=result.total,
         items=[
-            SemanticHitResponse(score=hit.score, object=_object_response(hit.view))
+            SemanticHitResponse(
+                score=hit.score,
+                object=_object_response(hit.view),
+                signals=hit.signals,
+            )
             for hit in result.items
+        ],
+        mode=result.mode,
+        matched_concepts=[
+            SemanticMatchedConceptResponse(
+                api_name=concept.api_name,
+                display_name=concept.display_name,
+                object_type=concept.object_type,
+                matched_terms=list(concept.matched_terms),
+                property=concept.property,
+            )
+            for concept in result.matched_concepts
         ],
     )

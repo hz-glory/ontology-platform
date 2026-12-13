@@ -1,0 +1,26 @@
+apiVersion: odp.eval/v1alpha1
+kind: SemanticEvalSuite
+metadata:
+  name: discrete-manufacturing-retrieval
+  description: Golden retrieval questions over the deterministic manufacturing demo.
+cases:
+  - id: surface-scratch
+    description: Literal surface-scratch phrasing.
+    query: 表面划伤
+    objectType: Defect
+    expectedPrimaryKeys: [DEF-00005, DEF-00012]
+  - id: scratch-synonym
+    description: Synonym only; concept expansion should recover scratch defects.
+    query: 刮擦
+    objectType: Defect
+    expectedPrimaryKeys: [DEF-00005, DEF-00012, DEF-00016]
+  - id: wiring-error
+    description: Electrical wiring fault description.
+    query: 电气接线错误
+    objectType: Defect
+    expectedPrimaryKeys: [DEF-00002]
+  - id: assembly-gap
+    description: Assembly fit deviation description.
+    query: 装配间隙超差
+    objectType: Defect
+    expectedPrimaryKeys: [DEF-00001]

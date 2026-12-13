@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import httpx
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, literal_column, select
 from sqlalchemy.orm import Session
 
 from odp_core.auth import Principal, require_role
@@ -46,9 +46,13 @@ from odp_db.object_service import (
     ObjectView,
     OntologyNotPublished,
     ProjectNotFound,
+    _cjk_bigrams,
+    _object_policy_sql,
+    _search_tokens,
     apply_cell_markings,
     apply_markings,
     apply_view_derived,
+    policies_for_version,
     property_map,
     resolve_data_type,
     shared_types_for,
@@ -121,32 +125,82 @@ DEFAULT_OPENAI_MODEL = "text-embedding-3-small"
 DEFAULT_OPENAI_SECRET_REF = "OPENAI_API_KEY"
 _MAX_QUERY_LENGTH = 512
 _MAX_RESULT_LIMIT = 100
+_SEMANTIC_MODES = frozenset({"vector", "hybrid", "bm25"})
+_RRF_K = 60
+_CANDIDATE_LIMIT = 100
+_MAX_EXPANDED_QUERY = 2048
 _REINDEX_BATCH = 128
 _REINDEX_MAX_OBJECTS = 50_000
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
 
-# pgvector cosine distance between an indexed embedding and a query vector.
-# JSONB -> text is space-stripped so the pgvector input parser always accepts
-# the value regardless of server-side text rendering.
-_SEARCH_SQL = text(
-    """
-    SELECT e.object_id                        AS object_id,
-           e.primary_key                      AS primary_key,
-           replace(e.embedding::text, ' ', '')::vector
-               <=> CAST(:query_vector AS vector) AS distance
-    FROM object_embeddings e
-    JOIN objects o ON o.id = e.object_id
-    WHERE e.project_id = :project_id
-      AND e.object_type = :object_type
-      AND e.provider = :provider
-      AND e.model = :model
-      AND e.dimensions = :dimensions
-      AND o.deleted_at IS NULL
-    ORDER BY distance ASC, o.primary_key ASC
-    LIMIT :limit
-    """
-)
+def _vector_candidates_stmt(
+    project_id: uuid.UUID,
+    object_type: str,
+    provider: str,
+    model: str,
+    dimensions: int,
+    query_vector: Sequence[float],
+    limit: int,
+    policy: Any | None,
+) -> Any:
+    # JSONB -> text is space-stripped so the pgvector parser accepts the value
+    # regardless of server-side rendering. The literal is generated from
+    # numbers only. Object policies are pushed into this statement so
+    # CBAC-filtered rows never consume result slots.
+    distance = literal_column(
+        "replace(object_embeddings.embedding::text, ' ', '')::vector"
+    ).op("<=>")(literal_column(f"'{vector_to_literal(query_vector)}'::vector"))
+    statement = (
+        select(
+            ObjectEmbedding.object_id.label("object_id"),
+            ObjectEmbedding.primary_key.label("primary_key"),
+            distance.label("distance"),
+        )
+        .join(ObjectRecord, ObjectRecord.id == ObjectEmbedding.object_id)
+        .where(
+            ObjectEmbedding.project_id == project_id,
+            ObjectEmbedding.object_type == object_type,
+            ObjectEmbedding.provider == provider,
+            ObjectEmbedding.model == model,
+            ObjectEmbedding.dimensions == dimensions,
+            ObjectRecord.deleted_at.is_(None),
+        )
+        .order_by(distance.asc(), ObjectRecord.primary_key.asc())
+        .limit(limit)
+    )
+    if policy is not None:
+        statement = statement.where(policy)
+    return statement
+
+
+def _bm25_candidates_stmt(
+    project_id: uuid.UUID,
+    object_type: str,
+    tsquery: Any,
+    limit: int,
+    policy: Any | None,
+) -> Any:
+    rank = func.ts_rank_cd(ObjectRecord.search_vector, tsquery)
+    statement = (
+        select(
+            ObjectRecord.id.label("object_id"),
+            ObjectRecord.primary_key.label("primary_key"),
+            rank.label("rank"),
+        )
+        .where(
+            ObjectRecord.project_id == project_id,
+            ObjectRecord.object_type == object_type,
+            ObjectRecord.deleted_at.is_(None),
+            ObjectRecord.search_vector.is_not(None),
+            ObjectRecord.search_vector.op("@@")(tsquery),
+        )
+        .order_by(rank.desc(), ObjectRecord.primary_key.asc())
+        .limit(limit)
+    )
+    if policy is not None:
+        statement = statement.where(policy)
+    return statement
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,15 +215,40 @@ class EmbeddingSettings:
 
 
 @dataclass(frozen=True, slots=True)
-class SemanticHit:
-    score: float
-    view: ObjectView
+class SemanticConceptMatch:
+    """An FDE-configured business concept matched in a search query."""
+
+    api_name: str
+    display_name: str
+    object_type: str
+    matched_terms: tuple[str, ...]
+    terms: tuple[str, ...]
+    property: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "apiName": self.api_name,
+            "displayName": self.display_name,
+            "objectType": self.object_type,
+            "matchedTerms": list(self.matched_terms),
+            "property": self.property,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SemanticHit:
+    score: float
+    view: ObjectView
+    signals: dict[str, float] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
             "score": round(self.score, 6),
             "object": self.view.to_dict(),
         }
+        if self.signals:
+            payload["signals"] = {key: round(value, 6) for key, value in self.signals.items()}
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +261,8 @@ class SemanticSearchResult:
     indexed: int
     total: int
     items: tuple[SemanticHit, ...] = field(default_factory=tuple)
+    mode: str = "vector"
+    matched_concepts: tuple[SemanticConceptMatch, ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -192,6 +273,8 @@ class SemanticSearchResult:
             "limit": self.limit,
             "indexed": self.indexed,
             "total": self.total,
+            "mode": self.mode,
+            "matchedConcepts": [item.to_dict() for item in self.matched_concepts],
             "items": [item.to_dict() for item in self.items],
         }
 
@@ -431,6 +514,96 @@ def _source_text(
     return "\n".join(parts)
 
 
+def _concepts_for_type(version: OntologyVersion, object_type: str) -> list[dict[str, Any]]:
+    spec = (version.schema_json or {}).get("spec") or {}
+    items = spec.get("semanticConcepts") or []
+    return [
+        item
+        for item in items
+        if isinstance(item, dict) and item.get("objectType") == object_type
+    ]
+
+
+def _match_concepts(
+    concepts: Sequence[dict[str, Any]],
+    query: str,
+) -> tuple[SemanticConceptMatch, ...]:
+    lowered = query.casefold()
+    matches: list[SemanticConceptMatch] = []
+    for concept in concepts:
+        api_name = concept.get("apiName")
+        if not isinstance(api_name, str):
+            continue
+        terms = tuple(
+            term
+            for term in (concept.get("terms") or [])
+            if isinstance(term, str) and term.strip()
+        )
+        matched = tuple(term for term in terms if term.casefold() in lowered)
+        if not matched:
+            continue
+        matches.append(
+            SemanticConceptMatch(
+                api_name=api_name,
+                display_name=str(concept.get("displayName") or api_name),
+                object_type=str(concept.get("objectType") or ""),
+                matched_terms=matched,
+                terms=terms,
+                property=concept.get("property")
+                if isinstance(concept.get("property"), str)
+                else None,
+            )
+        )
+    return tuple(matches)
+
+
+def _expanded_query(query: str, matches: Sequence[SemanticConceptMatch]) -> str:
+    parts: list[str] = [query]
+    for concept in matches:
+        parts.append(concept.display_name)
+        parts.extend(concept.terms)
+    return " ".join(parts)[:_MAX_EXPANDED_QUERY]
+
+
+def _hybrid_tsquery(query: str, matches: Sequence[SemanticConceptMatch]) -> Any | None:
+    """OR-of-tokens tsquery; concept synonyms are alternatives, not extra AND terms."""
+
+    phrases: list[str] = [query]
+    for concept in matches:
+        phrases.extend(concept.terms)
+    tokens: list[str] = []
+    for phrase in phrases:
+        for run, is_cjk in _search_tokens(phrase):
+            if is_cjk:
+                tokens.extend(_cjk_bigrams(run))
+            else:
+                tokens.append(f"{run}:*")
+    unique = list(dict.fromkeys(tokens))
+    if not unique:
+        return None
+    return func.to_tsquery("simple", " | ".join(unique))
+
+
+def _rrf_scores(
+    vector_ids: Sequence[uuid.UUID],
+    bm25_ids: Sequence[uuid.UUID],
+) -> dict[uuid.UUID, float]:
+    """Normalized reciprocal-rank fusion in [0, 1]."""
+
+    scores: dict[uuid.UUID, float] = {}
+    for ids in (vector_ids, bm25_ids):
+        for rank, object_id in enumerate(ids, 1):
+            scores[object_id] = scores.get(object_id, 0.0) + 1.0 / (_RRF_K + rank)
+    maximum = 0.0
+    if vector_ids:
+        maximum += 1.0 / (_RRF_K + 1)
+    if bm25_ids:
+        maximum += 1.0 / (_RRF_K + 1)
+    if maximum == 0:
+        return {}
+    return {object_id: min(1.0, value / maximum) for object_id, value in scores.items()}
+
+
 class SemanticSearchService:
     """Index and search object instances by semantic similarity."""
 
@@ -643,8 +816,24 @@ class SemanticSearchService:
         *,
         limit: int = 10,
         min_score: float = 0.0,
+        mode: str = "vector",
     ) -> SemanticSearchResult:
+        """Retrieve objects with vector, lexical (BM25) or fused hybrid ranking.
+
+        ``vector`` keeps the original cosine-only behaviour. ``hybrid`` fuses
+        vector and tsvector/BM25 rankings with normalized reciprocal rank
+        fusion (RRF). ``bm25`` is the lexical-only path. Concept terms declared
+        by the FDE expand the embedding query and become lexical alternatives;
+        object policies are pushed into both candidate SQL statements so CBAC
+        filtering happens before ranking and pagination.
+        """
+
         require_role(principal, MEMBER_ROLES)
+        if mode not in _SEMANTIC_MODES:
+            raise SemanticInvalidQuery(
+                "mode must be vector, hybrid or bm25",
+                details=[{"field": "mode"}],
+            )
         project = self._project(project_id, principal)
         version = self._require_published(project)
         type_index = self._object_type_index(version, object_type)
@@ -671,22 +860,53 @@ class SemanticSearchService:
                 details=[{"field": "minScore"}],
             )
 
-        provider = build_embedding_provider(self._settings())
-        vector = provider.embed([message])[0]
-        dimensions = len(vector)
+        concepts = (
+            _match_concepts(_concepts_for_type(version, object_type), message)
+            if mode != "vector"
+            else ()
+        )
+        expanded = _expanded_query(message, concepts) if mode != "vector" else message
+        settings = self._settings()
+        provider = build_embedding_provider(settings)
+        dimensions = settings.dimensions or 0
+        vector: list[float] | None = None
+        if mode != "bm25":
+            vector = provider.embed([expanded])[0]
+            dimensions = len(vector)
 
-        rows = self.session.execute(
-            _SEARCH_SQL,
-            {
-                "project_id": project.id,
-                "object_type": object_type,
-                "provider": provider.name,
-                "model": provider.model,
-                "dimensions": dimensions,
-                "query_vector": vector_to_literal(vector),
-                "limit": limit,
-            },
-        ).all()
+        properties = property_map(type_index.config_json)
+        shared_types = self._shared_types(version)
+        policy = _object_policy_sql(
+            policies_for_version(version, object_type), properties, shared_types, principal
+        )
+        candidate_limit = (
+            limit if mode == "vector" else min(max(limit * 5, 20), _CANDIDATE_LIMIT)
+        )
+
+        vector_rows: list[tuple[uuid.UUID, float]] = []
+        if vector is not None:
+            rows = self.session.execute(
+                _vector_candidates_stmt(
+                    project.id,
+                    object_type,
+                    provider.name,
+                    provider.model,
+                    dimensions,
+                    vector,
+                    candidate_limit,
+                    policy,
+                )
+            ).all()
+            vector_rows = [(row.object_id, float(row.distance)) for row in rows]
+
+        bm25_rows: list[tuple[uuid.UUID, float]] = []
+        if mode != "vector":
+            tsquery = _hybrid_tsquery(message, concepts)
+            if tsquery is not None:
+                rows = self.session.execute(
+                    _bm25_candidates_stmt(project.id, object_type, tsquery, candidate_limit, policy)
+                ).all()
+                bm25_rows = [(row.object_id, float(row.rank)) for row in rows]
 
         stored_dimensions = self.session.scalar(
             select(ObjectEmbedding.dimensions)
@@ -703,19 +923,40 @@ class SemanticSearchService:
 
         # Same provider/model but a different vector length means the stored
         # index must be rebuilt before this query vector is comparable.
-        if not rows and stored_dimensions is not None and int(stored_dimensions) != dimensions:
+        if (
+            vector is not None
+            and not vector_rows
+            and stored_dimensions is not None
+            and int(stored_dimensions) != dimensions
+        ):
             raise EmbeddingDimensionMismatch(
                 expected_dimensions=dimensions,
                 stored_dimensions=int(stored_dimensions),
                 object_type=object_type,
             )
 
-        ordered: list[tuple[uuid.UUID, float]] = []
-        for row in rows:
-            mapping = row._mapping
-            score = 1.0 - float(mapping["distance"])
-            if score >= min_score:
-                ordered.append((mapping["object_id"], score))
+        vector_scores = {object_id: 1.0 - distance for object_id, distance in vector_rows}
+        bm25_scores = dict(bm25_rows)
+        if mode == "vector":
+            fused = vector_scores
+        elif mode == "bm25":
+            maximum = max(bm25_scores.values(), default=0.0)
+            fused = (
+                {object_id: min(1.0, score / maximum) for object_id, score in bm25_scores.items()}
+                if maximum
+                else {}
+            )
+        else:
+            fused = _rrf_scores(
+                [object_id for object_id, _ in vector_rows],
+                [object_id for object_id, _ in bm25_rows],
+            )
+
+        ordered = [
+            (object_id, score) for object_id, score in fused.items() if score >= min_score
+        ]
+        ordered.sort(key=lambda item: (-item[1], str(item[0])))
+        ordered = ordered[:limit]
         if not ordered:
             return SemanticSearchResult(
                 object_type=object_type,
@@ -726,6 +967,8 @@ class SemanticSearchService:
                 indexed=indexed,
                 total=total,
                 items=(),
+                mode=mode,
+                matched_concepts=concepts,
             )
 
         records = self.session.scalars(
@@ -750,7 +993,12 @@ class SemanticSearchService:
             )
             if marked is None:
                 continue
-            hits.append(SemanticHit(score=score, view=marked))
+            signals: dict[str, float] = {}
+            if object_id in vector_scores:
+                signals["vectorScore"] = vector_scores[object_id]
+            if object_id in bm25_scores:
+                signals["bm25Score"] = bm25_scores[object_id]
+            hits.append(SemanticHit(score=score, view=marked, signals=signals))
         return SemanticSearchResult(
             object_type=object_type,
             provider=provider.name,
@@ -760,6 +1008,8 @@ class SemanticSearchService:
             indexed=indexed,
             total=total,
             items=tuple(hits),
+            mode=mode,
+            matched_concepts=concepts,
         )
 
     # -- internals -------------------------------------------------------

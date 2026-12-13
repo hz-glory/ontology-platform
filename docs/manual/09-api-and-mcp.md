@@ -254,7 +254,7 @@ assert hmac.compare_digest(expected, request.headers["X-ODP-Signature"])
 | --- | --- | --- |
 | 本体发现 | `list_object_types`、`describe_object_type`、`list_actions`、`describe_action` | 先描述类型/动作，拿到完整字段与参数表 |
 | 对象读取 | `query_objects`、`get_object`、`list_links` | 按本体字段筛选对象实例、按主键取详情、查关系 |
-| 检索 | `semantic_search` | 向量语义检索，回答带对象引用；索引需先按本章「语义索引」建立 |
+| 检索 | `semantic_search` | 混合语义检索（概念扩展 + RRF 融合向量/BM25，默认 `mode=hybrid`），回答带对象引用；`mode` 可选 `vector`/`bm25`；索引需先按本章「语义索引」建立 |
 | 治理只读 | `get_action_execution`、`list_audit_events` | 查执行状态与审计轨迹 |
 | 数据录入 | `create_object`、`update_object` | 必填 `objectType`、属性 `data`、幂等键 `idempotencyKey`；更新另需 `primaryKey` 与 `expectedRevision` 乐观锁。与 REST 共用 service 层（角色门、校验、审计一致），写 `mcp.tool_called` 审计；`data:write` scope 的 API Key 可录数据但不能执行动作（需 `write`） |
 | 动作 | 每个启用的动作类型一个工具 | 名称取 `projections.mcp.toolName`，未配置时取动作 API 名的 snake_case（如 `approve_refund`）；仅 `projections.mcp.enabled=true` 的动作会暴露。提交后进入与人工完全相同的审批状态机——**Agent 没有审批工具，不能自批**（见 [05](./05-actions-governance.md)） |
@@ -284,9 +284,11 @@ MCP 是平台接入企业 AI 栈的桥梁：Claude、Cursor 或自建 Agent 都�
 | --- | --- |
 | `GET /api/v1/projects/{id}/semantic-index/{objectType}` | 查看索引统计（已索引数量、Embedding 维度等） |
 | `POST /api/v1/projects/{id}/semantic-index/{objectType}/reindex` | 重建索引（单次上限 50,000 对象，批 128）；本体或数据大批量变化后重跑 |
-| `POST /api/v1/projects/{id}/semantic-index/{objectType}/search` | 直接检索：`query`、`limit`、`minScore`，返回带对象引用的命中 |
+| `POST /api/v1/projects/{id}/semantic-index/{objectType}/search` | 直接检索：`query`、`limit`、`minScore`、`mode`（`vector`/`hybrid`/`bm25`）；返回带对象引用的命中、每项 `signals` 与本轮 `matchedConcepts` |
 
-文本源为标题 + 主键 + 已发布本体中的可检索文本属性；属性按声明顺序拼接。带 `sensitive` / `classification` / `markings` 的属性，以及对象数据里 `_cellMarkings` / `_cellClassification` 命中的字段，不进入索引文本；语义搜索结果仍按调用方分类/标记逐条校验。语义检索与关键词搜索（[04](./04-object-data.md#全局搜索跨类型)）互补：前者处理跨词转述，后者精确实词/子串。
+文本源为标题 + 主键 + 已发布本体中的可检索文本属性；属性按声明顺序拼接。带 `sensitive` / `classification` / `markings` 的属性，以及对象数据里 `_cellMarkings` / `_cellClassification` 命中的字段，不进入索引文本；语义搜索结果仍按调用方分类/标记逐条校验。对象策略谓词下推到候选 SQL，CBAC 过滤发生在排序与分页之前。语义检索与关键词搜索（[04](./04-object-data.md#全局搜索跨类型)）互补：前者处理跨词转述，后者精确实词/子串。
+
+`hybrid` 模式（Copilot 默认）把 FDE 配置的概念词条（[03](./03-ontology-modeling.md)）扩展进查询，并用归一化 RRF 融合 pgvector 余弦相似度与 tsvector/BM25 排序；`vector` 保持原纯向量口径，`bm25` 仅走词级。效果可用 `uv run python scripts/semantic_eval.py` 复测（按 `acme` / `manufacturing-demo` slug 解析项目），报告对比纯向量与混合模式的 recall@5 / hitRate / MRR。
 
 **自动重建**：单对象写入（手工 / 动作 / 归档恢复）投递 `semantic_index_object` 任务，按「项目 + 对象类型 + 主键」合并待处理任务，worker 只 upsert/删除该对象的向量（归档对象会移除索引）；CSV 导入、集成同步与本体发布仍投递整类型的 `semantic_reindex` 任务，适合批量变更。两类任务都写 `semantic_index.rebuilt` / `semantic_index.object_updated` 日志；无需手工跑 reindex，上面的手动端点仍可用于强制全量重建。
 

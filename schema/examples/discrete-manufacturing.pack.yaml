@@ -14,6 +14,32 @@ metadata:
     domain: manufacturing
     maturity: reference
 spec:
+  # FDE-configured business terminology for hybrid retrieval. Concepts expand
+  # semantic queries and add lexical alternatives; no model training involved.
+  semanticConcepts:
+    - apiName: surfaceScratchConcept
+      displayName: 表面划伤
+      description: 工件外观表面的划痕、刮擦类缺陷，属于外观不良
+      objectType: Defect
+      property: description
+      terms: [表面划伤, 划痕, 刮擦, scratch, D-SURF]
+    - apiName: wiringErrorConcept
+      displayName: 电气接线错误
+      description: 线束接线错误导致的电气故障
+      objectType: Defect
+      property: description
+      terms: [电气接线错误, 接线错误, 电气故障, wiring, D-ELEC]
+    - apiName: assemblyGapConcept
+      displayName: 装配间隙超差
+      description: 装配间隙超出公差范围的配合缺陷
+      objectType: Defect
+      property: description
+      terms: [装配间隙超差, 间隙超差, 装配间隙, fit, D-FIT]
+    - apiName: supplierRiskConcept
+      displayName: 供应商交付风险
+      description: 供应商延迟、质量或履约风险事件
+      objectType: SupplyRiskIncident
+      terms: [供应商风险, 交付风险, 延期, supplier risk]
   projections:
     mcp:
       enabled: true

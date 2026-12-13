@@ -122,6 +122,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     explorer_charts = _dict_items(spec.get("explorerCharts"))
     explorer_comparisons = _dict_items(spec.get("explorerComparisons"))
     explorer_pivots = _dict_items(spec.get("explorerPivots"))
+    semantic_concepts = _dict_items(spec.get("semanticConcepts"))
 
     object_names = _api_names(objects)
     link_names = _api_names(links)
@@ -148,6 +149,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         ("explorerCharts", _api_names(explorer_charts)),
         ("explorerComparisons", _api_names(explorer_comparisons)),
         ("explorerPivots", _api_names(explorer_pivots)),
+        ("semanticConcepts", _api_names(semantic_concepts)),
     ]:
         for name in _duplicates(names):
             issues.append(
@@ -198,6 +200,49 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     action_names = _api_names(actions)
     object_map = {obj["apiName"]: obj for obj in objects if isinstance(obj.get("apiName"), str)}
     link_map = {item["apiName"]: item for item in links if isinstance(item.get("apiName"), str)}
+
+    for concept in semantic_concepts:
+        concept_name = concept.get("apiName")
+        if not isinstance(concept_name, str):
+            continue
+        concept_path = f"semanticConcepts.{concept_name}"
+        object_type = concept.get("objectType")
+        if object_type not in object_names:
+            issues.append(
+                _issue(
+                    stage,
+                    "SEMANTIC_CONCEPT_OBJECT_NOT_FOUND",
+                    f"semanticConcept {concept_name}: object type {object_type!r} not found",
+                    path=concept_path,
+                )
+            )
+        else:
+            property_name = concept.get("property")
+            if property_name is not None and not any(
+                item.get("apiName") == property_name
+                for item in _dict_items(object_map[object_type].get("properties"))
+            ):
+                issues.append(
+                    _issue(
+                        stage,
+                        "SEMANTIC_CONCEPT_PROPERTY_NOT_FOUND",
+                        f"semanticConcept {concept_name}: property {property_name!r} "
+                        f"not found on {object_type}",
+                        path=concept_path,
+                    )
+                )
+        terms = concept.get("terms")
+        if not isinstance(terms, list) or not [
+            term for term in terms if isinstance(term, str) and term.strip()
+        ]:
+            issues.append(
+                _issue(
+                    stage,
+                    "SEMANTIC_CONCEPT_TERMS_EMPTY",
+                    f"semanticConcept {concept_name}: at least one term is required",
+                    path=concept_path,
+                )
+            )
     value_type_map = {
         item["apiName"]: item
         for item in value_types

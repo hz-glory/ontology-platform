@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **D4 混合检索 + 概念/指标语义层（2026-12-13，阶段 D 四轮）**：
+  - 本体包新增 `spec.semanticConcepts`（FDE 配置业务概念/同义词，发布校验对象类型、属性与别名唯一）；示例制造包发布 4 个概念。
+  - `SemanticSearchService.search(..., mode)`：`vector` 保持纯向量；`hybrid` 用概念扩展 embedding 查询、同义词作词级备选，并以归一化 RRF 融合 pgvector 与 tsvector/BM25；`bm25` 仅词级。对象策略谓词下推候选 SQL，CBAC 在排序/分页前生效；响应带 `matchedConcepts`、每命中 `signals` 与对象引用。
+  - Copilot `semantic_search` 工具默认 `hybrid`；REST `mode` 可选。新增 golden 检索评测 `scripts/semantic_eval.py` + 示例套件，报告 recall@5 / hitRate / MRR。
+  - **验证**：demo 实测 `acme/manufacturing-demo` 纯向量 recall@5=0、混合检索 0.917（概念命中）；PG 单测验证同义词扩展、信号、无效模式、golden 评测改进；全量 **934 passed**；ruff/mypy（186 files）/ schema 全绿。无新端点/页面，OpenAPI 239/282，截图 98。
+  - **手册同步**：03 概念词条节、04 搜索、09 API/MCP、demo walkthrough、PRD §11.8/§11.11 与 PROGRESS 同步。
+
 - **D3 派生属性 search-around（2026-12-13，阶段 D 三轮）**：
   - `derived.linkRefs` 允许声明一跳关联对象字段别名；表达式支持 `alias.property` 数值引用，SQL 编译生成关联子查询，读时求值从已有 link 数据取值；同一派生字段在详情、筛选、排序、分面、聚合、CSV 导出与物化刷新中一致可用。
   - 发布校验新增链接类型/方向/目标字段检查（`DERIVED_LINK_REF_*`），仅一跳数值源，不引入裸 SQL。
@@ -3113,6 +3120,7 @@ npm run build
 - [x] D1 AI 辅助建模（2026-12-12：DDL → 本体草稿 + 建议 + Web 页截图 97，全量 921 passed）
 - [x] D2 Action Log 作为本体对象（2026-12-12：只读投影 + 聚合 + 行动分析页截图 98，全量 923 passed）
 - [x] D3 派生属性 search-around（2026-12-13：linkRefs 单对象引用 + 全查询路径一致，全量 925 passed）
+- [x] D4 混合检索 + 概念语义层（2026-12-13：概念词条 + RRF 融合 + golden eval，demo 混合 recall@5 0.917 vs 向量 0，全量 934 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

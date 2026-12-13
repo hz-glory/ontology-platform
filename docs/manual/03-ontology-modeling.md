@@ -168,6 +168,21 @@ spec:
 
 **派生属性（可读也可查）**：`derived.expression` 为 CEL 表达式，在新对象写入时只读。仅由数字字面量、数值属性、更早的派生属性、`+ - * /`、括号与一元负号组成的算术表达式会被编译成 SQL，因此可以直接用于对象列表的**筛选、排序**与 **CSV 导出**（`cols` 显式指定派生列）。使用 `size()` / 函数调用等更复杂语法的表达式仍可读但不可查，筛选/排序/分面/聚合时会返回稳定错误。派生属性也支持标量/区间分面与 `group_by` + count/sum/avg/min/max 聚合；派生数组分面仍不支持。发布时拒绝超过 500 字符或 10 个属性引用的表达式。
 
+**业务概念词条（混合检索语义层）**：FDE 在本体包里声明 `spec.semanticConcepts`，把客户口语/同义词映射到对象类型。混合检索会把命中的概念别名与同义词扩展进 embedding 查询，并把同义词作为词级检索的备选词；无需外部模型训练。
+
+```yaml
+spec:
+  semanticConcepts:
+    - apiName: surfaceScratchConcept
+      displayName: 表面划伤
+      description: 工件外观表面的划痕、刮擦类缺陷
+      objectType: Defect
+      property: description
+      terms: [表面划伤, 划痕, 刮擦, scratch, D-SURF]
+```
+
+发布时校验对象类型/属性存在与别名唯一；同义词至少一项、长度 ≥2。概念只影响检索排序，不产生写入口，不改变对象数据与权限。Copilot 的 `semantic_search` 工具默认使用 `hybrid` 模式；REST 可用 `mode=vector|hybrid|bm25`，响应返回 `matchedConcepts`（命中的业务概念）与每个命中的 `signals`（向量/词级分）。Golden 检索评测见 `scripts/semantic_eval.py`，示例套件 `schema/examples/semantic-eval.discrete-manufacturing.yaml`。
+
 **跨关系聚合**：派生属性也可以用 `derived.aggregate` 从关联对象取值汇总，而不必写 CEL 表达式：
 
 ```yaml

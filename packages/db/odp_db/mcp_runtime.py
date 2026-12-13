@@ -263,10 +263,12 @@ class McpRuntime:
                 name="semantic_search",
                 title="Semantic search",
                 description=(
-                    "Retrieve object instances by meaning using embeddings, not just "
-                    "keyword matching. Best for fuzzy Chinese questions such as "
-                    "'表面划伤的缺陷'. Requires the object type to be indexed first "
-                    "(semantic index must exist); falls back to query_objects when "
+                    "Retrieve object instances by meaning with hybrid ranking: FDE-"
+                    "configured business concepts expand the query, then vector and "
+                    "tsvector/BM25 results are fused by reciprocal rank. Best for fuzzy "
+                    "business questions such as '表面划伤的缺陷'. Set mode to 'vector' "
+                    "or 'bm25' for a single signal. Requires the object type to be "
+                    "indexed first for vector/hybrid; falls back to query_objects when "
                     "the index is empty."
                 ),
                 input_schema=_schema(
@@ -289,7 +291,13 @@ class McpRuntime:
                             "type": "number",
                             "minimum": 0,
                             "maximum": 1,
-                            "description": "Minimum cosine similarity to keep (0-1).",
+                            "description": "Minimum fused score to keep (0-1).",
+                        },
+                        "mode": {
+                            "type": "string",
+                            "enum": ["hybrid", "vector", "bm25"],
+                            "default": "hybrid",
+                            "description": "Ranking mode; hybrid fuses vector and BM25.",
                         },
                     },
                     required=["objectType", "query"],
@@ -1147,10 +1155,17 @@ class McpRuntime:
         principal: Principal,
     ) -> dict[str, Any]:
         object_type = _require_string(arguments, "objectType")
-        _reject_unknown(arguments, {"objectType", "query", "limit", "minScore"})
+        _reject_unknown(arguments, {"objectType", "query", "limit", "minScore", "mode"})
         query = _require_string(arguments, "query")
         limit = _optional_int(arguments, "limit", default=10)
         min_score = arguments.get("minScore", 0.0)
+        mode = arguments.get("mode", "hybrid")
+        if not isinstance(mode, str) or mode not in {"hybrid", "vector", "bm25"}:
+            raise McpToolFailure(
+                "INVALID_ARGUMENTS",
+                "mode must be hybrid, vector or bm25",
+                details=[{"field": "mode"}],
+            )
         if isinstance(min_score, bool) or not isinstance(min_score, (int, float)):
             raise McpToolFailure(
                 "INVALID_ARGUMENTS",
@@ -1164,6 +1179,7 @@ class McpRuntime:
             principal,
             limit=limit,
             min_score=float(min_score),
+            mode=mode,
         )
         return {
             "objectType": object_type,
@@ -1172,7 +1188,9 @@ class McpRuntime:
             "provider": result.provider,
             "model": result.model,
             "dimensions": result.dimensions,
-            "items": [{"score": hit.score, "object": hit.view.to_dict()} for hit in result.items],
+            "mode": result.mode,
+            "matchedConcepts": [concept.to_dict() for concept in result.matched_concepts],
+            "items": [hit.to_dict() for hit in result.items],
         }
 
     def _list_links(
