@@ -28,6 +28,11 @@ from odp_core.settings import get_settings
 from odp_db.connection_config import ConnectionConfigError, engine_for_connection
 from odp_db.models import AuditEvent, Connection, OutboxEvent, Project
 from odp_db.ontology_service import OntologyServiceError, ProjectNotFound
+from odp_db.protocol_connectors import (
+    PROTOCOL_TYPES,
+    ProtocolConnectorError,
+    adapter_for_connection,
+)
 
 OUTBOX_STATUSES = frozenset({"pending", "succeeded", "failed", "dead"})
 _MAX_BACKOFF_SECONDS = 300.0
@@ -231,30 +236,32 @@ def _connection_for_event(
     event: OutboxEvent,
 ) -> Connection | None:
     payload = event.payload if isinstance(event.payload, dict) else {}
-    if payload.get("type") != "postgres":
+    kind = str(payload.get("type") or "event")
+    if kind not in {"postgres", *PROTOCOL_TYPES}:
         return None
     raw_id = payload.get("connectionId")
     if not isinstance(raw_id, str) or not raw_id:
         raise OutboxDeliveryError(
-            "postgres side effect has no connectionId",
+            f"{kind} side effect has no connectionId",
             retryable=False,
         )
     try:
         connection_id = uuid.UUID(raw_id)
     except ValueError as exc:
         raise OutboxDeliveryError(
-            f"invalid postgres connectionId: {raw_id}",
+            f"invalid {kind} connectionId: {raw_id}",
             retryable=False,
         ) from exc
     connection = session.get(Connection, connection_id)
     if connection is None or connection.project_id != event.project_id:
         raise OutboxDeliveryError(
-            f"postgres connection not found: {connection_id}",
+            f"{kind} connection not found: {connection_id}",
             retryable=False,
         )
-    if connection.type != "postgresql":
+    expected = "postgresql" if kind == "postgres" else kind
+    if connection.type != expected:
         raise OutboxDeliveryError(
-            f"connection {connection.name!r} is {connection.type!r}, not 'postgresql'",
+            f"connection {connection.name!r} is {connection.type!r}, not {expected!r}",
             retryable=False,
         )
     return connection
@@ -539,6 +546,44 @@ def _deliver_postgres(
         engine.dispose()
 
 
+def _deliver_protocol(
+    event: OutboxEvent,
+    payload: dict[str, Any],
+    connection: Connection,
+) -> dict[str, Any]:
+    operation = payload.get("operation")
+    if operation not in {"insert", "update", "upsert"}:
+        raise OutboxDeliveryError(
+            f"unsupported protocol operation: {operation!r}", retryable=False
+        )
+    table = payload.get("table")
+    if not isinstance(table, str) or not _IDENTIFIER.fullmatch(table):
+        raise OutboxDeliveryError(f"invalid protocol table: {table!r}", retryable=False)
+    values = payload.get("values")
+    if not isinstance(values, dict) or not values:
+        raise OutboxDeliveryError("protocol values must be a non-empty object", retryable=False)
+    keys = payload.get("keys")
+    if keys is not None and (
+        not isinstance(keys, list)
+        or not keys
+        or not all(isinstance(key, str) and _IDENTIFIER.fullmatch(key) for key in keys)
+    ):
+        raise OutboxDeliveryError("protocol keys must be column names", retryable=False)
+    if operation in {"update", "upsert"} and not keys:
+        raise OutboxDeliveryError(f"protocol {operation} requires keys", retryable=False)
+    adapter = adapter_for_connection(connection)
+    try:
+        changed = adapter.upsert(table, [values], keys=keys or [])
+    except ProtocolConnectorError as exc:
+        raise OutboxDeliveryError(f"protocol delivery failed: {exc}", retryable=True) from exc
+    return {
+        "kind": connection.type,
+        "operation": operation,
+        "table": table,
+        "rowcount": changed,
+    }
+
+
 def deliver_event(
     event: OutboxEvent,
     *,
@@ -557,6 +602,13 @@ def deliver_event(
                 retryable=False,
             )
         return _deliver_postgres(event, payload, connection)
+    if kind in PROTOCOL_TYPES:
+        if connection is None:
+            raise OutboxDeliveryError(
+                f"{kind} side effect has no connection",
+                retryable=False,
+            )
+        return _deliver_protocol(event, payload, connection)
     if kind != "webhook":
         raise OutboxDeliveryError(
             f"unsupported outbox side effect type: {kind}",

@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **D5 通用 JDBC/OData 连接器（2026-12-14，阶段 D 五轮）**：
+  - 新增 `protocol_connectors`：JDBC（Oracle/SQL Server 等标准驱动，懒加载 `jaydebeapi`）/ OData v4（httpx + 主机白名单）/ `mock` 三类适配器；表/实体白名单、列由平台生成、参数化读取与 upsert，无裸 SQL、无任意 URL、无新裸写通道；凭据仅 `secretRef` 环境变量解析。
+  - 接入集成中心：连接类型扩展至 `jdbc`/`odata`（迁移 0044），支持测试连接、剖析、数据集创建、字段映射、增量同步（watermark 下推）、血缘；失败进入既有同步运行/outbox 错误明细并可重试。
+  - 写回：动作 side effect 与 outbox 新增 `jdbc`/`odata` 类型，复用审批/幂等/DLQ/重放；示例与演示可用 `driver: mock` + fixture 确定性闭环。
+  - **验证**：单测 + PG 端到端（mock JDBC 剖析→映射→增量同步→血缘；OData 写回投递）；全量 **942 passed**；ruff/mypy（187 files）/ schema 全绿。无新端点/页面，OpenAPI 239/282，截图 98。
+  - **手册同步**：07 连接器/写回、11 私有化驱动安装、PRD §11.8/§11.11 与 PROGRESS 同步。
+
 - **D4 混合检索 + 概念/指标语义层（2026-12-13，阶段 D 四轮）**：
   - 本体包新增 `spec.semanticConcepts`（FDE 配置业务概念/同义词，发布校验对象类型、属性与别名唯一）；示例制造包发布 4 个概念。
   - `SemanticSearchService.search(..., mode)`：`vector` 保持纯向量；`hybrid` 用概念扩展 embedding 查询、同义词作词级备选，并以归一化 RRF 融合 pgvector 与 tsvector/BM25；`bm25` 仅词级。对象策略谓词下推候选 SQL，CBAC 在排序/分页前生效；响应带 `matchedConcepts`、每命中 `signals` 与对象引用。
@@ -3121,6 +3128,7 @@ npm run build
 - [x] D2 Action Log 作为本体对象（2026-12-12：只读投影 + 聚合 + 行动分析页截图 98，全量 923 passed）
 - [x] D3 派生属性 search-around（2026-12-13：linkRefs 单对象引用 + 全查询路径一致，全量 925 passed）
 - [x] D4 混合检索 + 概念语义层（2026-12-13：概念词条 + RRF 融合 + golden eval，demo 混合 recall@5 0.917 vs 向量 0，全量 934 passed）
+- [x] D5 通用 JDBC/OData 连接器（2026-12-14：剖析→映射→增量→血缘→写回闭环，无裸 SQL/写通道，全量 942 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

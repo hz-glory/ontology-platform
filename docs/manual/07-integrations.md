@@ -19,8 +19,28 @@
 | PostgreSQL 直连 | 库表即数据集，支持写回（见下文） |
 | REST/JSON API | 配置 recordsPath 剖析响应结构，支持全量/增量 + watermark |
 | CSV / 文件 | 服务端路径安全校验，剖析空值率/基数/主键建议 |
+| 通用 JDBC | Oracle / SQL Server 等标准 JDBC 驱动；`driver` + `url` + `secretRef`，表白名单；不新开裸 SQL 通道 |
+| 通用 OData | 标准 OData v4 端点；`baseUrl` + `allowedHosts` + 实体白名单；`$select/$filter/$orderby/$top` 由平台生成 |
 
-连接创建后先「测试连接」，凭据加密存储。
+连接创建后先「测试连接」，凭据通过 `secretRef` 从环境变量解析，不明文存储/回显。
+
+**私有化接入真系统（D5）**：JDBC/OData 是通用协议适配器，不是 SAP/Salesforce 原生语义连接器，也不做流式。连接配置形如：
+
+```json
+{
+  "type": "jdbc",
+  "config": {
+    "driver": "oracle.jdbc.OracleDriver",
+    "url": "jdbc:oracle:thin:@//erp.internal:1521/erp",
+    "driverPath": "/opt/jdbc/ojdbc11.jar",
+    "tables": ["ERP_REFUND"],
+    "timeoutSeconds": 15
+  },
+  "secretRef": "ODP_JDBC_PASSWORD"
+}
+```
+
+OData 连接用 `baseUrl`（http(s)）、`allowedHosts`（必须包含 baseUrl 主机）与 `tables`（EntitySet 白名单）。只有白名单内的表/实体可被剖析、同步或写回；列名来自剖析结果，所有 SELECT/UPDATE/INSERT 与 OData 查询参数均由平台生成并参数化，调用方不能传入裸 SQL 或任意 URL。真实 JDBC 需在私有化节点额外安装 `jaydebeapi` 与对应驱动 jar；缺依赖时测试连接返回明确错误。演示与 CI 可用 `"driver": "mock"`（或 OData 的 `"driver": "mock"`）配合 `fixture` 做确定性闭环，无需外部网络。
 
 ### 2. 数据集（Dataset）
 
@@ -113,7 +133,9 @@ FDE 可在 pack 的 `spec.qualityRules` 声明规则（必填、枚举、正则�
 
 ## 写回（Writeback）
 
-平台不只读数据，还能写回去。动作副作用支持 **PostgreSQL 写回连接器**：`insert/update/upsert/CALL`，把审批结果、状态变更写回外部系统的表（演示 ERP 就是这么搭建的）。投递状态、影响行数、外部确认在执行详情页可见（见 [05](./05-actions-governance.md)）。
+平台不只读数据，还能写回去。动作副作用支持 **PostgreSQL 写回连接器**：`insert/update/upsert/CALL`，把审批结果、状态变更写回外部系统的表（演示 ERP 就是这么搭建的）；同样支持 **`jdbc` / `odata` 通用写回**：在动作 side effect 中声明 `type: jdbc|odata`、`connection`、`table`、`keys`、`values`，仅能写白名单表、由平台生成参数化 upsert（OData 为 PATCH/POST），没有裸写通道。投递状态、影响行数、外部确认在执行详情页可见（见 [05](./05-actions-governance.md)）；失败事件进入 outbox 重试/DLQ，可从执行详情或「同步健康」重放。
+
+端到端验收可用 `tests/test_protocol_integration_pg.py`：mock JDBC 连接 → 剖析 → 映射 → 增量同步 → 血缘 → OData 写回投递，全程无需真外部系统。
 
 ## 演示环境的四源数据
 

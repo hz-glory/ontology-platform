@@ -30,6 +30,7 @@ make private-validate    # 校验清单结构与 HA 基线
 - 每个 Pod 有 readiness/liveness 探针、资源 requests/limits、`runAsNonRoot` 与 `allowPrivilegeEscalation: false`。
 - `topologySpreadConstraints` 尽量把副本分散到不同节点；PDB `minAvailable: 1` 防止节点排空时全部驱逐；HPA 在 CPU > 70% 时从 2 扩到 6。
 - 数据库 URL、API 签名密钥通过 Kubernetes Secret 引用，不写入镜像或 ConfigMap。导入文件走 PVC。
+- 通用 JDBC 连接器需要在自有节点/镜像额外安装 `jaydebeapi` 与对应厂商驱动 jar（如 `ojdbc11.jar`、`mssql-jdbc.jar`），并把 jar 以只读卷挂载到 `driverPath`；凭据只用 `secretRef` 指向环境密钥，不写入连接配置。OData 连接器只需 `allowedHosts` 网络可达，无需额外依赖。两者都不开放裸 SQL/任意 URL 写通道。
 
 ## 首次部署
 

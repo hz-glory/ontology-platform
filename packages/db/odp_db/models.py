@@ -1250,7 +1250,7 @@ class Connection(TimestampMixin, Base):
     __tablename__ = "connections"
     __table_args__ = (
         CheckConstraint(
-            "type IN ('postgresql', 'rest', 'csv')",
+            "type IN ('postgresql', 'rest', 'csv', 'jdbc', 'odata')",
             name="ck_connections_type",
         ),
         CheckConstraint(

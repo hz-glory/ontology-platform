@@ -96,6 +96,11 @@ from odp_db.ontology_service import (
     ProjectNotFound,
 )
 from odp_db.outbox_service import OutboxEventView, emit_withdrawal_events
+from odp_db.protocol_connectors import (
+    PROTOCOL_TYPES,
+    ProtocolConnectorError,
+    validate_protocol_config,
+)
 from odp_db.semantic_index_jobs import enqueue_semantic_index_object
 
 _NUMERIC_PATTERN = re.compile(r"^-?\d+(?:\.\d+)?$")
@@ -3301,6 +3306,14 @@ class ActionService:
                         created,
                         index=index,
                     )
+                elif effect_type in {"jdbc", "odata"}:
+                    binding = self._protocol_side_effect_payload(
+                        project,
+                        effect,
+                        context,
+                        created,
+                        index=index,
+                    )
                 raw_key = effect.get("idempotencyKey")
                 if isinstance(raw_key, str) and raw_key:
                     key = self._resolve_side_effect_template(raw_key, context, created, index=index)
@@ -3319,9 +3332,11 @@ class ActionService:
 
             if not isinstance(payload, dict):
                 payload = {"value": payload}
-            if effect_type == "postgres" and not isinstance(effect.get("topic"), str):
+            if effect_type in {"postgres", "jdbc", "odata"} and not isinstance(
+                effect.get("topic"), str
+            ):
                 target = binding.get("table") or binding.get("procedure")
-                topic = f"postgres.{target}" if target else "postgres"
+                topic = f"{effect_type}.{target}" if target else effect_type
             retry = effect.get("retry")
             if effect_type != "event" or delivery != "outbox" or isinstance(retry, Mapping):
                 wrapped: dict[str, Any] = {
@@ -3465,6 +3480,88 @@ class ActionService:
             binding["idempotencyColumn"] = idempotency_column
         binding["table"] = table
         binding["values"] = values
+        return binding
+
+    def _protocol_side_effect_payload(
+        self,
+        project: Project,
+        effect: Mapping[str, Any],
+        context: Mapping[str, Any],
+        created: Mapping[str, dict[str, Any]],
+        *,
+        index: int,
+    ) -> dict[str, Any]:
+        """Resolve a JDBC/OData writeback binding into an outbox-safe payload."""
+
+        def invalid(message: str) -> ActionValidationFailed:
+            return ActionValidationFailed(
+                [
+                    ActionValidationIssue(
+                        path=f"sideEffects[{index}]",
+                        code="INVALID_SIDE_EFFECT",
+                        message=message,
+                    )
+                ]
+            )
+
+        effect_type = str(effect.get("type"))
+        connection_name = effect.get("connection")
+        if not isinstance(connection_name, str) or not connection_name.strip():
+            raise invalid("protocol side effect requires a connection name")
+        connection = self.session.scalar(
+            select(Connection).where(
+                Connection.project_id == project.id,
+                Connection.name == connection_name.strip(),
+            )
+        )
+        if connection is None:
+            raise invalid(f"protocol connection not found: {connection_name}")
+        if connection.type not in PROTOCOL_TYPES or connection.type != effect_type:
+            raise invalid(
+                f"connection {connection.name!r} is {connection.type!r}, not {effect_type!r}"
+            )
+        try:
+            validate_protocol_config(connection.type, connection.config_json, connection.secret_ref)
+        except ProtocolConnectorError as exc:
+            raise invalid(str(exc)) from exc
+
+        operation = effect.get("operation", "upsert")
+        if operation not in {"insert", "update", "upsert"}:
+            raise invalid(f"unsupported {effect_type} operation: {operation!r}")
+        table = effect.get("table")
+        if not isinstance(table, str) or not _IDENTIFIER_PATTERN.fullmatch(table):
+            raise invalid(f"invalid {effect_type} table: {table!r}")
+        config = validate_protocol_config(
+            connection.type, connection.config_json, connection.secret_ref
+        )
+        if table not in config.tables:
+            raise invalid(f"table {table!r} is not in the connection allowlist")
+        values = self._resolve_side_effect_value(
+            effect.get("values") or {}, context, created, index=index
+        )
+        if not isinstance(values, dict) or not values:
+            raise invalid("protocol side effect requires values")
+        keys = effect.get("keys")
+        if keys is not None:
+            if (
+                not isinstance(keys, list)
+                or not keys
+                or not all(
+                    isinstance(key, str) and _IDENTIFIER_PATTERN.fullmatch(key) for key in keys
+                )
+            ):
+                raise invalid("protocol keys must be a non-empty array of columns")
+        elif operation in {"update", "upsert"}:
+            raise invalid(f"protocol {operation} requires keys")
+        binding: dict[str, Any] = {
+            "connectionId": str(connection.id),
+            "connection": connection.name,
+            "operation": operation,
+            "table": table,
+            "values": values,
+        }
+        if keys is not None:
+            binding["keys"] = list(keys)
         return binding
 
     def _resolve_side_effect_value(

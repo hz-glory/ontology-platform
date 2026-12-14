@@ -85,6 +85,13 @@ from odp_db.ontology_service import (
     ProjectArchived,
     ProjectNotFound,
 )
+from odp_db.protocol_connectors import (
+    PROTOCOL_TYPES,
+    ProtocolConnectorError,
+    adapter_for_connection,
+    config_for_connection,
+    validate_protocol_config,
+)
 from odp_db.quality_gate_service import quarantine_payload
 from odp_db.semantic_index_jobs import enqueue_semantic_reindex
 
@@ -123,6 +130,7 @@ _TRANSFORM_KINDS = frozenset(
     }
 )
 _SUPPORTED_CONNECTION_TYPES = frozenset({"postgresql"})
+_PROTOCOL_DATASET_KINDS = {"jdbc": {"table", "view"}, "odata": {"api"}}
 _DEFAULT_MAX_ROWS = 100_000
 _LINK_ID_BATCH = 5_000
 _REST_MAX_BYTES = 50 * 1024 * 1024
@@ -1897,10 +1905,17 @@ class IntegrationService:
     ) -> ConnectionView:
         require_role(principal, BUILDER_ROLES)
         project = self._active_project(project_id, principal)
-        if type not in {"postgresql", "rest", "csv"}:
+        if type not in {"postgresql", "rest", "csv", *PROTOCOL_TYPES}:
             raise MappingInvalid(
                 [_issuer("type", "INVALID_CONNECTION_TYPE", "unsupported connection type")]
             )
+        if type in PROTOCOL_TYPES:
+            try:
+                validate_protocol_config(type, config, secret_ref)
+            except ProtocolConnectorError as exc:
+                raise MappingInvalid(
+                    [_issuer("config", "INVALID_PROTOCOL_CONFIG", str(exc))]
+                ) from exc
         record = Connection(
             tenant_id=project.tenant_id,
             project_id=project.id,
@@ -1942,6 +1957,8 @@ class IntegrationService:
                 with engine.connect() as connection:
                     connection.execute(text("SELECT 1"))
                 engine.dispose()
+            elif record.type in PROTOCOL_TYPES:
+                adapter_for_connection(record).test()
             else:
                 raise _ConnectorError(
                     f"unsupported connection type: {record.type}"
@@ -2078,6 +2095,29 @@ class IntegrationService:
                         )
                     ]
                 ) from exc
+        elif connection.type in PROTOCOL_TYPES:
+            expected = _PROTOCOL_DATASET_KINDS[connection.type]
+            if kind not in expected:
+                raise MappingInvalid(
+                    [
+                        _issuer(
+                            "kind",
+                            "INVALID_DATASET_KIND",
+                            f"{connection.type} connections require kind in "
+                            + ", ".join(sorted(expected)),
+                        )
+                    ]
+                )
+            try:
+                protocol_config = config_for_connection(connection)
+                if physical_ref.strip() not in protocol_config.tables:
+                    raise ProtocolConnectorError(
+                        "physicalRef must be in the connection table allowlist"
+                    )
+            except ProtocolConnectorError as exc:
+                raise MappingInvalid(
+                    [_issuer("physicalRef", "INVALID_PHYSICAL_REF", str(exc))]
+                ) from exc
         else:
             raise MappingInvalid(
                 [
@@ -2185,6 +2225,20 @@ class IntegrationService:
                         )
                 finally:
                     engine.dispose()
+            elif connection.type in PROTOCOL_TYPES:
+                adapter = adapter_for_connection(connection)
+                metadata_columns = adapter.profile(dataset.physical_ref)
+                names = [column.name for column in metadata_columns]
+                rows = adapter.read_rows(dataset.physical_ref, names, limit=1000)
+                columns, primary_keys = _tabular_profile(rows, dataset)
+                metadata_by_name = {column.name: column for column in metadata_columns}
+                for column in columns:
+                    meta_column = metadata_by_name.get(str(column["name"]))
+                    if meta_column is not None and column.get("type") in (None, "unknown"):
+                        column["type"] = meta_column.data_type
+                    if meta_column is not None and not meta_column.nullable:
+                        column["nullable"] = False
+                row_count = len(rows)
             else:
                 raise DatasetProfileFailed(
                     f"unsupported connection type: {connection.type}"
@@ -2593,7 +2647,7 @@ class IntegrationService:
                 values = [row.get(mapping.watermark_column) for row in rows]
                 values = [value for value in values if value is not None]
                 if values:
-                    if connection.type in {"rest", "csv"}:
+                    if connection.type in {"rest", "csv", *PROTOCOL_TYPES}:
                         watermark_after = _serialized_watermark_text(
                             max(values, key=_serialized_watermark_key)
                         )
@@ -3449,6 +3503,36 @@ class IntegrationService:
         mode: str | None = None,
     ) -> list[dict[str, Any]]:
         resolved_mode = mode or mapping.mode
+        if connection.type in PROTOCOL_TYPES:
+            adapter = adapter_for_connection(connection)
+            properties = self._property_rows(mapping.id)
+            protocol_needed = [mapping.key_column]
+            protocol_needed.extend(
+                row.column_name for row in properties if row.column_name is not None
+            )
+            if mapping.watermark_column:
+                protocol_needed.append(mapping.watermark_column)
+            if mapping.tombstone_column:
+                protocol_needed.append(mapping.tombstone_column)
+            cdc_config = dataset.config_json.get("cdc")
+            if isinstance(cdc_config, dict):
+                delete_column = cdc_config.get("deleteColumn")
+                if isinstance(delete_column, str) and delete_column:
+                    protocol_needed.append(delete_column)
+            columns: list[str] = []
+            for name in protocol_needed:
+                if name and name not in columns:
+                    columns.append(name)
+            rows = adapter.read_rows(
+                dataset.physical_ref,
+                columns,
+                watermark_column=mapping.watermark_column
+                if resolved_mode == "incremental"
+                else None,
+                watermark=mapping.last_watermark if resolved_mode == "incremental" else None,
+                limit=limit,
+            )
+            return _apply_changelog(rows, cdc_config, mapping)
         if connection.type in {"rest", "csv"}:
             if connection.type == "rest":
                 query: dict[str, Any] = {}

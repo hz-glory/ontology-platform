@@ -1006,7 +1006,7 @@
       "properties": {
         "type": {
           "type": "string",
-          "enum": ["event", "webhook", "notification", "postgres"]
+          "enum": ["event", "webhook", "notification", "postgres", "jdbc", "odata"]
         },
         "topic": { "type": "string" },
         "url": { "type": "string" },
