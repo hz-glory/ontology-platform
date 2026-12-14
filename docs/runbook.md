@@ -1,4 +1,4 @@
-# ODP Core 私有化运维 Runbook（10 个故障场景 + 容量/长稳基线）
+# ODP Core 私有化运维 Runbook（10 个故障场景 + 容量/长稳 + 升级/回滚演练）
 
 适用：单客户私有化部署（见[手册 11](./manual/11-private-deployment.md)）。所有命令在客户运维跳板机执行；`NAMESPACE` 默认 `odp`。
 
@@ -81,3 +81,14 @@
 - 门禁：尾段 p95 / 首段 p95 ≤ 1.5（漂移）、错误率 ≤ 1%、峰值 RSS 增长 ≤ 128 MiB；任一不满足退出码非零。绝对 p50/p95/max 只用于容量规划，不做跨机器硬编码门禁。
 - 参考实测（`acme/manufacturing-demo`，Defect 5983 条，120 次）：list p95 26 ms、keyword p95 49 ms、count p95 12 ms、漂移 1.119、错误 0、RSS 增长 1.7 MiB，PASS。报告中位数随数据量与硬件变化，比较时固定同一 slug/对象类型/迭代数。
 - 处理：漂移或 RSS 增长持续超标时，先查慢查询与索引（`search_vector` GIN、对象主键/项目索引）、连接池与 worker 队列；确认无写入放大后再考虑扩副本。
+
+## 12. 升级与回滚演练
+
+- 症状：迁移 Job Failed、发布后就绪探针失败、`migration-check` 不通过，或需要在客户窗口内回退到上一版本。
+- 检查：`kubectl -n odp logs job/odp-migrate`、`kubectl -n odp rollout history deployment/odp-api`、`make migration-check`；演练报告在 `var/drills/upgrade-<时间>.json`。
+- 处理：
+  1. 先停止后续工作负载应用；镜像层用 `kubectl -n odp rollout undo deployment/odp-api`（以及 worker/mcp）回退到上一个 ReplicaSet。
+  2. 数据库层在**独立 scratch 库**上演练：`ODP_DRILL_DATABASE_URL=postgresql+psycopg://odp:odp@<drill-host>:5432/odp_drill make upgrade-drill`。脚本拒绝把源库当演练目标，自动执行 down → up → down → up，并逐步比对 tenant/project/object/ontology version 计数；任一步丢数据即失败。
+  3. 演练通过后才在确认备份可用（见第 8/9 节）的前提下对生产库执行对应的 `make migrate` / 受控 `alembic downgrade -1`；无备份禁止降级 schema。
+  4. 回退后重跑 `make migration-check`、`/readyz`、agent golden 6/6 与三轮彩排，再宣布窗口结束。
+- 升级：任何破坏性迁移或跨多版本的回退 → 平台值班 + 客户 DBA；演练报告随变更单归档。

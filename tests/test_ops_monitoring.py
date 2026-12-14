@@ -53,5 +53,5 @@ def test_grafana_dashboard_parses_and_uses_metrics() -> None:
 def test_runbook_covers_ten_scenarios() -> None:
     text = (ROOT / "docs" / "runbook.md").read_text()
     headings = [line for line in text.splitlines() if line.startswith("## ")]
-    assert len(headings) == 11  # 10 incident scenarios + capacity/soak baseline
+    assert len(headings) == 12  # 10 incidents + capacity/soak + upgrade/rollback
     assert all("症状" in section and "处理" in section for section in text.split("## ")[1:])

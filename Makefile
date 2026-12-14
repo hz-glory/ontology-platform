@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 PYTHON_SOURCES := packages apps/api apps/worker apps/mcp tests scripts
 
-.PHONY: help install web-install web-check infra dev api worker mcp web migrate migrate-down migration-check revision seed demo-data demo-seed demo-reset demo-rebuild demo-snapshot demo-scenarios demo-rehearsal bench private-render private-validate agent-eval backup restore restore-drill test lint fmt check schema smoke docker-up docker-down clean
+.PHONY: help install web-install web-check infra dev api worker mcp web migrate migrate-down migration-check revision seed demo-data demo-seed demo-reset demo-rebuild demo-snapshot demo-scenarios demo-rehearsal bench benchmark soak private-render private-validate agent-eval backup restore restore-drill upgrade-drill test lint fmt check schema smoke docker-up docker-down clean
 
 help:
 	@awk 'BEGIN {FS = ":.*##"; printf "ODP Core\n\n"} /^[a-zA-Z_-]+:.*?##/ {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -91,6 +91,10 @@ restore: ## Restore a backup dump (usage: make restore FILE=var/backups/odp-...d
 restore-drill: ## Backup -> restore into ODP_DRILL_DATABASE_URL -> RPO/RTO report
 	@test -n "$(ODP_DRILL_DATABASE_URL)" || (echo 'ODP_DRILL_DATABASE_URL must point to a scratch database' && exit 1)
 	uv run python scripts/restore_drill.py
+
+upgrade-drill: ## Migration down/up/rollback cycle in ODP_DRILL_DATABASE_URL
+	@test -n "$(ODP_DRILL_DATABASE_URL)" || (echo 'ODP_DRILL_DATABASE_URL must point to a scratch database' && exit 1)
+	uv run python scripts/upgrade_drill.py
 
 benchmark: ## Capacity baseline: 100k-object list/search/facet p50/p95/max
 	uv run python scripts/benchmark_d5.py $(ARGS)

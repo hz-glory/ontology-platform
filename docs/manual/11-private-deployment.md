@@ -32,6 +32,7 @@ make private-validate    # 校验清单结构与 HA 基线
 - 数据库 URL、API 签名密钥通过 Kubernetes Secret 引用，不写入镜像或 ConfigMap。导入文件走 PVC。
 - 通用 JDBC 连接器需要在自有节点/镜像额外安装 `jaydebeapi` 与对应厂商驱动 jar（如 `ojdbc11.jar`、`mssql-jdbc.jar`），并把 jar 以只读卷挂载到 `driverPath`；凭据只用 `secretRef` 指向环境密钥，不写入连接配置。OData 连接器只需 `allowedHosts` 网络可达，无需额外依赖。两者都不开放裸 SQL/任意 URL 写通道。
 - 交付前按 [Runbook 第 11 节](../runbook.md#11-容量与长稳基线) 跑一次容量基线（`make benchmark`）与只读长稳（`make soak ARGS="..."`），把报告 JSON 随交付物归档。
+- 升级/回滚窗口前按 [Runbook 第 12 节](../runbook.md#12-升级与回滚演练) 在独立 scratch 库跑 `make upgrade-drill`（`ODP_DRILL_DATABASE_URL` 必填，且不得指向源库），确认迁移 down/up 不丢数据后再动生产库。
 
 ## 首次部署
 

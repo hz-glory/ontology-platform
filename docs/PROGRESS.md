@@ -32,6 +32,11 @@
 
 ### 本轮已完成
 
+- **阶段 B 升级与回滚演练（2026-12-14）**：
+  - 新增 `ops.upgrade_drill` 与 `make upgrade-drill`：只在显式 `ODP_DRILL_DATABASE_URL` scratch 库运行，拒绝指向源库；自动 seed 一个对象后执行 down → up → down → up 四步，逐步比对 tenant/project/object/ontology version 计数、记录各步耗时并校验版本回到 head。
+  - Runbook 第 12 节固化镜像 `rollout undo` + 数据库受控 downgrade 的窗口步骤；手册 11、PRD §11.10 与 PROGRESS 同步。
+  - **实测**：`odp_drill` scratch 库 1 tenant / 1 project / 1 object / 2 ontology versions 全程不变，upgrade 1.43s / rollback 2.83s / reapply 1.43s，6 项检查全 true → PASS，报告 `var/drills/upgrade-20261214T152135Z.json`；全量 **953 passed**；ruff/mypy（190 files）/ schema 全绿。无新端点/页面，OpenAPI 239/282，截图 98。
+
 - **阶段 B 长稳与容量基线（2026-12-14）**：
   - 新增 `ops.soak`：`SoakReport` / 最近秩百分位 / 窗口漂移 / RSS 采样与只读读混合（列表、关键词搜索、count 聚合）；门禁为首尾 p95 漂移 ≤1.5、错误率 ≤1%、峰值 RSS 增长 ≤128 MiB，绝对耗时只报告不跨机器硬编码。
   - 新增 `scripts/soak_check.py`（按 `acme` / `manufacturing-demo` slug 解析项目，报告落 `artifacts/`）与 `make soak` / `make benchmark` 目标；补 `tests/test_soak.py` 单测 + PG 用例。
@@ -3143,6 +3148,7 @@ npm run build
 - [x] D5 通用 JDBC/OData 连接器（2026-12-14：剖析→映射→增量→血缘→写回闭环，无裸 SQL/写通道，全量 942 passed）
 - [x] 阶段 B 安全加固 / D9 多跳 markings 自动继承（2026-12-14：显式声明 + 全读路径收敛，未声明不变，全量 947 passed）
 - [x] 阶段 B 长稳与容量基线（2026-12-14：只读 soak + benchmark 门禁，demo 120 次 PASS，全量 950 passed）
+- [x] 阶段 B 升级与回滚演练（2026-12-14：scratch 库 down/up 四步计数不变，6 项检查 PASS，全量 953 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 
