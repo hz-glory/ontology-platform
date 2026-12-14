@@ -1,4 +1,4 @@
-# ODP Core 私有化运维 Runbook（10 个场景）
+# ODP Core 私有化运维 Runbook（10 个故障场景 + 容量/长稳基线）
 
 适用：单客户私有化部署（见[手册 11](./manual/11-private-deployment.md)）。所有命令在客户运维跳板机执行；`NAMESPACE` 默认 `odp`。
 
@@ -71,3 +71,13 @@
 - 检查：`kubectl -n odp logs job/odp-migrate`、`make migration-check`、`kubectl -n odp rollout history deployment/odp-api`。
 - 处理：停止后续工作负载应用；镜像用 `rollout undo`；数据库迁移回滚在备份恢复流程确认后执行，禁止在无备份时降级 schema。
 - 升级：任何破坏性迁移 → 平台值班 + 客户 DBA。
+
+## 11. 容量与长稳基线
+
+- 症状：`make soak` 或 `make benchmark` 退出码非零；漂移/错误率/RSS 门禁不满足，或发布后读路径 p95 明显上升。
+- 处理：按本节命令复跑并归档报告，先排查慢查询/索引/连接池，再决定是否扩副本；不要在无基线数据时直接扩容。
+- 容量基线（一次性、100k 对象临时项目）：`make benchmark`（`scripts/benchmark_d5.py`），门禁为对象列表 p95 < 300 ms、分组聚合 p95 < 1000 ms；其余 case 仅报告。项目按固定 slug `odp-benchmark/d5-performance` 创建并在结束后清理（`--keep` 可保留）。
+- 长稳基线（持续读混合）：`make soak ARGS="--tenant acme --project manufacturing-demo --object-type Defect --iterations 600"`，默认 600 次（3 个只读 case 轮转）+ 10 次预热；报告写到 `artifacts/soak-<时间>.json`。
+- 门禁：尾段 p95 / 首段 p95 ≤ 1.5（漂移）、错误率 ≤ 1%、峰值 RSS 增长 ≤ 128 MiB；任一不满足退出码非零。绝对 p50/p95/max 只用于容量规划，不做跨机器硬编码门禁。
+- 参考实测（`acme/manufacturing-demo`，Defect 5983 条，120 次）：list p95 26 ms、keyword p95 49 ms、count p95 12 ms、漂移 1.119、错误 0、RSS 增长 1.7 MiB，PASS。报告中位数随数据量与硬件变化，比较时固定同一 slug/对象类型/迭代数。
+- 处理：漂移或 RSS 增长持续超标时，先查慢查询与索引（`search_vector` GIN、对象主键/项目索引）、连接池与 worker 队列；确认无写入放大后再考虑扩副本。

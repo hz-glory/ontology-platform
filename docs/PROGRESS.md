@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **阶段 B 长稳与容量基线（2026-12-14）**：
+  - 新增 `ops.soak`：`SoakReport` / 最近秩百分位 / 窗口漂移 / RSS 采样与只读读混合（列表、关键词搜索、count 聚合）；门禁为首尾 p95 漂移 ≤1.5、错误率 ≤1%、峰值 RSS 增长 ≤128 MiB，绝对耗时只报告不跨机器硬编码。
+  - 新增 `scripts/soak_check.py`（按 `acme` / `manufacturing-demo` slug 解析项目，报告落 `artifacts/`）与 `make soak` / `make benchmark` 目标；补 `tests/test_soak.py` 单测 + PG 用例。
+  - **实测**：`acme/manufacturing-demo` Defect 120 次，list p95 26 ms / keyword 49 ms / count 12 ms，漂移 1.119、错误 0、RSS 增长 1.7 MiB → PASS，报告 `artifacts/soak-demo.json`；全量 **950 passed**；ruff/mypy（189 files）/ schema 全绿。无新端点/页面，OpenAPI 239/282，截图 98。
+  - **手册同步**：Runbook 第 11 节（容量/长稳命令、门禁、实测基线）、手册 11、PRD §11.10 与 PROGRESS 同步。
+
 - **阶段 B 安全加固 · D9 多跳关系 markings 自动继承（2026-12-14）**：
   - 本体包新增 `spec.markingPropagations`，FDE 显式声明对象类型 + 2–5 跳 link 链；发布校验 link 存在与首尾相接、别名唯一、跳数上限。未声明时所有读路径行为不变。
   - `marking_propagation` 在发布本体上按声明链折叠末端对象的分类/单元格标记回起点，按最严格口径收敛；对象详情、列表、链接列表、派生关联值、CSV 导出与语义检索出口统一过滤（详情 404，不泄露存在性）。
@@ -3136,6 +3142,7 @@ npm run build
 - [x] D4 混合检索 + 概念语义层（2026-12-13：概念词条 + RRF 融合 + golden eval，demo 混合 recall@5 0.917 vs 向量 0，全量 934 passed）
 - [x] D5 通用 JDBC/OData 连接器（2026-12-14：剖析→映射→增量→血缘→写回闭环，无裸 SQL/写通道，全量 942 passed）
 - [x] 阶段 B 安全加固 / D9 多跳 markings 自动继承（2026-12-14：显式声明 + 全读路径收敛，未声明不变，全量 947 passed）
+- [x] 阶段 B 长稳与容量基线（2026-12-14：只读 soak + benchmark 门禁，demo 120 次 PASS，全量 950 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

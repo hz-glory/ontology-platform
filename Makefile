@@ -92,6 +92,12 @@ restore-drill: ## Backup -> restore into ODP_DRILL_DATABASE_URL -> RPO/RTO repor
 	@test -n "$(ODP_DRILL_DATABASE_URL)" || (echo 'ODP_DRILL_DATABASE_URL must point to a scratch database' && exit 1)
 	uv run python scripts/restore_drill.py
 
+benchmark: ## Capacity baseline: 100k-object list/search/facet p50/p95/max
+	uv run python scripts/benchmark_d5.py $(ARGS)
+
+soak: ## Soak baseline: sustained read mix, drift/error/memory gates
+	uv run python scripts/soak_check.py $(ARGS)
+
 test: ## Run Python tests
 	uv run pytest
 
