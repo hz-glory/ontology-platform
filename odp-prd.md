@@ -2654,6 +2654,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - N3 明确不做：接口继承与接口级动作约束、属性格式表达式的任意代码执行、typeGroups 的 overlay patch。
 - N4 明确不做：真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器、跨记录 `unique` 规则的自动判定。
 - N5 明确不做：OCR/VLM 文档抽取（需外部模型）、Agent Builder/Manager、真实提供方的 LLM-as-judge 回归评测。
+- **阶段 B 安全加固 / D9 多跳 markings 自动继承（2026-12-14）**：`spec.markingPropagations` 由 FDE 显式声明对象类型与 2–5 跳 link 链，发布校验链首尾相接；读取时折叠末端分类/单元格标记回起点并按最严格口径收敛，覆盖详情/列表/链接/派生关联值/导出/语义检索出口，未声明时行为不变。单测 + PG 两跳端到端验证。无新端点，OpenAPI 239/282。
 - **D5 通用 JDBC/OData 连接器（2026-12-14，阶段 D 五轮）**：`protocol_connectors` 提供 JDBC（懒加载驱动）/ OData v4（主机白名单）/ mock 三类通用协议适配器；表/实体白名单、平台生成参数化语句，无裸 SQL、无任意 URL、无新裸写通道。集成中心扩展连接类型（迁移 0044）并复用剖析/映射/增量同步/血缘；动作 side effect 与 outbox 扩展 `jdbc`/`odata` 写回，沿用审批/幂等/DLQ/重放。PG 端到端覆盖剖析→映射→增量→血缘→写回。无新端点，OpenAPI 239/282。
 - **D4 混合检索 + 概念语义层（2026-12-13，阶段 D 四轮）**：`spec.semanticConcepts` 由 FDE 配置业务词条/同义词并发布校验；检索 `mode=vector|hybrid|bm25`，hybrid 用概念扩展 + 归一化 RRF 融合 pgvector 与 tsvector/BM25，对象策略下推 SQL、CBAC 在排序/分页前生效，命中带业务概念、信号与对象引用；Copilot `semantic_search` 默认 hybrid。Golden 评测 `scripts/semantic_eval.py`：demo 纯向量 recall@5=0、混合 0.917。无新端点，OpenAPI 239/282。
 - **D3 派生属性 search-around（2026-12-13，阶段 D 三轮）**：`derived.linkRefs` 声明一跳关联对象字段别名，表达式支持 `alias.property` 数值引用；详情/筛选/排序/分面/聚合/导出与物化刷新共用口径，发布时校验链接/字段/方向。全量 925 passed，无新端点，OpenAPI 239/282。
@@ -2726,7 +2727,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 | 阶段 | 目标 | 范围 | 退出条件 |
 |---|---|---|---|
 | **A. 已知边界完善** | 消除 §11.9 C 组中影响生产可用性的限制 | 按优先级逐轮：① CBAC 沿关联对象/AI 工具输出传播 + 单元格级标记（✅ 2026-12-10）；② 外部副作用自动撤回/补偿（✅ 2026-12-10）；③ API Key 的 `ontology:write_draft` builder scope（✅ 2026-12-10）；④ 语义索引增量重建（✅ 2026-12-10）；⑤ staged writes 只读预览（✅ 2026-12-10）；⑥ 多源视图黄金记录写回（✅ 2026-12-10）；⑦ 实体解析置信度模型（✅ 2026-12-11）；⑧ Object Explorer pivot（✅ 2026-12-11）；⑨ OSDK 正式分发通道（✅ 2026-12-11）；⑩ Global Branching（✅ 2026-12-11）。纯产品深度项（⑧–⑩）排在私有化必需项之后 | 每项有实现、PG/API 测试、手册与 §11.9 C 组状态更新 |
-| **B. 单客户私有化生产可用** | 可交付、可运维、可恢复、可观测 | K8s 清单渲染 + HA 基线（✅ 2026-12-11）、备份/恢复演练（✅ 2026-12-11）；容量规划、Prometheus/Grafana 监控与告警路由（✅ 2026-12-11）、SLO/Runbook（✅ 2026-12-11）、生产认证与安全加固、升级与回滚手册、长稳（soak）验证 | 在私有化目标环境完成一次完整部署→恢复→升级→回滚演练；监控告警可用；Runbook 覆盖 10 个运维场景；三轮彩排仍全绿 |
+| **B. 单客户私有化生产可用** | 可交付、可运维、可恢复、可观测 | K8s 清单渲染 + HA 基线（✅ 2026-12-11）、备份/恢复演练（✅ 2026-12-11）；容量规划、Prometheus/Grafana 监控与告警路由（✅ 2026-12-11）、SLO/Runbook（✅ 2026-12-11）、生产认证与安全加固（多跳 markings 自动继承 ✅ 2026-12-14）、升级与回滚手册、长稳（soak）验证 | 在私有化目标环境完成一次完整部署→恢复→升级→回滚演练；监控告警可用；Runbook 覆盖 10 个运维场景；三轮彩排仍全绿 |
 | **C. SaaS 化** | 多租户规模化与商业化 | 计费/用量配额、自定义域名、多区域与数据驻留、英文 i18n、移动端、无障碍、Marketplace/生态 | 在 A、B 完成后单独排期，不提前启动 |
 
 阶段 A 优先级说明：①–④直接影响单客户生产环境的**安全合规、误操作恢复、自动化身份与检索性能**，先做；⑤–⑦提升一致性体验；⑧–⑩属产品深度扩展，可在私有化验收后按客户需求启动。
@@ -2742,7 +2743,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 | Ontology | 对象/关系/动作/属性/接口/共享属性/查询类型、draft/diff/版本/回滚、Value Type 写入校验、属性元数据、派生属性（含跨 link 聚合与物化）、link properties、type groups、接口契约与实现者、对象视图、附件 | 派生属性 search-around（引用单个关联对象字段）✗；跨类型对象集组合 ◐；时序插值/降采样 ◐；AI 辅助建模 ✗ | Interface 继承/接口级动作约束、geopoint/地图/Gantt/流程挖掘、RDF/JSON-LD 兼容层 |
 | 数据集成 | 连接器框架 + PG/REST/CSV/通用 JDBC/OData、剖析/映射/增量/调度/血缘、文件 glob/对象存储 CSV/JSONL、CDC、质量门禁与隔离区、实体解析（加权置信度/自动裁决/黄金记录/写回） | 对象历史快照回放 ✗ | SAP/Salesforce 原生连接器、Flink/Kafka 流式索引、跨记录 unique 自动判定 |
 | 分析应用 | 对象浏览器、保存视图、全局搜索、Explorer 图表/对象集比较/pivot、配置即代码 Object View/Inbox、scenario what-if、控制塔/质量/供应链/订单 360 + S1–S4 闭环 | Object View 评论/版本 ◐ | Workshop/Slate/Quiver 搭建器、BI 报表、面向客户的拖拽规则编辑器 |
-| 动作与治理 | Action 契约/事务/幂等/审批/审计/outbox、CEL 函数与 staged writes、补偿/revert/`<topic>.withdraw`、Automations 全效果、dry-run、对象级策略 + 单元格标记 + CBAC 传播、Global Branching + 受保护资源 + blast radius | Action Log 作为本体对象类型 ✗；inline edit ✗；多跳 markings 自动继承 ◐；跨外部 app/pipeline 分支 ✗；受限 Python 沙箱 ✗/待决策 | 任意代码/自定义容器、项目级自定义角色 |
+| 动作与治理 | Action 契约/事务/幂等/审批/审计/outbox、CEL 函数与 staged writes、补偿/revert/`<topic>.withdraw`、Automations 全效果、dry-run、对象级策略 + 单元格标记 + CBAC 传播、Global Branching + 受保护资源 + blast radius | Action Log 作为本体对象类型 ✅；inline edit ✗；多跳 markings 自动继承 ✅ 2026-12-14；跨外部 app/pipeline 分支 ✗；受限 Python 沙箱 ✗/待决策 | 任意代码/自定义容器、项目级自定义角色 |
 | AI | 模型网关 + token 预算/护栏、MCP runtime/builder、Copilot 工具循环/引用/提案/SSE、pgvector 增量语义索引、文档分块检索、Evals golden/实验对比、混合检索（BM25 + 向量）+ FDE 概念词条 + golden 检索评测 | 语义层概念/指标 RAG ✅（概念词条/同义词 + 混合检索）；真实 LLM-as-judge ✗（批次明确不做） | Agent Builder/Manager、Chatbot Studio、AIP Logic、OCR/VLM 抽取 |
 | 交付/协作 | OpenAPI/REST/开发者控制台、API Key scope、OSDK registry-ready 包与版本订阅、FDE support grant/提案、租户/成员/组/角色、OIDC/SAML/SCIM/MFA、通知中心、审计保留 | 业务通知邮件通道（基础设施项） | Marketplace、实时协同编辑、多租户计费/域名/多区域 |
 
@@ -2758,7 +2759,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 | D6 | Object View 评论 / inline edit | 业务用户在收件箱与列表内快速留痕/改字段 | 异步评论、非实时协同；inline edit 必须经动作契约，禁止裸 PATCH | S | 评论可 @人、按对象聚合、写审计；inline edit 与表单共用校验/权限/幂等 |
 | D7 | 细粒度资源版本（视图/函数/自动化） | 单独回滚某个配置资产，不必回滚整本体 | 与 Global Branching/本体版本互补，不重复 | M | 各资产有版本列表/diff/单独回滚；回滚写审计且不破坏本体发布版本 |
 | D8 | 对象历史视图 / 快照回放 | 合规与质量追溯「当时的对象长什么样」 | 基于 revision + 审计，只读；不引入时序库 | L | 按时间点查看历史态并与当前 diff；可导出；不产生写路径 |
-| D9 | 沿多跳关系 markings 自动继承 | 补齐 CBAC 最后治理边界 | 需显式声明传播策略；不改变已交付单跳/单元格规则 | M | 声明后跨 2+ 关系的对象/派生/AI 输出按标记收敛；未声明时行为不变 |
+| D9 | 沿多跳关系 markings 自动继承 ✅ 2026-12-14 | 补齐 CBAC 最后治理边界 | 需显式声明传播策略；不改变已交付单跳/单元格规则 | M | 声明后跨 2+ 关系的对象/派生/AI 输出按标记收敛；未声明时行为不变 |
 | D10 | 跨外部 app/pipeline 配置全局分支 | 把 Global Branching 扩展到本体包外 FDE 配置资产 | 仅配置即代码资产；与包内分支互补 | L | 外部配置变更在分支审阅中标记 added/removed/conflict 并留痕 |
 | D11 | 受限 Python 子集函数沙箱 | 突破 CEL 表达力天花板而不引入任意代码 | WASM/隔离进程、无网络/文件/进程、确定性/超时/版本化/单测 | L | 同一动作可用受限 Python 表达并通过现有单测/发布/审计/幂等；越界能力被阻断 |
 

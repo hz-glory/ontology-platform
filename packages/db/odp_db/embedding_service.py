@@ -34,6 +34,7 @@ from odp_core.ontology import (
     CELL_MARKINGS_KEY,
     object_allowed,
 )
+from odp_db.marking_propagation import allowed_record_ids
 from odp_db.models import (
     ObjectEmbedding,
     ObjectRecord,
@@ -975,8 +976,13 @@ class SemanticSearchService:
             select(ObjectRecord).where(ObjectRecord.id.in_([item[0] for item in ordered]))
         )
         records_by_id = {record.id: record for record in records}
+        visible_ids = allowed_record_ids(
+            self.session, project.id, version, object_type, [item[0] for item in ordered], principal
+        )
         hits: list[SemanticHit] = []
         for object_id, score in ordered:
+            if object_id not in visible_ids:
+                continue
             record = records_by_id.get(object_id)
             if record is None:  # hard-deleted between query and hydration
                 continue

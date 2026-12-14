@@ -64,6 +64,7 @@ from odp_core.ontology import (
     object_allowed,
 )
 from odp_db.derived_sql import compile_derived_sql
+from odp_db.marking_propagation import allowed_record_ids
 from odp_db.models import (
     AuditEvent,
     IdempotencyKey,
@@ -2172,8 +2173,13 @@ class ObjectService:
             )
         )
         grouped = self._link_aggregate_values(project_id, rows, type_index, principal)
+        allowed_ids = self._propagation_allowed_ids(
+            project_id, object_type, [row.id for row in rows], principal
+        )
         items: list[ObjectView] = []
         for row in rows:
+            if row.id not in allowed_ids:
+                continue
             view = apply_display_formatting(
                 apply_field_masking(
                     apply_view_derived(
@@ -2232,7 +2238,9 @@ class ObjectService:
             .order_by(*order_by)
             .execution_options(yield_per=_EXPORT_BATCH)
         )
-        return self._export_rows(statement, type_index.config_json, selected, principal)
+        return self._export_rows(
+            statement, type_index.config_json, selected, principal, project_id, object_type
+        )
 
     def _export_rows(
         self,
@@ -2240,6 +2248,8 @@ class ObjectService:
         type_config: dict[str, Any],
         columns: Sequence[str],
         principal: Principal,
+        project_id: uuid.UUID | None = None,
+        object_type: str | None = None,
     ) -> Iterator[str]:
         primary_key = str(type_config.get("primaryKey") or "")
         title_key = str(type_config.get("titleKey") or primary_key)
@@ -2257,9 +2267,17 @@ class ObjectService:
         buffer.seek(0)
         buffer.truncate(0)
 
+        export_rows: list[ObjectRecord] = list(self.session.execute(statement).scalars())
+        export_allowed = (
+            self._propagation_allowed_ids(
+                project_id, object_type, [row.id for row in export_rows], principal
+            )
+            if project_id is not None and object_type is not None
+            else {row.id for row in export_rows}
+        )
         record: ObjectRecord
-        for record in self.session.execute(statement).scalars():
-            if not object_allowed(principal, type_config):
+        for record in export_rows:
+            if not object_allowed(principal, type_config) or record.id not in export_allowed:
                 continue
             view = apply_field_masking(
                 apply_view_derived(
@@ -2727,6 +2745,8 @@ class ObjectService:
         policies = policies_for_version(version, object_type)
         if not _policy_allows_record(policies, principal, record.data):
             raise ObjectNotFound(object_type, primary_key)
+        if not self._propagation_allowed_ids(project.id, object_type, [record.id], principal):
+            raise ObjectNotFound(object_type, primary_key)
         grouped = self._link_aggregate_values(
             project.id, (record,), type_index, principal
         )
@@ -2794,6 +2814,19 @@ class ObjectService:
                 )
             )
 
+        if not self._propagation_allowed_ids(
+            project.id, object_type, [record.id], principal
+        ):
+            items = []
+        by_type: dict[str, list[uuid.UUID]] = {}
+        for item in items:
+            by_type.setdefault(item.object.object_type, []).append(item.object.id)
+        visible_ids: set[uuid.UUID] = set()
+        for linked_type, linked_ids in by_type.items():
+            visible_ids.update(
+                self._propagation_allowed_ids(project.id, linked_type, linked_ids, principal)
+            )
+        items = [item for item in items if item.object.id in visible_ids]
         items.sort(key=lambda item: (item.object.title.lower(), str(item.link_id)))
         total = len(items)
         return ObjectLinkPage(
@@ -3313,6 +3346,19 @@ class ObjectService:
         version = self._require_published(project)
         return self._object_type_index(version, object_type).config_json
 
+    def _propagation_allowed_ids(
+        self,
+        project_id: uuid.UUID,
+        object_type: str,
+        record_ids: Sequence[uuid.UUID],
+        principal: Principal,
+    ) -> set[uuid.UUID]:
+        project = self._project(project_id, principal)
+        version = self._require_published(project)
+        return allowed_record_ids(
+            self.session, project.id, version, object_type, record_ids, principal
+        )
+
     def _link_type_index(self, version: OntologyVersion, link_type: str) -> LinkTypeIndex:
         index = self.session.scalar(
             select(LinkTypeIndex).where(
@@ -3382,7 +3428,7 @@ class ObjectService:
                 ObjectLink.to_object_id if direction == "outgoing" else ObjectLink.from_object_id
             )
             rows = self.session.execute(
-                select(source_column, ObjectRecord.data, ObjectRecord.object_type)
+                select(source_column, ObjectRecord.id, ObjectRecord.data, ObjectRecord.object_type)
                 .join(ObjectRecord, related_column == ObjectRecord.id)
                 .where(
                     ObjectLink.project_id == project_id,
@@ -3393,8 +3439,18 @@ class ObjectService:
             ).all()
             key = (link_type, direction)
             grouped = result.setdefault(key, {})
-            for source_id, data, linked_type in rows:
+            propagation_visible: dict[str, set[uuid.UUID]] = {}
+            for source_id, linked_id, data, linked_type in rows:
                 if isinstance(linked_type, str) and principal is not None:
+                    if linked_type not in propagation_visible:
+                        propagation_visible[linked_type] = self._propagation_allowed_ids(
+                            project_id,
+                            linked_type,
+                            [row[1] for row in rows if row[3] == linked_type],
+                            principal,
+                        )
+                    if linked_id not in propagation_visible[linked_type]:
+                        continue
                     config = self._published_object_config(project_id, linked_type, principal)
                     if not object_allowed(principal, config):
                         continue

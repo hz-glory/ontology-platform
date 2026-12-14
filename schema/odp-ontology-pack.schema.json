@@ -525,6 +525,23 @@
       },
       "additionalProperties": false
     },
+    "markingPropagation": {
+      "type": "object",
+      "required": ["apiName", "objectType", "links"],
+      "properties": {
+        "apiName": { "$ref": "#/$defs/apiName" },
+        "objectType": { "$ref": "#/$defs/typeName" },
+        "links": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 5,
+          "items": { "$ref": "#/$defs/typeName" },
+          "uniqueItems": true
+        },
+        "maxHops": { "type": "integer", "minimum": 2, "maximum": 5 }
+      },
+      "additionalProperties": false
+    },
     "semanticConcept": {
       "type": "object",
       "required": ["apiName", "displayName", "objectType", "terms"],
@@ -1411,6 +1428,11 @@
           "type": "array",
           "maxItems": 200,
           "items": { "$ref": "#/$defs/semanticConcept" }
+        },
+        "markingPropagations": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "#/$defs/markingPropagation" }
         },
         "entityResolutions": {
           "type": "array",

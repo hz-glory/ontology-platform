@@ -123,6 +123,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     explorer_comparisons = _dict_items(spec.get("explorerComparisons"))
     explorer_pivots = _dict_items(spec.get("explorerPivots"))
     semantic_concepts = _dict_items(spec.get("semanticConcepts"))
+    marking_propagations = _dict_items(spec.get("markingPropagations"))
 
     object_names = _api_names(objects)
     link_names = _api_names(links)
@@ -150,6 +151,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         ("explorerComparisons", _api_names(explorer_comparisons)),
         ("explorerPivots", _api_names(explorer_pivots)),
         ("semanticConcepts", _api_names(semantic_concepts)),
+        ("markingPropagations", _api_names(marking_propagations)),
     ]:
         for name in _duplicates(names):
             issues.append(
@@ -243,6 +245,50 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                     path=concept_path,
                 )
             )
+
+    for rule in marking_propagations:
+        rule_name = rule.get("apiName")
+        if not isinstance(rule_name, str):
+            continue
+        rule_path = f"markingPropagations.{rule_name}"
+        object_type = rule.get("objectType")
+        if object_type not in object_names:
+            issues.append(
+                _issue(
+                    stage,
+                    "MARKING_PROPAGATION_OBJECT_NOT_FOUND",
+                    f"markingPropagation {rule_name}: object type {object_type!r} not found",
+                    path=rule_path,
+                )
+            )
+        rule_links = rule.get("links")
+        if not isinstance(rule_links, list) or not rule_links:
+            continue
+        chain_current = object_type
+        for index, link_name in enumerate(rule_links):
+            rule_link = link_map.get(link_name) if isinstance(link_name, str) else None
+            if rule_link is None:
+                issues.append(
+                    _issue(
+                        stage,
+                        "MARKING_PROPAGATION_LINK_NOT_FOUND",
+                        f"markingPropagation {rule_name}: link type {link_name!r} not found",
+                        path=rule_path,
+                    )
+                )
+                break
+            if rule_link.get("from") != chain_current:
+                issues.append(
+                    _issue(
+                        stage,
+                        "MARKING_PROPAGATION_CHAIN_BROKEN",
+                        f"markingPropagation {rule_name}: link {link_name} does not start "
+                        f"at {chain_current!r} (hop {index + 1})",
+                        path=rule_path,
+                    )
+                )
+                break
+            chain_current = rule_link.get("to")
     value_type_map = {
         item["apiName"]: item
         for item in value_types
