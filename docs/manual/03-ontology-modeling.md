@@ -528,6 +528,7 @@ FDE 可从任意**已发布版本**拉出工作分支，在分支上独立编辑
 - **draft → publish**：一键发布生成不可变版本（version 递增），运行时读取的是已发布索引。
 - **versions**：历史版本列表，支持查看与**回滚**——回滚也是一次新发布，不破坏历史。
 - **export/import**：本体可导出为 YAML 在项目间迁移，支撑模板化实施。
+- **细粒度资源版本（D7）**：视图（`objectViews`）、函数（`functions`）、自动化（`automations`）可单独看版本历史、对比两版差异，并把某个资源回滚到指定版本——只替换当前 draft 中的该资源，其他配置与对象数据不变。`GET .../resource-versions/{kind}/{apiName}` 列历史、`POST .../{kind}/{apiName}/diff` 出字段级变更、`POST .../{kind}/{apiName}/rollback` 带 `version` 与 `expectedRevision` 写 draft（需 owner/admin，写 `schema.resource_rollback_started` 审计）。回滚不自动发布，仍走既有 draft → publish 流程。
 
 ## FDE 待客户发布提案
 

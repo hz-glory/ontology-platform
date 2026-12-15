@@ -59,6 +59,7 @@ from odp_db.quality_gate_service import QualityGateService
 from odp_db.quality_incident_service import QualityIncidentService
 from odp_db.quality_service import QualityService
 from odp_db.query_service import QueryService
+from odp_db.resource_version_service import ResourceVersionService
 from odp_db.revert_service import RevertService
 from odp_db.scenario_service import ScenarioService
 from odp_db.sdk_service import SDKService
@@ -330,6 +331,12 @@ def get_object_inline_edit_service(
     return ObjectInlineEditService(session)
 
 
+def get_resource_version_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ResourceVersionService:
+    return ResourceVersionService(session)
+
+
 def get_automation_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> AutomationService:
@@ -511,6 +518,7 @@ FunctionServiceDep = Annotated[FunctionService, Depends(get_function_service)]
 ObjectViewServiceDep = Annotated[ObjectViewService, Depends(get_object_view_service)]
 ObjectCommentServiceDep = Annotated[ObjectCommentService, Depends(get_object_comment_service)]
 ObjectInlineEditServiceDep = Annotated[ObjectInlineEditService, Depends(get_object_inline_edit_service)]
+ResourceVersionServiceDep = Annotated[ResourceVersionService, Depends(get_resource_version_service)]
 AutomationServiceDep = Annotated[AutomationService, Depends(get_automation_service)]
 
 

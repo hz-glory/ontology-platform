@@ -24,6 +24,7 @@ from odp_db.object_comment_service import InvalidComment
 from odp_db.object_explorer_service import ExplorerPanelNotFound
 from odp_db.object_inline_edit_service import InlineEditInvalid
 from odp_db.ontology_service import OntologyServiceError
+from odp_db.resource_version_service import ResourceVersionError
 from odp_db.revert_service import RevertServiceError
 from odp_db.saml_service import SamlError
 from odp_db.scim_service import ScimError
@@ -89,6 +90,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ExplorerPanelNotFound, domain_error_handler)
     app.add_exception_handler(InvalidComment, comment_error_handler)
     app.add_exception_handler(InlineEditInvalid, comment_error_handler)
+    app.add_exception_handler(ResourceVersionError, resource_version_error_handler)
     app.add_exception_handler(MultiSourceViewNotFound, domain_error_handler)
     app.add_exception_handler(AutomationNotFound, domain_error_handler)
     app.add_exception_handler(AutomationDisabled, domain_error_handler)
@@ -146,6 +148,16 @@ async def comment_error_handler(request: Request, exc: Exception) -> JSONRespons
         request,
         status_code=400,
         code=getattr(exc, "code", "INVALID_COMMENT"),
+        message=str(exc),
+        details=getattr(exc, "details", []),
+    )
+
+
+async def resource_version_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    return _error_response(
+        request,
+        status_code=getattr(exc, "status_code", 400),
+        code=getattr(exc, "code", "RESOURCE_VERSION_ERROR"),
         message=str(exc),
         details=getattr(exc, "details", []),
     )

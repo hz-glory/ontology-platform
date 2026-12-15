@@ -2654,6 +2654,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - N3 明确不做：接口继承与接口级动作约束、属性格式表达式的任意代码执行、typeGroups 的 overlay patch。
 - N4 明确不做：真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器、跨记录 `unique` 规则的自动判定。
 - N5 明确不做：OCR/VLM 文档抽取（需外部模型）、Agent Builder/Manager、真实提供方的 LLM-as-judge 回归评测。
+- **D7 细粒度资源版本（2026-12-16，阶段 D 七轮）**：`ResourceVersionService` 为视图/函数/自动化提供跨版本历史、字段级 diff 与单资产回滚；回滚只替换 draft 中目标资源、递增 revision、写 `schema.resource_rollback_started` 审计并保证乐观并发。新增 3 个 REST 操作。OpenAPI 245/289。
 - **D6 Object View 评论 / inline edit（2026-12-15，阶段 D 六轮）**：`object_comments`（迁移 0045）+ 服务提供异步评论、`@显示名` 同租户提及、通知/审计与按对象计数；`ObjectInlineEditService` 仅接受 FDE 发布的单条 `modifyObject` 动作，委托 `ActionService.execute` 复用校验/权限/审批/幂等/审计，无裸 PATCH。新增 4 个 REST 操作、Web 详情面板（截图 99）、制造包 `EditDefectDescription` 动作。OpenAPI 242/286。
 - **阶段 B 升级与回滚演练（2026-12-14）**：`ops.upgrade_drill` + `make upgrade-drill` 仅在独立 scratch 库运行并拒绝源库，seed 一个对象后执行 down → up → down → up，逐步比对 tenant/project/object/ontology version 计数并校验版本回到 head；Runbook 第 12 节固化镜像 rollout undo 与受控数据库 downgrade 窗口步骤。scratch 实测 1/1/1/2 全程不变、6 项检查 PASS。无新端点，OpenAPI 239/282。
 - **阶段 B 长稳与容量基线（2026-12-14）**：`ops.soak` 提供只读读混合的 p50/p95/max、首/尾窗口漂移、错误率与 RSS 增长门禁（≤1.5 / ≤1% / ≤128 MiB），`scripts/soak_check.py` 按 slug 解析项目并归档 JSON；配合既有 `benchmark_d5` 的 100k 容量门禁。demo 实测 Defect 120 次：list p95 26 ms、keyword 49 ms、count 12 ms、漂移 1.119、错误 0、RSS +1.7 MiB，PASS。无新端点，OpenAPI 239/282。
@@ -2760,7 +2761,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 | D4 | 混合检索 + 概念/指标语义层 ✅ 2026-12-13 | Copilot 回答更准，能命中业务概念而非字面向量 | BM25(tsvector/中文 bigram) + 向量融合；FDE 配置概念词条；不做外部模型训练 | M | golden eval 上相对纯向量有可测提升；结果带对象引用；检索出口按 CBAC 过滤 |
 | D5 | 通用 JDBC/OData 连接器 ✅ 2026-12-14 | 私有化客户接入真实 Oracle/SQL Server/SAP OData 等系统 | 仅通用协议适配器；不含 SAP/Salesforce 原生语义连接器与流式；复用映射/增量/血缘/写回 | L | 完成剖析→映射→增量同步→血缘→写回闭环；失败可见可重试；不新开裸写通道 |
 | D6 | Object View 评论 / inline edit ✅ 2026-12-15 | 业务用户在收件箱与列表内快速留痕/改字段 | 异步评论、非实时协同；inline edit 必须经动作契约，禁止裸 PATCH | S | 评论可 @人、按对象聚合、写审计；inline edit 与表单共用校验/权限/幂等 |
-| D7 | 细粒度资源版本（视图/函数/自动化） | 单独回滚某个配置资产，不必回滚整本体 | 与 Global Branching/本体版本互补，不重复 | M | 各资产有版本列表/diff/单独回滚；回滚写审计且不破坏本体发布版本 |
+| D7 | 细粒度资源版本（视图/函数/自动化）✅ 2026-12-16 | 单独回滚某个配置资产，不必回滚整本体 | 与 Global Branching/本体版本互补，不重复 | M | 各资产有版本列表/diff/单独回滚；回滚写审计且不破坏本体发布版本 |
 | D8 | 对象历史视图 / 快照回放 | 合规与质量追溯「当时的对象长什么样」 | 基于 revision + 审计，只读；不引入时序库 | L | 按时间点查看历史态并与当前 diff；可导出；不产生写路径 |
 | D9 | 沿多跳关系 markings 自动继承 ✅ 2026-12-14 | 补齐 CBAC 最后治理边界 | 需显式声明传播策略；不改变已交付单跳/单元格规则 | M | 声明后跨 2+ 关系的对象/派生/AI 输出按标记收敛；未声明时行为不变 |
 | D10 | 跨外部 app/pipeline 配置全局分支 | 把 Global Branching 扩展到本体包外 FDE 配置资产 | 仅配置即代码资产；与包内分支互补 | L | 外部配置变更在分支审阅中标记 added/removed/conflict 并留痕 |
@@ -2774,7 +2775,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 4. **D4 混合检索 + 概念/指标语义层 ✅ 2026-12-13** — 客户可感知的 Copilot 质量提升；复用增量索引与 tsvector，不触碰被排除的 Agent Builder/OCR。
 5. **D5 通用 JDBC/OData 连接器 ✅ 2026-12-14** — 私有化客户接入真系统的最高价值项；刻意限定通用协议，避开明确排除的原生连接器与流式。
 
-已完成：D6（2026-12-15）、D9（并入阶段 B 安全加固，2026-12-14）。暂缓：D7 与已有版本机制重叠；D8/D10 规模 L 且与已交付 revision/Global Branching 重叠；D11 触及「任意代码」产品边界且仍是开放决策。
+已完成：D6（2026-12-15）、D7（2026-12-16）、D9（并入阶段 B 安全加固，2026-12-14）。暂缓：D8/D10 规模 L 且与已交付 revision/Global Branching 重叠；D11 触及「任意代码」产品边界且仍是开放决策。
 
 #### D. 明确排除（不计入阶段 D）
 
