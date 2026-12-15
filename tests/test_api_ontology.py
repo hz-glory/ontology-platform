@@ -40,7 +40,7 @@ def test_templates_endpoint_lists_builtin_template(client: TestClient) -> None:
     assert templates["retail-supply-chain"]["counts"]["objectTypes"] == 6
     assert templates["discrete-manufacturing"]["counts"]["objectTypes"] == 35
     assert templates["discrete-manufacturing"]["counts"]["linkTypes"] == 48
-    assert templates["discrete-manufacturing"]["counts"]["actionTypes"] == 27
+    assert templates["discrete-manufacturing"]["counts"]["actionTypes"] == 28
 
 
 def test_authentication_error_uses_envelope(client: TestClient) -> None:

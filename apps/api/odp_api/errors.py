@@ -20,7 +20,9 @@ from odp_db.auth_service import AuthServiceError
 from odp_db.automation_service import AutomationDisabled, AutomationNotFound
 from odp_db.multi_source_view_service import MultiSourceViewNotFound
 from odp_db.notification_service import NotificationServiceError
+from odp_db.object_comment_service import InvalidComment
 from odp_db.object_explorer_service import ExplorerPanelNotFound
+from odp_db.object_inline_edit_service import InlineEditInvalid
 from odp_db.ontology_service import OntologyServiceError
 from odp_db.revert_service import RevertServiceError
 from odp_db.saml_service import SamlError
@@ -85,6 +87,8 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ActionLogNotFound, domain_error_handler)
     app.add_exception_handler(SdkVersionNotFound, domain_error_handler)
     app.add_exception_handler(ExplorerPanelNotFound, domain_error_handler)
+    app.add_exception_handler(InvalidComment, comment_error_handler)
+    app.add_exception_handler(InlineEditInvalid, comment_error_handler)
     app.add_exception_handler(MultiSourceViewNotFound, domain_error_handler)
     app.add_exception_handler(AutomationNotFound, domain_error_handler)
     app.add_exception_handler(AutomationDisabled, domain_error_handler)
@@ -134,6 +138,16 @@ async def authorization_error_handler(request: Request, exc: Exception) -> JSONR
         code=exc.code,
         message=exc.message,
         details=details,
+    )
+
+
+async def comment_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    return _error_response(
+        request,
+        status_code=400,
+        code=getattr(exc, "code", "INVALID_COMMENT"),
+        message=str(exc),
+        details=getattr(exc, "details", []),
     )
 
 

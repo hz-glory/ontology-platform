@@ -57,6 +57,17 @@
 
 **API**：`POST /api/v1/projects/{id}/objects/{type}`（带 `Idempotency-Key`）、`PATCH /api/v1/projects/{id}/objects/{type}/{primaryKey}`（带 `If-Match`）、`DELETE .../{primaryKey}`（归档）、`POST .../{primaryKey}/restore`（恢复）。保存视图（Object Set）走 `GET/POST /api/v1/projects/{id}/object-sets` 与 `GET .../object-sets/{setId}/run`；聚合统计走 `POST /api/v1/projects/{id}/objects/{type}/aggregate`。
 
+### 评论与行内编辑（D6）
+
+详情页「评论与行内编辑」面板提供两种轻量协作：
+
+- **异步评论**：写一段说明，用 `@显示名` 提及同租户成员（按活跃成员匹配，支持显示名/邮箱前缀/用户 ID）；提及写入通知中心，评论写入对象审计，不实时协同、不改对象数据。列表可按对象批量取评论数（`POST .../objects/{type}/comment-counts`），用于收件箱/列表角标。
+- **行内编辑**：页面只展示 FDE 已发布的 `modifyObject` 动作（例如 `EditDefectDescription`）。保存时调用 `POST .../objects/{type}/{key}/inline-edit`，由后端校验该动作只修改当前对象类型的目标属性，再委托 `ActionService.execute` 走参数校验、权限、审批、幂等、审计与 outbox——**没有裸 PATCH 写入口**。同幂等键重放返回原执行；换值重放返回冲突。
+
+![对象评论与行内编辑](./images/99-object-comments-inline-edit.png)
+
+**API**：`GET/POST /api/v1/projects/{id}/objects/{type}/{key}/comments`、`POST .../objects/{type}/comment-counts`、`POST .../objects/{type}/{key}/inline-edit`。
+
 ## 批量动作
 
 对象浏览器支持多选后批量执行同一动作。勾选表格左侧复选框（表头可全选当前页），工具栏会出现「已选 N 个对象」：

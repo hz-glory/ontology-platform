@@ -5103,6 +5103,31 @@ spec:
           parameters: true
           after: true
         retention: P365D
+    # D6: FDE-declared action used by the Defect inline editor. No raw PATCH exists.
+    - apiName: EditDefectDescription
+      displayName: 编辑缺陷描述
+      description: Inline edit of a defect description through the action contract.
+      status: active
+      parameters:
+        - name: defect
+          displayName: Defect
+          dataType: { type: objectRef, objectType: Defect }
+          required: true
+        - name: description
+          displayName: Description
+          dataType: { type: string }
+          required: true
+      rules:
+        - type: modifyObject
+          object: "$defect"
+          assignments:
+            description: "$description"
+      permissions:
+        execute:
+          roles: [operator]
+      governance:
+        riskTier: low
+
   queryTypes:
     - apiName: GetSalesOrderFulfillment
       displayName: Get sales order fulfillment

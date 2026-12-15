@@ -42,7 +42,9 @@ from odp_db.kpi_service import KpiService
 from odp_db.mcp_runtime import McpRuntime
 from odp_db.multi_source_view_service import MultiSourceViewService
 from odp_db.notification_service import NotificationService
+from odp_db.object_comment_service import ObjectCommentService
 from odp_db.object_explorer_service import ObjectExplorerService
+from odp_db.object_inline_edit_service import ObjectInlineEditService
 from odp_db.object_service import ObjectService
 from odp_db.object_set_service import ObjectSetService
 from odp_db.object_view_service import ObjectViewService
@@ -316,6 +318,18 @@ def get_object_view_service(
     return ObjectViewService(session)
 
 
+def get_object_comment_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ObjectCommentService:
+    return ObjectCommentService(session)
+
+
+def get_object_inline_edit_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ObjectInlineEditService:
+    return ObjectInlineEditService(session)
+
+
 def get_automation_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> AutomationService:
@@ -495,6 +509,8 @@ ApiKeyServiceDep = Annotated[ApiKeyService, Depends(get_api_key_service)]
 AuditServiceDep = Annotated[AuditService, Depends(get_audit_service)]
 FunctionServiceDep = Annotated[FunctionService, Depends(get_function_service)]
 ObjectViewServiceDep = Annotated[ObjectViewService, Depends(get_object_view_service)]
+ObjectCommentServiceDep = Annotated[ObjectCommentService, Depends(get_object_comment_service)]
+ObjectInlineEditServiceDep = Annotated[ObjectInlineEditService, Depends(get_object_inline_edit_service)]
 AutomationServiceDep = Annotated[AutomationService, Depends(get_automation_service)]
 
 

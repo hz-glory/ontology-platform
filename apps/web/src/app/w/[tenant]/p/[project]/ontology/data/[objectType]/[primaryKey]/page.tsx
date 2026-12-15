@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ActionLauncher } from "@/components/ontology/actions/ActionLauncher";
 import { ArchiveObjectButton } from "@/components/ontology/data/ArchiveObjectButton";
 import { ObjectAttachmentsPanel } from "@/components/ontology/data/ObjectAttachmentsPanel";
+import { ObjectCommentsPanel } from "@/components/ontology/data/ObjectCommentsPanel";
 import { Badge, PageHeader, Panel } from "@/components/ontology/ui";
 import {
   fetchObjectAudit,
@@ -113,6 +114,35 @@ export default async function ObjectDetailPage({ params }: ObjectDetailPageProps
   const availableActions = actionTypes.filter(
     (action) => action.targetObjectType === objectType.apiName,
   );
+  // D6: inline edit only exposes FDE-declared modifyObject actions whose
+  // assignment references a sibling value parameter.
+  const inlineEdits = actionTypes.flatMap((action) => {
+    const rules = (action.config?.rules ?? []) as Array<{
+      type?: string;
+      object?: string;
+      assignments?: Record<string, unknown>;
+    }>;
+    const rule = rules.find((item) => item.type === "modifyObject");
+    if (!rule || !rule.assignments || Object.keys(rule.assignments).length !== 1) return [];
+    const property = Object.keys(rule.assignments)[0];
+    const expression = rule.assignments[property];
+    if (typeof expression !== "string" || !expression.startsWith("$")) return [];
+    const valueParam = expression.slice(1);
+    const params = action.config?.parameters ?? [];
+    if (!params.some((param) => param.name === valueParam)) return [];
+    if (!params.some((param) => param.dataType?.type === "objectRef" && param.dataType?.objectType === objectType.apiName)) {
+      return [];
+    }
+    const field = fields.find((candidate) => candidate.apiName === property);
+    return [
+      {
+        action: action.apiName,
+        property,
+        label: field?.label ?? property,
+        value: String(object.data[property] ?? ""),
+      },
+    ];
+  });
   const outgoingGroups = linkGroups.filter((group) => group.direction === "outgoing");
   const incomingGroups = linkGroups.filter((group) => group.direction === "incoming");
 
@@ -271,6 +301,26 @@ export default async function ObjectDetailPage({ params }: ObjectDetailPageProps
             <p className="mt-4 rounded-xl border border-dashed border-ink/10 px-3 py-2 text-xs leading-5 text-ink/40">
               执行前先预览参数与提交条件；需审批的动作会进入审批箱，审批通过后只执行一次。
             </p>
+          </Panel>
+
+          <Panel>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold">评论与行内编辑</h3>
+                <p className="mt-1 text-xs text-ink/45">
+                  异步留痕可 @同租户成员；字段修改经已发布动作执行。
+                </p>
+              </div>
+            </div>
+            <div className="mt-4">
+              <ObjectCommentsPanel
+                projectId={context.project.id}
+                objectType={objectType.apiName}
+                primaryKey={object.primaryKey}
+                timezone={timezone}
+                inlineEdits={inlineEdits}
+              />
+            </div>
           </Panel>
 
           <Panel>

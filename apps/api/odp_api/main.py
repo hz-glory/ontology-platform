@@ -43,6 +43,7 @@ from odp_api.routers import (
     mcp,
     multi_source_views,
     notifications,
+    object_comments,
     object_sets,
     object_views,
     objects,
@@ -148,6 +149,7 @@ OPENAPI_TAGS = [
     {"name": "exports", "description": "Trackable project and tenant data exports with status and ZIP download."},
     {"name": "functions", "description": "Sandboxed named ontology functions and invocation."},
     {"name": "object-views", "description": "FDE-authored object view templates from the published ontology."},
+    {"name": "object-comments", "description": "Asynchronous object notes and action-backed inline edit."},
     {"name": "automations", "description": "FDE-defined conditions that submit governed actions."},
     {"name": "scenarios", "description": "Read-only what-if previews across a filtered object set."},
     {"name": "impact", "description": "Publish-time blast-radius analysis for ontology changes."},
@@ -241,6 +243,7 @@ def create_app() -> FastAPI:
     app.include_router(derived.router)
     app.include_router(multi_source_views.router)
     app.include_router(object_views.router)
+    app.include_router(object_comments.router)
     app.include_router(functions.router)
     app.include_router(exports.router)
     app.include_router(kpis.router)

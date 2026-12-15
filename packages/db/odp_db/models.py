@@ -2333,6 +2333,53 @@ class WebhookDelivery(Base):
     )
 
 
+class ObjectComment(TimestampMixin, Base):
+    """An asynchronous note attached to one object instance (D6).
+
+    Comments are advisory and never change object data or permissions. They
+    are keyed by object UUID so identity survives primary-key renames, and
+    carry a denormalized primary key for display and grouping.
+    """
+
+    __tablename__ = "object_comments"
+    __table_args__ = (
+        Index(
+            "ix_object_comments_object",
+            "project_id",
+            "object_type",
+            "object_id",
+            "created_at",
+        ),
+        Index("ix_object_comments_tenant", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    object_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("objects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    object_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    primary_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    author_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    author_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    mentions: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
+
+
 class Notification(TimestampMixin, Base):
     """One in-app notification for a tenant member (P0-5).
 

@@ -684,7 +684,7 @@ def test_install_and_publish_manufacturing_template(
         spec = installed.draft.schema_json["spec"]
         assert len(spec["objectTypes"]) == 35
         assert len(spec["linkTypes"]) == 48
-        assert len(spec["actionTypes"]) == 27
+        assert len(spec["actionTypes"]) == 28
         assert len(spec["queryTypes"]) == 4
 
         published = service.publish(

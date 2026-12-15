@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **D6 Object View 评论 / inline edit（2026-12-15，阶段 D 六轮）**：
+  - 新增 `object_comments`（迁移 0045）+ `ObjectCommentService`：异步评论、`@显示名` 提及同租户活跃成员、通知中心投递、`object.comment_created` 审计、按对象批量计数；评论读取复用对象服务，隐藏对象不可通过评论探测。
+  - 新增 `ObjectInlineEditService`：只接受 FDE 已发布的单条 `modifyObject` 动作，运行时校验对象类型/唯一赋值/值参数后委托 `ActionService.execute`，复用参数校验、权限、审批、幂等与审计；无裸 PATCH 写入口。
+  - 新增 4 个 REST 操作（评论 GET/POST、批量计数、inline-edit）+ Web 对象详情面板（截图 **99**）；制造包新增 `EditDefectDescription` 动作并发布到 demo（本体 v7）。OpenAPI 242/286。
+  - **验证**：PG 端到端（提及通知/审计/计数、隐藏字段不通过评论泄露、inline edit 幂等重放与冲突、非法动作拒绝）+ API 测试；web typecheck/build 全绿；全量 **958 passed**；ruff/mypy（194 files）/ schema / alembic check 全绿。
+  - **手册同步**：04 对象详情、09 端点与计数、README、PRD §11.8/§11.11/治理行与 PROGRESS 同步。
+
 - **阶段 B 升级与回滚演练（2026-12-14）**：
   - 新增 `ops.upgrade_drill` 与 `make upgrade-drill`：只在显式 `ODP_DRILL_DATABASE_URL` scratch 库运行，拒绝指向源库；自动 seed 一个对象后执行 down → up → down → up 四步，逐步比对 tenant/project/object/ontology version 计数、记录各步耗时并校验版本回到 head。
   - Runbook 第 12 节固化镜像 `rollout undo` + 数据库受控 downgrade 的窗口步骤；手册 11、PRD §11.10 与 PROGRESS 同步。
@@ -3149,6 +3156,7 @@ npm run build
 - [x] 阶段 B 安全加固 / D9 多跳 markings 自动继承（2026-12-14：显式声明 + 全读路径收敛，未声明不变，全量 947 passed）
 - [x] 阶段 B 长稳与容量基线（2026-12-14：只读 soak + benchmark 门禁，demo 120 次 PASS，全量 950 passed）
 - [x] 阶段 B 升级与回滚演练（2026-12-14：scratch 库 down/up 四步计数不变，6 项检查 PASS，全量 953 passed）
+- [x] D6 评论 / inline edit（2026-12-15：异步评论 + @提及 + 动作契约行内编辑，截图 99，OpenAPI 242/286，全量 958 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 
