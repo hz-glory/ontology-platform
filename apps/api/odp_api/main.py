@@ -32,6 +32,7 @@ from odp_api.routers import (
     executions,
     explorer,
     exports,
+    external_configs,
     fulfillment_risk,
     functions,
     groups,
@@ -154,6 +155,7 @@ OPENAPI_TAGS = [
     {"name": "object-comments", "description": "Asynchronous object notes and action-backed inline edit."},
     {"name": "resource-versions", "description": "Per-resource version history, diff and standalone rollback."},
     {"name": "object-history", "description": "Read-only object snapshots from audit, point-in-time diff and export."},
+    {"name": "external-configs", "description": "FDE app/pipeline config assets and global branch review."},
     {"name": "automations", "description": "FDE-defined conditions that submit governed actions."},
     {"name": "scenarios", "description": "Read-only what-if previews across a filtered object set."},
     {"name": "impact", "description": "Publish-time blast-radius analysis for ontology changes."},
@@ -250,6 +252,7 @@ def create_app() -> FastAPI:
     app.include_router(object_comments.router)
     app.include_router(resource_versions.router)
     app.include_router(object_history.router)
+    app.include_router(external_configs.router)
     app.include_router(functions.router)
     app.include_router(exports.router)
     app.include_router(kpis.router)

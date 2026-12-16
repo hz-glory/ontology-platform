@@ -228,6 +228,36 @@ class OntologyVersion(TimestampMixin, Base):
     )
 
 
+class ExternalConfig(TimestampMixin, Base):
+    """An FDE config-as-code asset outside the ontology pack (app/pipeline)."""
+
+    __tablename__ = "external_configs"
+    __table_args__ = (
+        CheckConstraint("kind IN ('app', 'pipeline')", name="ck_external_configs_kind"),
+        CheckConstraint("revision >= 1", name="ck_external_configs_revision"),
+        UniqueConstraint("project_id", "kind", "slug", name="uq_external_configs_project"),
+        Index("ix_external_configs_project", "project_id", "kind"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    slug: Mapped[str] = mapped_column(String(160), nullable=False)
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    updated_by: Mapped[str] = mapped_column(String(255), nullable=False)
+
+
 class OntologyBranch(TimestampMixin, Base):
     """An FDE working branch of the ontology, based on a published version."""
 
@@ -258,6 +288,12 @@ class OntologyBranch(TimestampMixin, Base):
     slug: Mapped[str] = mapped_column(String(100), nullable=False)
     base_version: Mapped[int] = mapped_column(Integer, nullable=False)
     schema_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    base_external_configs_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
+    external_configs_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="active", server_default="active"

@@ -33,6 +33,7 @@ from odp_db.entity_resolution_service import EntityResolutionService
 from odp_db.equipment_risk_service import EquipmentRiskService
 from odp_db.event_service import EventService
 from odp_db.export_service import ExportService
+from odp_db.external_config_service import ExternalConfigService
 from odp_db.fulfillment_risk_service import FulfillmentRiskService
 from odp_db.function_service import FunctionService
 from odp_db.impact_service import ImpactService
@@ -344,6 +345,12 @@ def get_object_history_service(
     return ObjectHistoryService(session)
 
 
+def get_external_config_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ExternalConfigService:
+    return ExternalConfigService(session)
+
+
 def get_automation_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> AutomationService:
@@ -527,6 +534,7 @@ ObjectCommentServiceDep = Annotated[ObjectCommentService, Depends(get_object_com
 ObjectInlineEditServiceDep = Annotated[ObjectInlineEditService, Depends(get_object_inline_edit_service)]
 ResourceVersionServiceDep = Annotated[ResourceVersionService, Depends(get_resource_version_service)]
 ObjectHistoryServiceDep = Annotated[ObjectHistoryService, Depends(get_object_history_service)]
+ExternalConfigServiceDep = Annotated[ExternalConfigService, Depends(get_external_config_service)]
 AutomationServiceDep = Annotated[AutomationService, Depends(get_automation_service)]
 
 

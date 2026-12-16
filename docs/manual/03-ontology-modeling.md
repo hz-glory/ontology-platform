@@ -518,6 +518,7 @@ FDE 可从任意**已发布版本**拉出工作分支，在分支上独立编辑
 - **API**：`GET/POST /api/v1/projects/{id}/ontology/branches`；`GET /.../branches/{branchId}/draft`、`PUT .../draft`（If-Match）；`POST .../validate`；`GET .../merge-plan?strategy=...`；`GET .../branches/{branchId}/global-plan`；`POST .../merge`（If-Match 主 draft revision）；`DELETE .../{branchId}`。
 - **合并后仍需发布**：分支合并只更新主 draft，数据兼容性校验、客户确认与 `publish` 走既有发布流程。
 - **受保护资源联动**：pack 的 `spec.protectedResources` 可声明关键对象/动作/查询/视图/自动化及 `requiredRoles` / `requiredGroups` / `minApprovals`。合并计划会列出命中的保护项；若分支改动了受保护资源，必须先由有权限的审批人以 `POST .../branches/{branchId}/protected-review` 留痕（按分支 revision 记录，支持多人门槛），否则合并返回 `PROTECTED_REVIEW_REQUIRED`。
+- **外部 app/pipeline 配置（D10）**：本体包之外的 FDE 配置即代码资产通过 `GET/POST /api/v1/projects/{id}/external-configs` 登记（`kind=app|pipeline` + `slug` + JSON `config`，仅结构化配置、不执行代码、写审计）。分支创建时自动快照当前外部配置，分支 draft 更新时刷新分支侧快照；`GET .../branches/{branchId}/external-plan` 与 `global-plan` / `merge-plan` 的 `externalResources` 按 `externalApps` / `pipelines` 逐项标记 `branch_added` / `branch_removed` / `main_added` / `main_removed` / `applied` / `conflict`。审阅后调 `POST .../external-plan/review` 写 `ontology_branch.external_reviewed` 审计留痕；它只审阅，不自动把外部配置合入主线。
 
 分支 draft 通过 API 以配置方式编辑（读取 pack → 修改 → PUT 回写）；Web 的「Ontology · 分支」页提供分支列表、合并分析与冲突处理入口，支持 `?branch=<id>` 深链接。
 

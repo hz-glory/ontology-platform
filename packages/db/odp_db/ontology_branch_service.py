@@ -22,8 +22,9 @@ from odp_core.auth import Principal, require_role
 from odp_core.enums import BUILDER_ROLES, MANAGER_ROLES, MEMBER_ROLES
 from odp_core.ids import uuid7
 from odp_core.ontology.branching import MergePlan, MergeStrategy, plan_merge
-from odp_core.ontology.global_branching import plan_global_resources
+from odp_core.ontology.global_branching import plan_external_resources, plan_global_resources
 from odp_core.ontology.protected_resources import protected_changes
+from odp_db.external_config_service import ExternalConfigService
 from odp_db.models import AuditEvent, OntologyBranch, OntologyVersion, Project
 from odp_db.ontology_service import (
     InvalidPack,
@@ -308,6 +309,9 @@ class OntologyBranchService:
                 created_by=principal.subject,
                 updated_by=principal.subject,
             )
+            external = ExternalConfigService(self.session).snapshot(project.id, principal)
+            branch.base_external_configs_json = copy.deepcopy(external)
+            branch.external_configs_json = copy.deepcopy(external)
             self.session.add(branch)
             self.session.flush()
             self._audit(
@@ -343,6 +347,9 @@ class OntologyBranchService:
             # Compatibility with instance data is re-checked when the merged
             # main draft is published, as for any other draft edit.
             branch.schema_json = copy.deepcopy(pack)
+            branch.external_configs_json = copy.deepcopy(
+                ExternalConfigService(self.session).snapshot(project.id, principal)
+            )
             branch.revision += 1
             branch.updated_by = principal.subject
             self.session.flush()
@@ -389,6 +396,11 @@ class OntologyBranchService:
                 "globalResources": plan_global_resources(
                     base.schema_json, main_draft.schema_json, branch.schema_json
                 ),
+                "externalResources": plan_external_resources(
+                    branch.base_external_configs_json or {},
+                    ExternalConfigService(self.session).snapshot(project_id, principal),
+                    branch.external_configs_json or {},
+                ),
             }
         )
         return payload
@@ -407,6 +419,11 @@ class OntologyBranchService:
             "branchRevision": branch.revision,
             **plan_global_resources(
                 base.schema_json, main_draft.schema_json, branch.schema_json
+            ),
+            "externalResources": plan_external_resources(
+                branch.base_external_configs_json or {},
+                ExternalConfigService(self.session).snapshot(project_id, principal),
+                branch.external_configs_json or {},
             ),
         }
 

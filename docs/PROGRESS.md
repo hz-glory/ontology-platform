@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **D10 跨外部 app/pipeline 配置全局分支（2026-12-16，阶段 D 十轮）**：
+  - 新增 `external_configs`（迁移 0046）与 `ExternalConfigService`：按项目登记 app/pipeline 结构化 JSON 配置（slug 校验、revision、写 `external_config.upserted` 审计），分支创建时快照基线、分支 draft 更新时刷新分支侧快照（`ontology_branches` 新增两个 JSON 列）。
+  - `global_branching` 抽出通用三方资源映射 planner，外部配置按 `externalApps` / `pipelines` 复用同一套 `branch_added` / `branch_removed` / `main_added` / `main_removed` / `applied` / `conflict` 语义；`global-plan` / `merge-plan` 同步返回 `externalResources`。
+  - 新增 4 个 REST 操作（外部配置 list/upsert、分支 external-plan、review 留痕）；审阅只写 `ontology_branch.external_reviewed` 审计，不自动写回外部配置。OpenAPI 251/296，无新页面，截图 100。
+  - **验证**：单测（三方状态/冲突）+ PG 端到端（登记审计、分支快照、main/branch 双侧变更的冲突/新增/移除、review 审计）+ API 测试；全量 **969 passed**；ruff/mypy（203 files）/ schema / alembic check 全绿。
+  - **手册同步**：03 分支节、09 端点与计数、10 计数、PRD §11.8/§11.11/治理行与 PROGRESS 同步。
+
 - **D8 对象历史视图 / 快照回放（2026-12-16，阶段 D 八轮）**：
   - 新增 `ObjectHistoryService`：从对象审计的 before/after 快照按 revision 重建只读时间线；支持按 revision 或时间点取快照、与当前态做字段级 diff、JSON/CSV 导出；历史数据复用同一套字段脱敏/对象级 CBAC，无写入路径。
   - 新增 3 个 REST 操作（历史列表 / 快照+diff / 导出）与对象详情「历史快照与回放」面板，截图 **100**。OpenAPI 248/292。
@@ -3172,6 +3179,7 @@ npm run build
 - [x] D6 评论 / inline edit（2026-12-15：异步评论 + @提及 + 动作契约行内编辑，截图 99，OpenAPI 242/286，全量 958 passed）
 - [x] D7 细粒度资源版本（2026-12-16：视图/函数/自动化单资产历史+diff+回滚，OpenAPI 245/289，全量 961 passed）
 - [x] D8 对象历史快照回放（2026-12-16：revision/时间点回放 + diff + 导出，截图 100，OpenAPI 248/292，全量 964 passed）
+- [x] D10 外部配置全局分支（2026-12-16：app/pipeline 配置登记 + 分支审阅 added/removed/conflict + 留痕，OpenAPI 251/296，全量 969 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

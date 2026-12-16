@@ -4,7 +4,7 @@
 
 ## OpenAPI 文档与交互式调试
 
-API 遵循 **OpenAPI 3.1** 规范，当前 **248 个路径 / 292 个操作**全部自动生成文档（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
+API 遵循 **OpenAPI 3.1** 规范，当前 **251 个路径 / 296 个操作**全部自动生成文档（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
 
 - **Swagger UI**：<http://localhost:8000/docs> —— 按功能分组浏览、在线调试、查看请求/响应 schema：
 
@@ -49,6 +49,7 @@ API 遵循 **OpenAPI 3.1** 规范，当前 **248 个路径 / 292 个操作**全�
 | **对象评论与行内编辑** | `GET/POST /api/v1/projects/{id}/objects/{type}/{key}/comments`、`POST .../objects/{type}/comment-counts`、`POST .../objects/{type}/{key}/inline-edit` | [04](./04-object-data.md) |
 | **细粒度资源版本** | `GET /api/v1/projects/{id}/resource-versions/{kind}/{apiName}`、`POST .../{kind}/{apiName}/diff`、`POST .../{kind}/{apiName}/rollback` | [03](./03-ontology-modeling.md) |
 | **对象历史快照** | `GET /api/v1/projects/{id}/objects/{type}/{key}/history`、`GET .../history/snapshot?revision=..&at=..`、`GET .../history/export?format=json\|csv` | [04](./04-object-data.md) |
+| **外部配置全局分支** | `GET/POST /api/v1/projects/{id}/external-configs`、`GET /api/v1/projects/{id}/ontology/branches/{branchId}/external-plan`、`POST .../external-plan/review` | [03](./03-ontology-modeling.md) |
 | **发布影响分析** | `GET /api/v1/projects/{id}/ontology/impact` | [03](./03-ontology-modeling.md) |
 | **类型化 SDK** | `GET /api/v1/projects/{id}/sdk?language=typescript\|python&version=...`、`GET .../sdk/package?language=...&version=...`、`GET .../sdk/versions`、`GET .../sdk/distribution`、`GET/POST .../sdk/subscriptions` | [09](./09-api-and-mcp.md) |
 | **数据质量评估** | `GET /api/v1/projects/{id}/quality?limit=...` | [07](./07-integrations.md) |
