@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **D8 对象历史视图 / 快照回放（2026-12-16，阶段 D 八轮）**：
+  - 新增 `ObjectHistoryService`：从对象审计的 before/after 快照按 revision 重建只读时间线；支持按 revision 或时间点取快照、与当前态做字段级 diff、JSON/CSV 导出；历史数据复用同一套字段脱敏/对象级 CBAC，无写入路径。
+  - 新增 3 个 REST 操作（历史列表 / 快照+diff / 导出）与对象详情「历史快照与回放」面板，截图 **100**。OpenAPI 248/292。
+  - **验证**：PG 端到端（三次写入的时间线、按 revision/时间点取快照、字段 diff、JSON/CSV 导出、缺参数拒绝）+ API 测试；web typecheck/build 全绿；全量 **964 passed**；ruff/mypy（200 files）/ schema 全绿。
+  - 顺带修复 D6 inline-edit 端点返回字典与 `ObjectResponse` 适配的内部错误（demo 实测暴露）。
+  - **手册同步**：04 对象详情、09 端点与计数、10 计数、README、PRD §11.8/§11.11 与 PROGRESS 同步。
+
 - **D7 细粒度资源版本（2026-12-16，阶段 D 七轮）**：
   - 新增 `ResourceVersionService`：视图/函数/自动化三类配置资产的跨已发布版本历史、字段级 diff（复用 `diff_packs`）、单资产回滚；回滚只替换当前 draft 中的目标资源，其他资源与对象数据不变，递增 revision、写 `schema.resource_rollback_started` 审计，带 `expectedRevision` 乐观并发。
   - 新增 3 个 REST 操作（`GET .../resource-versions/{kind}/{apiName}`、`POST .../diff`、`POST .../rollback`）。OpenAPI 245/289，无新页面，截图 99。
@@ -3164,6 +3171,7 @@ npm run build
 - [x] 阶段 B 升级与回滚演练（2026-12-14：scratch 库 down/up 四步计数不变，6 项检查 PASS，全量 953 passed）
 - [x] D6 评论 / inline edit（2026-12-15：异步评论 + @提及 + 动作契约行内编辑，截图 99，OpenAPI 242/286，全量 958 passed）
 - [x] D7 细粒度资源版本（2026-12-16：视图/函数/自动化单资产历史+diff+回滚，OpenAPI 245/289，全量 961 passed）
+- [x] D8 对象历史快照回放（2026-12-16：revision/时间点回放 + diff + 导出，截图 100，OpenAPI 248/292，全量 964 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

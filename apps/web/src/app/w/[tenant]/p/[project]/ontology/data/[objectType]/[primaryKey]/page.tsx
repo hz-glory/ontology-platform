@@ -5,6 +5,7 @@ import { ActionLauncher } from "@/components/ontology/actions/ActionLauncher";
 import { ArchiveObjectButton } from "@/components/ontology/data/ArchiveObjectButton";
 import { ObjectAttachmentsPanel } from "@/components/ontology/data/ObjectAttachmentsPanel";
 import { ObjectCommentsPanel } from "@/components/ontology/data/ObjectCommentsPanel";
+import { ObjectHistoryPanel } from "@/components/ontology/data/ObjectHistoryPanel";
 import { Badge, PageHeader, Panel } from "@/components/ontology/ui";
 import {
   fetchObjectAudit,
@@ -319,6 +320,25 @@ export default async function ObjectDetailPage({ params }: ObjectDetailPageProps
                 primaryKey={object.primaryKey}
                 timezone={timezone}
                 inlineEdits={inlineEdits}
+              />
+            </div>
+          </Panel>
+
+          <Panel>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold">历史快照与回放</h3>
+                <p className="mt-1 text-xs text-ink/45">
+                  按 revision 回放对象当时的值，并与当前态对比。
+                </p>
+              </div>
+            </div>
+            <div className="mt-4">
+              <ObjectHistoryPanel
+                projectId={context.project.id}
+                objectType={objectType.apiName}
+                primaryKey={object.primaryKey}
+                timezone={timezone}
               />
             </div>
           </Panel>

@@ -98,7 +98,7 @@ class FakeInlineEditService:
             "action": kwargs["action"],
             "executionId": uuid.uuid4(),
             "status": "succeeded",
-            "object": view,
+            "object": view.to_dict(),
         }
 
 

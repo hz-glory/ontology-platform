@@ -22,27 +22,12 @@ from odp_api.object_comment_schemas import (
     ObjectCommentResponse,
 )
 from odp_api.schemas import ObjectResponse
-from odp_db.object_service import ObjectView
 
 router = APIRouter(
     prefix="/api/v1",
     tags=["object-comments"],
     responses=ERROR_RESPONSES,
 )
-
-
-def _object_response(view: ObjectView) -> ObjectResponse:
-    return ObjectResponse(
-        id=view.id,
-        object_type=view.object_type,
-        primary_key=view.primary_key,
-        title=view.title,
-        data=view.data,
-        revision=view.revision,
-        deleted_at=view.deleted_at,
-        created_at=view.created_at,
-        updated_at=view.updated_at,
-    )
 
 
 @router.get(
@@ -123,5 +108,5 @@ def inline_edit(
         action=result["action"],
         execution_id=result["executionId"],
         status=result["status"],
-        object=_object_response(result["object"]),
+        object=ObjectResponse(**result["object"]),
     )

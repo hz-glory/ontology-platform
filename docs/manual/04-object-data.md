@@ -68,6 +68,14 @@
 
 **API**：`GET/POST /api/v1/projects/{id}/objects/{type}/{key}/comments`、`POST .../objects/{type}/comment-counts`、`POST .../objects/{type}/{key}/inline-edit`。
 
+### 历史快照与回放（D8）
+
+对象每次写入的审计都带完整的 before/after 快照与 revision。「历史快照与回放」面板按 revision 列出这些快照，点选任一时点即可查看当时的字段值，并与当前态做字段级 diff；也可按时间戳查询（`at`），或导出 JSON/CSV。回放是**只读**的：不写对象、不写审计、不产生新版本；历史数据同样按当前主体执行字段脱敏与对象级 CBAC，隐藏对象不会通过历史接口暴露。
+
+![对象历史快照与回放](./images/100-object-history-replay.png)
+
+**API**：`GET /api/v1/projects/{id}/objects/{type}/{key}/history`、`GET .../history/snapshot?revision=<n>&at=<iso>`、`GET .../history/export?format=json|csv`。
+
 ## 批量动作
 
 对象浏览器支持多选后批量执行同一动作。勾选表格左侧复选框（表头可全选当前页），工具栏会出现「已选 N 个对象」：

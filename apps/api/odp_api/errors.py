@@ -22,6 +22,7 @@ from odp_db.multi_source_view_service import MultiSourceViewNotFound
 from odp_db.notification_service import NotificationServiceError
 from odp_db.object_comment_service import InvalidComment
 from odp_db.object_explorer_service import ExplorerPanelNotFound
+from odp_db.object_history_service import ObjectHistoryError
 from odp_db.object_inline_edit_service import InlineEditInvalid
 from odp_db.ontology_service import OntologyServiceError
 from odp_db.resource_version_service import ResourceVersionError
@@ -91,6 +92,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(InvalidComment, comment_error_handler)
     app.add_exception_handler(InlineEditInvalid, comment_error_handler)
     app.add_exception_handler(ResourceVersionError, resource_version_error_handler)
+    app.add_exception_handler(ObjectHistoryError, resource_version_error_handler)
     app.add_exception_handler(MultiSourceViewNotFound, domain_error_handler)
     app.add_exception_handler(AutomationNotFound, domain_error_handler)
     app.add_exception_handler(AutomationDisabled, domain_error_handler)

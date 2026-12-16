@@ -44,6 +44,7 @@ from odp_db.multi_source_view_service import MultiSourceViewService
 from odp_db.notification_service import NotificationService
 from odp_db.object_comment_service import ObjectCommentService
 from odp_db.object_explorer_service import ObjectExplorerService
+from odp_db.object_history_service import ObjectHistoryService
 from odp_db.object_inline_edit_service import ObjectInlineEditService
 from odp_db.object_service import ObjectService
 from odp_db.object_set_service import ObjectSetService
@@ -337,6 +338,12 @@ def get_resource_version_service(
     return ResourceVersionService(session)
 
 
+def get_object_history_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> ObjectHistoryService:
+    return ObjectHistoryService(session)
+
+
 def get_automation_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> AutomationService:
@@ -519,6 +526,7 @@ ObjectViewServiceDep = Annotated[ObjectViewService, Depends(get_object_view_serv
 ObjectCommentServiceDep = Annotated[ObjectCommentService, Depends(get_object_comment_service)]
 ObjectInlineEditServiceDep = Annotated[ObjectInlineEditService, Depends(get_object_inline_edit_service)]
 ResourceVersionServiceDep = Annotated[ResourceVersionService, Depends(get_resource_version_service)]
+ObjectHistoryServiceDep = Annotated[ObjectHistoryService, Depends(get_object_history_service)]
 AutomationServiceDep = Annotated[AutomationService, Depends(get_automation_service)]
 
 
