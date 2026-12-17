@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **D11 受限 Python 子集函数沙箱（2026-12-17）**：
+  - 新增 `restricted_python`：AST 白名单解释器（算术/比较/布尔/条件/字面量/下标 + 15 个纯函数），拒绝导入、属性访问、lambda、推导式、循环、赋值、I/O 与任意方法调用；长度 2000 字符、200 节点、12 层深度与求值预算，结果须有限；表达式 SHA-256 作为 `runtimeVersion`。
+  - `spec.functions.language` 扩展为 `cel|python-restricted`；`FunctionContract` 携带 language，`FunctionService.call` 审计记录 language/runtimeVersion；制造包新增示例 `defectExposureScore`。
+  - **验证**：22 项单测（合法表达式、13 类危险构造、预算、版本稳定性、契约校验/调用）+ PG 发布/调用/审计断言；全量 **995 passed**；ruff/mypy（205 files）/ schema 全绿。无新端点，OpenAPI 251/296，截图 100。
+  - **边界**：不是任意代码执行——无 `eval`/`exec`、无网络/文件/进程、无自定义容器或动态依赖安装；写操作仍必须走动作契约。
+
 - **演示脚本补齐 D1–D10 功能附录（2026-12-17）**：20 分钟主线之外新增可选演示表（AI 建模、行动分析、search-around 派生列、混合检索评测命令、mock JDBC/OData、评论/inline edit、细粒度资源版本、对象历史回放、外部配置分支），每项给出 slug 路径与现场证据，避免演示时硬编码 UUID。纯文档更新，无代码/端点变化。
 
 - **阶段 B 生产安全加固：API 安全响应头（2026-12-17）**：
@@ -3195,6 +3201,7 @@ npm run build
 - [x] D8 对象历史快照回放（2026-12-16：revision/时间点回放 + diff + 导出，截图 100，OpenAPI 248/292，全量 964 passed）
 - [x] D10 外部配置全局分支（2026-12-16：app/pipeline 配置登记 + 分支审阅 added/removed/conflict + 留痕，OpenAPI 251/296，全量 969 passed）
 - [x] 阶段 B API 安全响应头加固（2026-12-17：统一安全头 + 生产 HSTS，全量 972 passed）
+- [x] D11 受限 Python 子集沙箱（2026-12-17：AST 白名单解释器 + 版本化审计，非任意代码，全量 995 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

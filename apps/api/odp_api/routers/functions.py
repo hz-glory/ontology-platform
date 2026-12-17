@@ -16,6 +16,7 @@ from odp_api.function_schemas import (
     FunctionContractResponse,
     FunctionListResponse,
 )
+from odp_core.restricted_python import source_version
 
 router = APIRouter(
     prefix="/api/v1",
@@ -32,6 +33,12 @@ def _contract_response(contract) -> FunctionContractResponse:
         description=contract.description,
         parameters=list(contract.parameters),
         output=contract.output,
+        language=contract.language,
+        runtime_version=(
+            source_version(contract.expression)
+            if contract.language == "python-restricted"
+            else None
+        ),
     )
 
 

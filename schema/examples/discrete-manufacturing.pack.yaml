@@ -5442,6 +5442,26 @@ spec:
           path: /suppliers/{supplierId}/quality-scorecard
           scopes: ["supplier:read"]
 
+  # D11: restricted Python subset (AST whitelist, no I/O/imports/attribute access)
+  functions:
+    - apiName: defectExposureScore
+      displayName: Defect exposure score
+      description: Pure arithmetic example of the restricted Python subset sandbox.
+      language: python-restricted
+      parameters:
+        - name: severityWeight
+          displayName: Severity weight
+          dataType: { type: integer }
+          required: true
+        - name: quantity
+          displayName: Quantity
+          dataType: { type: integer }
+          required: true
+      expression: "min(severityWeight * 20 + quantity, 100)"
+      output:
+        type: integer
+      version: 1
+
   automations:
     - apiName: criticalDefectNotification
       displayName: 关键缺陷通知自动化

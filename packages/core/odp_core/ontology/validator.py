@@ -188,6 +188,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
                 if isinstance(parameter.get("name"), str)
             ),
             version=int(function.get("version") or 1),
+            language=str(function.get("language") or "cel"),
         )
         for problem in validate_function(contract):
             issues.append(

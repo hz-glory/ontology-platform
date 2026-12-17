@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from odp_core.auth import Principal
 from odp_core.enums import ActorType, Role
+from odp_core.restricted_python import source_version
 from odp_db.function_service import FunctionCallFailed, FunctionService
 from odp_db.models import AuditEvent, Project, Tenant
 from odp_db.object_service import ObjectService
@@ -82,7 +83,17 @@ def context() -> Iterator[Context]:
                     }
                 ],
                 "expression": "amount * 2",
-            }
+            },
+            {
+                "apiName": "restrictedScore",
+                "displayName": "Restricted score",
+                "language": "python-restricted",
+                "parameters": [
+                    {"name": "weight", "displayName": "Weight", "dataType": {"type": "integer"}},
+                    {"name": "count", "displayName": "Count", "dataType": {"type": "integer"}},
+                ],
+                "expression": "min(weight * 20 + count, 100)",
+            },
         ]
         draft = service.put_draft(project_id, pack, installed.draft.revision, principal)
         service.publish(project_id, draft.revision, principal)
@@ -97,11 +108,34 @@ def context() -> Iterator[Context]:
             connection.execute(text("ALTER TABLE audit_events ENABLE TRIGGER USER"))
 
 
+def test_restricted_python_function_is_published_and_audited(context: Context) -> None:
+    with _session() as session:
+        service = FunctionService(session)
+        contract = service.get_function(context.project_id, "restrictedScore", context.principal)
+        assert contract.language == "python-restricted"
+        result = service.call(
+            context.project_id,
+            "restrictedScore",
+            {"weight": 4, "count": 30},
+            context.principal,
+        )
+        assert result["value"] == 100
+        event = session.execute(
+            text(
+                "SELECT metadata FROM audit_events "
+                "WHERE event_type = 'function.called' AND resource_id = 'restrictedScore' "
+                "ORDER BY created_at DESC LIMIT 1"
+            )
+        ).scalar_one()
+        assert event["language"] == "python-restricted"
+        assert event["runtimeVersion"] == source_version(contract.expression)
+
+
 def test_list_and_call_function(context: Context) -> None:
     with _session() as session:
         service = FunctionService(session)
         contracts = service.list_functions(context.project_id, context.principal)
-        assert [item.api_name for item in contracts] == ["doubleValue"]
+        assert [item.api_name for item in contracts] == ["doubleValue", "restrictedScore"]
 
         result = service.call(
             context.project_id,

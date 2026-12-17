@@ -288,6 +288,8 @@ spec:
 
 函数是受限 CEL 表达式：参数必须显式声明，表达式只能引用这些参数，长度与引用数有上限；没有网络/文件/进程访问，也不会递归。发布时检查重名、参数重名与非法引用。
 
+**受限 Python 子集（D11）**：`language: python-restricted` 的函数用 AST 白名单解释器求值，**不是** `eval`/`exec`。只允许算术/比较/布尔运算、条件表达式、字面量与列表/字典/下标，以及 `abs/min/max/round/sum/len/int/float/str/bool/upper/lower/contains/coalesce/clamp` 这些纯函数；导入、属性访问、lambda、推导式、循环、赋值、I/O 与任意方法调用在发布时即被拒绝。求值有节点/深度预算与结果有限性检查，表达式按 SHA-256 生成 `runtimeVersion` 并写入 `function.called` 审计。制造包示例 `defectExposureScore` 可直接调用。边界：它仍只是确定性表达式，不能改数据、不能访问网络/文件/进程，不涉及自定义容器或动态依赖安装。
+
 **API**：`GET /api/v1/projects/{id}/functions` 列出函数契约；`POST /api/v1/projects/{id}/functions/{name}/call` 以 `{"inputs": {...}}` 只读调用，返回计算值与耗时；`POST /api/v1/projects/{id}/functions/{name}/aggregate` 以 `{"objectType", "inputs": {参数: 属性}, "reduce": "sum|avg|min|max|count", "limit"}` 对对象逐行求值后归约（上限 5 万行）。每次调用写 `function.called` 审计（函数版本、输入摘要、状态）。**函数本身不能改数据**；写操作必须走动作执行路径：在动作 `rules` 中声明 `{"type": "function", "function": "...", "inputs": {...}}`，函数返回一个编辑（或编辑数组 / `{edits: [...]}`），平台把它展开为已有的原始规则并在同一事务里执行——校验、唯一性、审计、outbox、幂等与审批语义不变。`inputs` 支持 `$` 令牌（如 `$refund`）；影响预览同样展示展开后的写入。发布时若引用不存在的函数会报 `ACTION_RULE_FUNCTION_NOT_FOUND`。
 
 ## 关系实例属性（FDE）

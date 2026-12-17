@@ -16,6 +16,8 @@ class FunctionContractResponse(ApiModel):
     description: str | None = None
     parameters: list[str]
     output: dict[str, Any] | None = None
+    language: str = "cel"
+    runtime_version: str | None = None
 
 
 class FunctionListResponse(ApiModel):

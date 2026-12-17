@@ -21,6 +21,7 @@ from odp_core.functions import (
     functions_for,
 )
 from odp_core.ids import uuid7
+from odp_core.restricted_python import source_version
 from odp_db.models import AuditEvent, ObjectRecord, ObjectTypeIndex, OntologyVersion, Project
 from odp_db.object_service import property_map
 from odp_db.ontology_service import OntologyServiceError, ProjectNotFound
@@ -217,6 +218,8 @@ class FunctionService:
                 resource_id=contract.api_name,
                 event_metadata={
                     "version": contract.version,
+                    "language": contract.language,
+                    "runtimeVersion": source_version(contract.expression),
                     "inputsDigest": digest,
                     "durationMs": duration_ms,
                     "status": status,
