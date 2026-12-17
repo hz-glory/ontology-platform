@@ -84,6 +84,7 @@ from odp_db.ontology_service import (
 )
 from odp_db.quality_gate_service import quarantine_payload
 from odp_db.semantic_index_jobs import enqueue_semantic_index_object
+from odp_db.usage_service import UsageService
 
 _NUMERIC_PATTERN = re.compile(r"-?\d+(?:\.\d+)?")
 _JSON_SCALARS = (str, int, float, bool)
@@ -2949,6 +2950,7 @@ class ObjectService:
         cached = self._idempotent_result(project, action_type, idempotency_key, request_hash)
         if cached is not None:
             return cached
+        UsageService(self.session).meter(project.tenant_id, "object_writes")
 
         with self._write():
             project = self._active_project(project_id, principal, lock=True)
@@ -3047,6 +3049,7 @@ class ObjectService:
         cached = self._idempotent_result(project, action_type, idempotency_key, request_hash)
         if cached is not None:
             return cached
+        UsageService(self.session).meter(project.tenant_id, "object_writes")
 
         with self._write():
             project = self._active_project(project_id, principal, lock=True)

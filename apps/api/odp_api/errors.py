@@ -32,6 +32,7 @@ from odp_db.saml_service import SamlError
 from odp_db.scim_service import ScimError
 from odp_db.sdk_service import SdkVersionNotFound
 from odp_db.support_grant_service import SupportGrantError
+from odp_db.usage_service import UsageError, UsageQuotaExceeded
 from odp_db.webhook_service import WebhookServiceError
 
 logger = logging.getLogger(__name__)
@@ -95,6 +96,8 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ResourceVersionError, resource_version_error_handler)
     app.add_exception_handler(ObjectHistoryError, resource_version_error_handler)
     app.add_exception_handler(ExternalConfigError, resource_version_error_handler)
+    app.add_exception_handler(UsageQuotaExceeded, usage_error_handler)
+    app.add_exception_handler(UsageError, usage_error_handler)
     app.add_exception_handler(MultiSourceViewNotFound, domain_error_handler)
     app.add_exception_handler(AutomationNotFound, domain_error_handler)
     app.add_exception_handler(AutomationDisabled, domain_error_handler)
@@ -152,6 +155,16 @@ async def comment_error_handler(request: Request, exc: Exception) -> JSONRespons
         request,
         status_code=400,
         code=getattr(exc, "code", "INVALID_COMMENT"),
+        message=str(exc),
+        details=getattr(exc, "details", []),
+    )
+
+
+async def usage_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    return _error_response(
+        request,
+        status_code=getattr(exc, "status_code", 400),
+        code=getattr(exc, "code", "USAGE_QUOTA_INVALID"),
         message=str(exc),
         details=getattr(exc, "details", []),
     )

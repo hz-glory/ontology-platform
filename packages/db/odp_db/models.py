@@ -51,6 +51,36 @@ class Tenant(TimestampMixin, Base):
     )
 
 
+class UsageQuota(TimestampMixin, Base):
+    """Monthly usage limits for one tenant (metering foundation for billing)."""
+
+    __tablename__ = "usage_quotas"
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    limits_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    enforcement: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    updated_by: Mapped[str] = mapped_column(String(255), nullable=False)
+
+
+class UsageCounter(Base):
+    """Current-period usage counter for a tenant and metric."""
+
+    __tablename__ = "usage_counters"
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    period: Mapped[str] = mapped_column(String(7), primary_key=True)
+    metric: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+
+
 class Project(TimestampMixin, Base):
     __tablename__ = "projects"
     __table_args__ = (UniqueConstraint("tenant_id", "slug", name="uq_projects_tenant_slug"),)

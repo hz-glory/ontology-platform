@@ -72,6 +72,7 @@ from odp_db.supply_risk_service import SupplyRiskService
 from odp_db.support_grant_service import SupportGrantService
 from odp_db.tenant_service import TenantService
 from odp_db.timeseries_service import TimeSeriesService
+from odp_db.usage_service import UsageService
 from odp_db.webhook_service import WebhookService
 
 
@@ -351,6 +352,12 @@ def get_external_config_service(
     return ExternalConfigService(session)
 
 
+def get_usage_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> UsageService:
+    return UsageService(session)
+
+
 def get_automation_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> AutomationService:
@@ -535,6 +542,7 @@ ObjectInlineEditServiceDep = Annotated[ObjectInlineEditService, Depends(get_obje
 ResourceVersionServiceDep = Annotated[ResourceVersionService, Depends(get_resource_version_service)]
 ObjectHistoryServiceDep = Annotated[ObjectHistoryService, Depends(get_object_history_service)]
 ExternalConfigServiceDep = Annotated[ExternalConfigService, Depends(get_external_config_service)]
+UsageServiceDep = Annotated[UsageService, Depends(get_usage_service)]
 AutomationServiceDep = Annotated[AutomationService, Depends(get_automation_service)]
 
 

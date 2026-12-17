@@ -32,6 +32,14 @@
 
 ### 本轮已完成
 
+- **阶段 C 首轮：用量计量与配额（2026-12-18）**：
+  - 新增 `usage_quotas` / `usage_counters`（迁移 0047）与 `UsageService`：按租户设置自然月配额，计量 `api_requests` / `object_writes` / `action_executions` / `semantic_searches`；未配置配额的租户不写计数行，行为不变。
+  - 对象写入、动作执行、语义检索在写入/查询前检查配额；API 请求由 `UsageMiddleware` 计量（带 project→tenant 缓存）。超限返回 429 `USAGE_QUOTA_EXCEEDED`（metric/limit/period），`enforcement=false` 只计量不拦截；幂等重放不重复计数，事务回滚不留用量。
+  - 新增 `GET /tenants/{id}/usage`、`GET/PUT /tenants/{id}/usage-quota`，配额变更写 `tenant.usage_quota_updated` 审计。OpenAPI 253/299。
+  - **验证**：单测 + PG（配额校验、两笔写入后第三笔被拦截、报告计数、无配额不写计数）+ API 测试；全量 **1000 passed**；ruff/mypy（209 files）/ schema / alembic check 全绿。
+  - 边界：仅为计费的计量基础，不接 Stripe/发票/多区域计费/Marketplace。
+  - **手册同步**：08 用量与配额节、09 端点与计数、10 计数、PRD §11.10 与 PROGRESS 同步。
+
 - **D11 受限 Python 子集函数沙箱（2026-12-17）**：
   - 新增 `restricted_python`：AST 白名单解释器（算术/比较/布尔/条件/字面量/下标 + 15 个纯函数），拒绝导入、属性访问、lambda、推导式、循环、赋值、I/O 与任意方法调用；长度 2000 字符、200 节点、12 层深度与求值预算，结果须有限；表达式 SHA-256 作为 `runtimeVersion`。
   - `spec.functions.language` 扩展为 `cel|python-restricted`；`FunctionContract` 携带 language，`FunctionService.call` 审计记录 language/runtimeVersion；制造包新增示例 `defectExposureScore`。
@@ -3202,6 +3210,7 @@ npm run build
 - [x] D10 外部配置全局分支（2026-12-16：app/pipeline 配置登记 + 分支审阅 added/removed/conflict + 留痕，OpenAPI 251/296，全量 969 passed）
 - [x] 阶段 B API 安全响应头加固（2026-12-17：统一安全头 + 生产 HSTS，全量 972 passed）
 - [x] D11 受限 Python 子集沙箱（2026-12-17：AST 白名单解释器 + 版本化审计，非任意代码，全量 995 passed）
+- [x] 阶段 C 用量计量与配额（2026-12-18：四指标月度配额 + 429 拦截 + 审计，OpenAPI 253/299，全量 1000 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

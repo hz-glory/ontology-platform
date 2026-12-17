@@ -214,4 +214,14 @@ Settings · 数据导出为 owner/admin 提供自助全量导出：选择项目�
 
 ---
 
+## 用量与配额（阶段 C 计量基础）
+
+owner/admin 可按租户设置月度用量配额并查看当期用量：`GET /api/v1/tenants/{id}/usage` 返回 `api_requests` / `object_writes` / `action_executions` / `semantic_searches` 四项的使用量、上限与百分比（自然月，UTC）；`GET/PUT /api/v1/tenants/{id}/usage-quota` 读取/保存 `limits` 与 `enforcement`。未配置配额的租户不写任何计数行，行为与之前完全一致。
+
+当某项配置了配额且 `enforcement=true` 时，对象创建/更新、动作执行与语义检索会在写入前检查：超过上限返回 429 `USAGE_QUOTA_EXCEEDED`（含 metric / limit / period）；设置 `enforcement=false` 则只计量不拦截。幂等重放不重复计数，同一事务内被回滚的写入也不留下用量。每次配额变更写 `tenant.usage_quota_updated` 审计。
+
+这是计费的**计量基础**，不含 Stripe/发票/多区域计费或 Marketplace；客户合同计费仍由商务流程处理。
+
+---
+
 回到[手册目录](./README.md)。

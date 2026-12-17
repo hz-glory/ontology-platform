@@ -102,6 +102,7 @@ from odp_db.protocol_connectors import (
     validate_protocol_config,
 )
 from odp_db.semantic_index_jobs import enqueue_semantic_index_object
+from odp_db.usage_service import UsageService
 
 _NUMERIC_PATTERN = re.compile(r"^-?\d+(?:\.\d+)?$")
 _REQUIRED_PATTERN = re.compile(r"'(.+)' is a required property")
@@ -1347,6 +1348,8 @@ class ActionService:
         business transaction back and records ``failed`` in a new transaction.
         """
 
+        metering_project = self._project(project_id, principal)
+        UsageService(self.session).meter(metering_project.tenant_id, "action_executions")
         started = self.begin_execution(
             project_id,
             action_type,

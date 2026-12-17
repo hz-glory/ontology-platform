@@ -59,6 +59,7 @@ from odp_db.object_service import (
     shared_types_for,
 )
 from odp_db.ontology_service import OntologyServiceError
+from odp_db.usage_service import UsageService
 
 
 class EmbeddingServiceError(OntologyServiceError):
@@ -836,6 +837,7 @@ class SemanticSearchService:
                 details=[{"field": "mode"}],
             )
         project = self._project(project_id, principal)
+        UsageService(self.session).meter(project.tenant_id, "semantic_searches")
         version = self._require_published(project)
         type_index = self._object_type_index(version, object_type)
 
