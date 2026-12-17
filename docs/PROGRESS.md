@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **收口验证：演示基线重建 + 三轮彩排（2026-12-17）**：
+  - 因 D4–D10 引入新迁移/本体资产，先按最新代码全量重建演示库（210,474 对象 / 180,474 语义索引行），再重新采集 `artifacts/demo-snapshot.dump`（alembicRevision 0046），消除旧快照导致的回退到全量重建。
+  - `demo_rehearsal.py --rounds 3 --outage-exclusion`：三轮 **108/108 PASS**（页面、四场景调查与闭环、agent golden 6/6、Copilot SSE 帧序+引用、同步失败/修复、写回死信+精确一次重放、审批拒绝、轮末复位）。
+  - 另跑 `--rounds 1` 含断网演练：`SIGSTOP/SIGCONT` worker 期间 outbox 保持 pending、恢复后精确一次投递，round 1 OK。
+  - 全量回归仍为 **969 passed**；代码无新增改动，仅同步本条记录。
+
 - **D10 跨外部 app/pipeline 配置全局分支（2026-12-16，阶段 D 十轮）**：
   - 新增 `external_configs`（迁移 0046）与 `ExternalConfigService`：按项目登记 app/pipeline 结构化 JSON 配置（slug 校验、revision、写 `external_config.upserted` 审计），分支创建时快照基线、分支 draft 更新时刷新分支侧快照（`ontology_branches` 新增两个 JSON 列）。
   - `global_branching` 抽出通用三方资源映射 planner，外部配置按 `externalApps` / `pipelines` 复用同一套 `branch_added` / `branch_removed` / `main_added` / `main_removed` / `applied` / `conflict` 语义；`global-plan` / `merge-plan` 同步返回 `externalResources`。
