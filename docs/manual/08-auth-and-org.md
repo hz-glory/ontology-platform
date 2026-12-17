@@ -133,6 +133,8 @@ curl -X POST "http://localhost:8000/api/v1/tenants/{tenant_id}/support-grants/{g
 
 **API**：`POST /api/v1/auth/change-password`、`GET/POST /api/v1/auth/mfa/{status,setup,enable,disable,recovery-codes}`、`POST /api/v1/auth/mfa/verify`（与 `/login` 的 `MfaRequiredResponse` 配套）、`GET /api/v1/auth/oidc/identities`。所有身份变更写租户级审计（`user.password_changed`、`user.mfa_enabled/disabled`、`user.oidc_bound`）。
 
+**API 安全响应头（阶段 B 加固）**：所有响应（含错误与 CORS 预检）统一带 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: strict-origin-when-cross-origin`、`Permissions-Policy`（禁用摄像头/麦克风/定位）与受限 `Content-Security-Policy`（禁止 framing/object、固定 base-uri/form-action，保留内置 API 文档可用性）。`app_env=production` 时追加 `Strict-Transport-Security: max-age=31536000; includeSubDomains`；开发环境不发送 HSTS，避免本地 HTTP 调试受影响。会话与 OIDC flow cookie 已是 `HttpOnly` + `SameSite=Lax`，生产环境追加 `Secure`。
+
 ## 审批委托
 
 **Settings → 我的账号 → 审批委托** 允许 operator+ 成员把审批决策权临时交给同租户的另一位 operator+ 成员（例如休假期间）。创建时选择代理人、生效/结束时间与原因；委托到期或主动撤销后立即失效。

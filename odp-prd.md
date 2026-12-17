@@ -2654,6 +2654,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - N3 明确不做：接口继承与接口级动作约束、属性格式表达式的任意代码执行、typeGroups 的 overlay patch。
 - N4 明确不做：真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器、跨记录 `unique` 规则的自动判定。
 - N5 明确不做：OCR/VLM 文档抽取（需外部模型）、Agent Builder/Manager、真实提供方的 LLM-as-judge 回归评测。
+- **阶段 B API 安全响应头加固（2026-12-17）**：`SecurityHeadersMiddleware` 对所有响应（含错误/CORS 预检）统一注入 nosniff / DENY framing / Referrer-Policy / Permissions-Policy / 受限 CSP；production 追加 HSTS。会话与 OIDC flow cookie 已核实 HttpOnly + SameSite=Lax + 生产 Secure。无新端点，OpenAPI 251/296。
 - **D10 跨外部 app/pipeline 配置全局分支（2026-12-16，阶段 D 十轮）**：`external_configs`（迁移 0046）+ 服务登记 app/pipeline 结构化 JSON 配置；分支创建/更新自动快照外部配置，`plan_external_resources` 按 `externalApps`/`pipelines` 标记 added/removed/conflict，`global-plan`/`merge-plan` 同步返回 `externalResources`；review 端点写审计，不自动写回。新增 4 个 REST 操作。OpenAPI 251/296。
 - **D8 对象历史视图 / 快照回放（2026-12-16，阶段 D 八轮）**：`ObjectHistoryService` 从对象审计的 before/after 快照按 revision 重建只读时间线，支持按 revision/时间点取快照、与当前态字段级 diff、JSON/CSV 导出；历史数据复用字段脱敏与对象级 CBAC，无写入路径。新增 3 个 REST 操作与对象详情面板（截图 100）。OpenAPI 248/292。
 - **D7 细粒度资源版本（2026-12-16，阶段 D 七轮）**：`ResourceVersionService` 为视图/函数/自动化提供跨版本历史、字段级 diff 与单资产回滚；回滚只替换 draft 中目标资源、递增 revision、写 `schema.resource_rollback_started` 审计并保证乐观并发。新增 3 个 REST 操作。OpenAPI 245/289。
@@ -2733,7 +2734,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 | 阶段 | 目标 | 范围 | 退出条件 |
 |---|---|---|---|
 | **A. 已知边界完善** | 消除 §11.9 C 组中影响生产可用性的限制 | 按优先级逐轮：① CBAC 沿关联对象/AI 工具输出传播 + 单元格级标记（✅ 2026-12-10）；② 外部副作用自动撤回/补偿（✅ 2026-12-10）；③ API Key 的 `ontology:write_draft` builder scope（✅ 2026-12-10）；④ 语义索引增量重建（✅ 2026-12-10）；⑤ staged writes 只读预览（✅ 2026-12-10）；⑥ 多源视图黄金记录写回（✅ 2026-12-10）；⑦ 实体解析置信度模型（✅ 2026-12-11）；⑧ Object Explorer pivot（✅ 2026-12-11）；⑨ OSDK 正式分发通道（✅ 2026-12-11）；⑩ Global Branching（✅ 2026-12-11）。纯产品深度项（⑧–⑩）排在私有化必需项之后 | 每项有实现、PG/API 测试、手册与 §11.9 C 组状态更新 |
-| **B. 单客户私有化生产可用** | 可交付、可运维、可恢复、可观测 | K8s 清单渲染 + HA 基线（✅ 2026-12-11）、备份/恢复演练（✅ 2026-12-11）；容量规划、Prometheus/Grafana 监控与告警路由（✅ 2026-12-11）、SLO/Runbook（✅ 2026-12-11）、生产认证与安全加固（多跳 markings 自动继承 ✅ 2026-12-14）、升级与回滚手册（演练 ✅ 2026-12-14）、长稳（soak）与容量基线（✅ 2026-12-14） | 在私有化目标环境完成一次完整部署→恢复→升级→回滚演练；监控告警可用；Runbook 覆盖 10 个运维场景；三轮彩排仍全绿 |
+| **B. 单客户私有化生产可用** | 可交付、可运维、可恢复、可观测 | K8s 清单渲染 + HA 基线（✅ 2026-12-11）、备份/恢复演练（✅ 2026-12-11）；容量规划、Prometheus/Grafana 监控与告警路由（✅ 2026-12-11）、SLO/Runbook（✅ 2026-12-11）、生产认证与安全加固（多跳 markings 自动继承 ✅ 2026-12-14；API 安全响应头 + 生产 HSTS ✅ 2026-12-17）、升级与回滚手册（演练 ✅ 2026-12-14）、长稳（soak）与容量基线（✅ 2026-12-14） | 在私有化目标环境完成一次完整部署→恢复→升级→回滚演练；监控告警可用；Runbook 覆盖 10 个运维场景；三轮彩排仍全绿 |
 | **C. SaaS 化** | 多租户规模化与商业化 | 计费/用量配额、自定义域名、多区域与数据驻留、英文 i18n、移动端、无障碍、Marketplace/生态 | 在 A、B 完成后单独排期，不提前启动 |
 
 阶段 A 优先级说明：①–④直接影响单客户生产环境的**安全合规、误操作恢复、自动化身份与检索性能**，先做；⑤–⑦提升一致性体验；⑧–⑩属产品深度扩展，可在私有化验收后按客户需求启动。

@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **阶段 B 生产安全加固：API 安全响应头（2026-12-17）**：
+  - 新增 `SecurityHeadersMiddleware`：所有响应（含 4xx/5xx 与 CORS 预检）统一注入 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy` 与受限 `Content-Security-Policy`（保留 Swagger UI 可用）；`app_env=production` 时追加 HSTS（max-age=31536000 + includeSubDomains）。
+  - 会话/OIDC flow cookie 已核实为 HttpOnly + SameSite=Lax + 生产 Secure，无需改动。
+  - **验证**：helper 单测 + API 成功/404/预检三类响应断言；全量 **972 passed**；ruff/mypy（204 files）/ schema 全绿。无新端点，OpenAPI 251/296，截图 100。
+  - **手册同步**：08 账号安全节、PRD §11.10 与 PROGRESS 同步。
+
 - **收口验证：演示基线重建 + 三轮彩排（2026-12-17）**：
   - 因 D4–D10 引入新迁移/本体资产，先按最新代码全量重建演示库（210,474 对象 / 180,474 语义索引行），再重新采集 `artifacts/demo-snapshot.dump`（alembicRevision 0046），消除旧快照导致的回退到全量重建。
   - `demo_rehearsal.py --rounds 3 --outage-exclusion`：三轮 **108/108 PASS**（页面、四场景调查与闭环、agent golden 6/6、Copilot SSE 帧序+引用、同步失败/修复、写回死信+精确一次重放、审批拒绝、轮末复位）。
@@ -3186,6 +3192,7 @@ npm run build
 - [x] D7 细粒度资源版本（2026-12-16：视图/函数/自动化单资产历史+diff+回滚，OpenAPI 245/289，全量 961 passed）
 - [x] D8 对象历史快照回放（2026-12-16：revision/时间点回放 + diff + 导出，截图 100，OpenAPI 248/292，全量 964 passed）
 - [x] D10 外部配置全局分支（2026-12-16：app/pipeline 配置登记 + 分支审阅 added/removed/conflict + 留痕，OpenAPI 251/296，全量 969 passed）
+- [x] 阶段 B API 安全响应头加固（2026-12-17：统一安全头 + 生产 HSTS，全量 972 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

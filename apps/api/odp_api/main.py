@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from odp_api.errors import register_exception_handlers
 from odp_api.middleware.rate_limit import Metrics, RateLimitMiddleware, RateLimits
 from odp_api.middleware.request_id import RequestIdMiddleware
+from odp_api.middleware.security_headers import SecurityHeadersMiddleware
 from odp_api.routers import (
     action_logs,
     actions,
@@ -217,6 +218,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
         expose_headers=["X-Request-Id", "ETag", "Content-Disposition"],
     )
+    app.add_middleware(SecurityHeadersMiddleware, is_production=settings.is_production)
 
     app.include_router(health.router)
     app.include_router(api_keys.router)
