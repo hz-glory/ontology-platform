@@ -138,3 +138,23 @@ make demo-reset
 - **四场景是运行时对象**：`QualityIncident` / `SupplyRiskIncident` / `EquipmentRisk` / `FulfillmentRisk` 由动作创建，不在 CSV 映射里；reset 后需要重新执行动作链。
 - **演示锚点**：QI-00001 / PO-00005 / MCH-00001 / SO-01992；SO-01992 的生产订单仍开放，适合加急演示。
 - **打断恢复**：任何一步失败，`make demo-reset` 后从对应分钟段重进。
+
+---
+
+## 5. 功能附录：D1–D10 可选演示（不占 20 分钟主线）
+
+主线跑完后，如客户对某项能力追问，按 slug（`acme` / `manufacturing-demo`）进入，不要硬编码 UUID。
+
+| 功能 | 演示入口 | 现场证据/口径 |
+| --- | --- | --- |
+| D1 AI 辅助建模 | `/w/acme/p/manufacturing-demo/ontology/assist` | 粘贴 DDL → 建议 → 写入 draft；不自动发布（截图 97） |
+| D2 Action Log 本体对象 | `/w/acme/p/manufacturing-demo/ontology/action-log-explorer` | 执行日志按对象查询/聚合，一跳到目标对象；敏感字段脱敏（截图 98） |
+| D3 派生属性 search-around | `/w/acme/p/manufacturing-demo/ontology/explorer` | `supplier.leadTimeDays * 2` 一类派生列可直接筛选/排序/分面/聚合；发布时校验一跳链接 |
+| D4 混合检索 + 概念层 | 运行 `uv run python scripts/semantic_eval.py` | 报告 `recall@5`：纯向量 0、混合检索约 0.917；`matchedConcepts` 命中业务词条 |
+| D5 通用 JDBC/OData | `GET /api/v1/tenants/{id}/connections` + 分支/同步页 | `driver: mock` + `fixture` 可离线演示剖析→映射→增量→血缘→写回；真实 JDBC 需私有节点驱动 jar |
+| D6 评论 / 行内编辑 | 任一对象详情，如 `/w/acme/p/manufacturing-demo/ontology/data/Defect/DEF-00005` | `@显示名` 提及写入通知与审计；Description 保存走 `EditDefectDescription` 动作，无裸 PATCH（截图 99） |
+| D7 细粒度资源版本 | `GET /api/v1/projects/{id}/resource-versions/automations/refundWatch`（制造包可用 `criticalDefectNotification`） | 版本列表 + diff + 单资产回滚到 draft，其他配置与对象数据不变，写审计 |
+| D8 对象历史回放 | 同一对象详情「历史快照与回放」面板 | 按 revision 回放当时值并与当前 diff；可导出 CSV；全程只读（截图 100） |
+| D10 外部配置全局分支 | `GET/POST /api/v1/projects/{id}/external-configs`、`GET .../branches/{branchId}/external-plan` | app/pipeline 配置在分支审阅中标记 added/removed/conflict，`POST .../external-plan/review` 留痕 |
+
+演示前确认已跑 `make demo-reset`；D4 评测脚本直接读演示库，无需启动 Web。D10 若现场创建外部配置，演示结束用 `make demo-reset` 复位。

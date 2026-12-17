@@ -32,6 +32,8 @@
 
 ### 本轮已完成
 
+- **演示脚本补齐 D1–D10 功能附录（2026-12-17）**：20 分钟主线之外新增可选演示表（AI 建模、行动分析、search-around 派生列、混合检索评测命令、mock JDBC/OData、评论/inline edit、细粒度资源版本、对象历史回放、外部配置分支），每项给出 slug 路径与现场证据，避免演示时硬编码 UUID。纯文档更新，无代码/端点变化。
+
 - **阶段 B 生产安全加固：API 安全响应头（2026-12-17）**：
   - 新增 `SecurityHeadersMiddleware`：所有响应（含 4xx/5xx 与 CORS 预检）统一注入 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy` 与受限 `Content-Security-Policy`（保留 Swagger UI 可用）；`app_env=production` 时追加 HSTS（max-age=31536000 + includeSubDomains）。
   - 会话/OIDC flow cookie 已核实为 HttpOnly + SameSite=Lax + 生产 Secure，无需改动。
