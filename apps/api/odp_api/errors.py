@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from odp_api.schemas import ApiModel
 from odp_core.auth import AuthenticationError, AuthorizationError
+from odp_core.i18n import locale_from_header, translate_error
 from odp_core.ids import uuid7
 from odp_db.action_log_object_service import ActionLogNotFound
 from odp_db.api_key_service import ApiKeyServiceError
@@ -340,19 +341,22 @@ def _error_response(
     hint: str | None = None,
     headers: dict[str, str] | None = None,
 ) -> JSONResponse:
+    locale = locale_from_header(request.headers.get("accept-language"))
     body = ErrorEnvelope(
         error=ErrorBody(
             code=code,
-            message=message,
+            message=translate_error(code, message, locale),
             details=details or [],
             request_id=_request_id(request),
             hint=hint,
         )
     )
+    response_headers = dict(headers or {})
+    response_headers["X-Locale"] = locale
     return JSONResponse(
         status_code=status_code,
         content=body.model_dump(by_alias=True, exclude_none=True),
-        headers=headers,
+        headers=response_headers,
     )
 
 

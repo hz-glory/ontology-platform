@@ -32,6 +32,10 @@
 
 ### 本轮已完成
 
+- **阶段 C 五轮：接口错误文案双语（2026-12-18）**：`odp_core.i18n` 提供 `Accept-Language`（zh/en）协商与稳定错误码双语文案目录；API 错误响应按语言返回翻译后的 message 并带 `X-Locale`，未收录动态消息保持原文。无新端点，OpenAPI 256/304。
+  - **验证**：locale 协商/翻译单测 + API 中英文 404 断言；全量 **1009 passed**；ruff/mypy（216 files）/ schema 全绿。
+  - **手册同步**：08 接口错误文案双语节、09 说明、PRD §11.10 与 PROGRESS 同步。
+
 - **阶段 C 四轮：多区域清单贯通（2026-12-18）**：`deploy/private/values.yaml` 新增 `region`，`make private-render` 将其渲染为 API/worker/mcp 的 `ODP_DATA_REGION` 环境、工作负载 `odp.core/region` 标签与 `odp.core/data-region` 注解；渲染器校验小写 slug，非法值拒绝。运维在不同集群分别渲染实现多区域，平台不跨区域复制数据。无新端点，OpenAPI 256/304。
   - **验证**：`make private-render` / `make private-validate` 通过，新增区域渲染与非法值单测；全量 **1007 passed**；ruff/mypy（215 files）/ schema 全绿。
   - **手册同步**：11 私有化部署清单贯通说明、PRD §11.10 与 PROGRESS 同步。
@@ -3232,6 +3236,7 @@ npm run build
 - [x] 阶段 C 自定义域名（2026-12-18：两步验证 + 绝对链接 + 审计，OpenAPI 255/302，全量 1003 passed）
 - [x] 阶段 C 数据驻留与导出护栏（2026-12-18：区域配置 + 409 拦截 + override 审计，OpenAPI 256/304，全量 1006 passed）
 - [x] 阶段 C 多区域清单贯通（2026-12-18：values.region → 容器环境/标签/注解，全量 1007 passed）
+- [x] 阶段 C 接口错误文案双语（2026-12-18：Accept-Language + X-Locale，全量 1009 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

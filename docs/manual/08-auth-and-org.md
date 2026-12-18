@@ -222,6 +222,10 @@ owner/admin 可按租户设置月度用量配额并查看当期用量：`GET /ap
 
 这是计费的**计量基础**，不含 Stripe/发票/多区域计费或 Marketplace；客户合同计费仍由商务流程处理。
 
+## 接口错误文案双语（阶段 C）
+
+REST 错误统一走 `code/message/details` 信封。`Accept-Language: en` 会把已收录的稳定错误码（如 `AUTH_REQUIRED`、`FORBIDDEN`、`NOT_FOUND`、`USAGE_QUOTA_EXCEEDED`、`DATA_RESIDENCY_VIOLATION`、`FUNCTION_CALL_FAILED` 等）切换为英文文案；默认或 `zh` 返回中文。响应头 `X-Locale` 回显实际选用语言；未收录的动态消息（含参数化细节）保持原文，不会丢失诊断信息。这是 i18n 基础，Web 全量界面文案本地化仍是独立工作。
+
 ## 自定义域名（阶段 C）
 
 owner/admin 可用 `GET/POST /api/v1/tenants/{id}/domains` 登记租户访问域名（纯主机名、无 scheme/路径/端口、全局唯一），平台返回一次性验证 token；客户在 DNS 配置 TXT 后由管理员调 `POST .../domains/{domainId}/verify` 并回填 token 完成验证。验证分两步且写 `tenant_domain.added` / `tenant_domain.verified` 审计；平台**不主动发起外部 DNS/HTTP 请求**，符合私有化网络边界。
