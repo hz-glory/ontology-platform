@@ -32,6 +32,11 @@
 
 ### 本轮已完成
 
+- **竞争复审：NVIDIA Auto-Ontology / Databricks Unity Ontology（2026-12）**：
+  - 基于两家 2026-12-16/17 的一手发布稿，生成 [`docs/ontology-competitive-review-2026-12.md`](./ontology-competitive-review-2026-12.md)：定位对照、四工具包/受治理上下文层拆解、与 ODP 现状的 16 项差距矩阵、风险口径。
+  - 结论：ODP 的执行/治理闭环领先；缺口集中在 agent 知识回流、开放格式交换、本体健康度与“仅 schema vs 有本体”对照评测。
+  - 提出未排期候选路线 E1–E6（知识回流+审阅 → 开放交换 → 健康度 → 对照评测 → 自动生成 → 外部 agent 网关），PRD §11.12 增补指引。纯文档更新，无代码变化。
+
 - **阶段 C 五轮：接口错误文案双语（2026-12-18）**：`odp_core.i18n` 提供 `Accept-Language`（zh/en）协商与稳定错误码双语文案目录；API 错误响应按语言返回翻译后的 message 并带 `X-Locale`，未收录动态消息保持原文。无新端点，OpenAPI 256/304。
   - **验证**：locale 协商/翻译单测 + API 中英文 404 断言；全量 **1009 passed**；ruff/mypy（216 files）/ schema 全绿。
   - **手册同步**：08 接口错误文案双语节、09 说明、PRD §11.10 与 PROGRESS 同步。
