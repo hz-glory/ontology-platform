@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **E1 Agent 知识回流与本体草稿审阅（2026-12）**：
+  - 本体包新增 `spec.knowledgePages`（draft/certified + 认证人 + sourceRefs），纳入 schema/校验/模板/Global Branching；迁移 0050 `ontology_feedback`。
+  - `KnowledgePageService`：检索认证定义、提交反馈（审计 + 计数）、贡献 draft（member 角色即可、schema 校验、revision bump、不自动发布）、owner/admin 认证。draft 永不进入运行时本体。
+  - MCP 新增 `ontology_search` / `ontology_submit_feedback` / `ontology_create_page`；REST 新增 4 个操作；制造包加入示例认证知识页。OpenAPI 259/308。
+  - **验证**：PG 端到端（检索/反馈/贡献/认证/拒绝非法 apiName/draft 不进运行时/MCP 工具轨迹）+ API 测试；全量 **1013 passed**；ruff/mypy（219 files）/ schema / alembic check 全绿。
+  - **手册同步**：03 治理知识页、09 端点与计数、10 计数、PRD §11.12 与 PROGRESS 同步。
+
 - **竞争复审：NVIDIA Auto-Ontology / Databricks Unity Ontology（2026-12）**：
   - 基于两家 2026-12-16/17 的一手发布稿，生成 [`docs/ontology-competitive-review-2026-12.md`](./ontology-competitive-review-2026-12.md)：定位对照、四工具包/受治理上下文层拆解、与 ODP 现状的 16 项差距矩阵、风险口径。
   - 结论：ODP 的执行/治理闭环领先；缺口集中在 agent 知识回流、开放格式交换、本体健康度与“仅 schema vs 有本体”对照评测。
@@ -3242,6 +3249,7 @@ npm run build
 - [x] 阶段 C 数据驻留与导出护栏（2026-12-18：区域配置 + 409 拦截 + override 审计，OpenAPI 256/304，全量 1006 passed）
 - [x] 阶段 C 多区域清单贯通（2026-12-18：values.region → 容器环境/标签/注解，全量 1007 passed）
 - [x] 阶段 C 接口错误文案双语（2026-12-18：Accept-Language + X-Locale，全量 1009 passed）
+- [x] E1 Agent 知识回流与草稿审阅（2026-12：MCP 检索/反馈/贡献 + 认证，OpenAPI 259/308，全量 1013 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

@@ -20,6 +20,7 @@ from odp_core.auth import AuthenticationError, AuthorizationError, Principal
 from odp_core.enums import BUILDER_ROLES, GrantScope, Role
 from odp_db.action_service import ActionExecutionView, ActionService
 from odp_db.embedding_service import SemanticSearchService
+from odp_db.knowledge_page_service import KnowledgePageService
 from odp_db.models import AuditEvent, Project
 from odp_db.object_service import (
     ObjectFilter,
@@ -301,6 +302,58 @@ class McpRuntime:
                         },
                     },
                     required=["objectType", "query"],
+                ),
+            ),
+            McpTool(
+                name="ontology_search",
+                title="Search governed business knowledge",
+                description=(
+                    "Retrieve certified business definitions (knowledge pages) from the "
+                    "published ontology. Returns the definition and its source references "
+                    "so answers can cite the same term other agents use."
+                ),
+                input_schema=_schema(
+                    {
+                        "query": {"type": "string", "description": "Business question or term."},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10},
+                    },
+                    required=["query"],
+                ),
+            ),
+            McpTool(
+                name="ontology_submit_feedback",
+                title="Submit knowledge feedback",
+                description=(
+                    "Report whether a retrieved knowledge page was useful. Feedback is "
+                    "audited and shown to FDE stewards; it never changes the ontology directly."
+                ),
+                input_schema=_schema(
+                    {
+                        "apiName": {"type": "string"},
+                        "useful": {"type": "boolean"},
+                        "note": {"type": "string"},
+                    },
+                    required=["apiName", "useful"],
+                ),
+            ),
+            McpTool(
+                name="ontology_create_page",
+                title="Contribute a knowledge draft",
+                description=(
+                    "Create a DRAFT knowledge page from what the agent learned. It is written "
+                    "to the ontology draft only and requires human review/certification before "
+                    "it becomes visible to other agents."
+                ),
+                input_schema=_schema(
+                    {
+                        "apiName": {"type": "string"},
+                        "displayName": {"type": "string"},
+                        "body": {"type": "string"},
+                        "synonyms": {"type": "array", "items": {"type": "string"}},
+                        "source": {"type": "string"},
+                        "sourceRefs": {"type": "array", "items": {"type": "string"}},
+                    },
+                    required=["apiName", "displayName", "body"],
                 ),
             ),
             McpTool(
@@ -1193,6 +1246,65 @@ class McpRuntime:
             "items": [hit.to_dict() for hit in result.items],
         }
 
+    def _ontology_search(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        query = _require_string(arguments, "query")
+        _reject_unknown(arguments, {"query", "limit"})
+        limit = _optional_int(arguments, "limit", default=10)
+        service = KnowledgePageService(self._session)
+        items = service.search(project_id, query, principal, limit=limit)
+        return {"items": items, "total": len(items)}
+
+    def _ontology_submit_feedback(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        api_name = _require_string(arguments, "apiName")
+        useful = arguments.get("useful")
+        if not isinstance(useful, bool):
+            raise McpToolFailure("INVALID_ARGUMENTS", "useful must be a boolean")
+        _reject_unknown(arguments, {"apiName", "useful", "note"})
+        note = arguments.get("note")
+        if note is not None and not isinstance(note, str):
+            raise McpToolFailure("INVALID_ARGUMENTS", "note must be a string")
+        return KnowledgePageService(self._session).submit_feedback(
+            project_id, api_name, useful, note, principal
+        )
+
+    def _ontology_create_page(
+        self,
+        project_id: uuid.UUID,
+        arguments: dict[str, Any],
+        principal: Principal,
+    ) -> dict[str, Any]:
+        _reject_unknown(
+            arguments,
+            {"apiName", "displayName", "body", "synonyms", "source", "sourceRefs"},
+        )
+        api_name = _require_string(arguments, "apiName")
+        display_name = _require_string(arguments, "displayName")
+        body = _require_string(arguments, "body")
+        synonyms = arguments.get("synonyms") or []
+        source_refs = arguments.get("sourceRefs") or []
+        if not isinstance(synonyms, list) or not isinstance(source_refs, list):
+            raise McpToolFailure("INVALID_ARGUMENTS", "synonyms/sourceRefs must be arrays")
+        return KnowledgePageService(self._session).create_page(
+            project_id,
+            api_name=api_name,
+            display_name=display_name,
+            body=body,
+            synonyms=[str(item) for item in synonyms],
+            source=str(arguments["source"]) if isinstance(arguments.get("source"), str) else None,
+            source_refs=[str(item) for item in source_refs],
+            principal=principal,
+        )
+
     def _list_links(
         self,
         project_id: uuid.UUID,
@@ -1708,6 +1820,9 @@ _HANDLERS = {
     "create_object": McpRuntime._create_object,
     "update_object": McpRuntime._update_object,
     "semantic_search": McpRuntime._semantic_search,
+    "ontology_search": McpRuntime._ontology_search,
+    "ontology_submit_feedback": McpRuntime._ontology_submit_feedback,
+    "ontology_create_page": McpRuntime._ontology_create_page,
     "list_links": McpRuntime._list_links,
     "list_actions": McpRuntime._list_actions,
     "describe_action": McpRuntime._describe_action,

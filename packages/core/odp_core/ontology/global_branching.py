@@ -14,6 +14,7 @@ from collections.abc import Iterator, Sequence
 from typing import Any
 
 GLOBAL_COLLECTIONS = (
+    "knowledgePages",
     "objectTypes",
     "actionTypes",
     "queryTypes",

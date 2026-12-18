@@ -284,6 +284,32 @@ class OntologyVersion(TimestampMixin, Base):
     )
 
 
+class OntologyFeedback(TimestampMixin, Base):
+    """Agent feedback about one governed knowledge page."""
+
+    __tablename__ = "ontology_feedback"
+    __table_args__ = (
+        Index("ix_ontology_feedback_project_page", "project_id", "page_api_name", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    page_api_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    useful: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    actor: Mapped[str] = mapped_column(String(255), nullable=False)
+
+
 class ExternalConfig(TimestampMixin, Base):
     """An FDE config-as-code asset outside the ontology pack (app/pipeline)."""
 

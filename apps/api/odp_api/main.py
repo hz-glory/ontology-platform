@@ -43,6 +43,7 @@ from odp_api.routers import (
     impact,
     imports,
     integrations,
+    knowledge_pages,
     kpis,
     mcp,
     multi_source_views,
@@ -164,6 +165,7 @@ OPENAPI_TAGS = [
     {"name": "usage", "description": "Tenant usage metering and quota administration."},
     {"name": "tenant-domains", "description": "Verified tenant custom domains for workspace links."},
     {"name": "data-residency", "description": "Tenant region configuration and export guardrails."},
+    {"name": "knowledge-pages", "description": "Governed ontology knowledge with agent feedback and drafts."},
     {"name": "automations", "description": "FDE-defined conditions that submit governed actions."},
     {"name": "scenarios", "description": "Read-only what-if previews across a filtered object set."},
     {"name": "impact", "description": "Publish-time blast-radius analysis for ontology changes."},
@@ -266,6 +268,7 @@ def create_app() -> FastAPI:
     app.include_router(usage.router)
     app.include_router(tenant_domains.router)
     app.include_router(data_residency.router)
+    app.include_router(knowledge_pages.router)
     app.include_router(functions.router)
     app.include_router(exports.router)
     app.include_router(kpis.router)

@@ -525,6 +525,31 @@
       },
       "additionalProperties": false
     },
+    "knowledgePage": {
+      "type": "object",
+      "required": ["apiName", "displayName", "body", "status"],
+      "properties": {
+        "apiName": { "$ref": "#/$defs/apiName" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "synonyms": {
+          "type": "array",
+          "maxItems": 50,
+          "items": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "uniqueItems": true
+        },
+        "source": { "type": "string", "maxLength": 255 },
+        "sourceRefs": {
+          "type": "array",
+          "maxItems": 50,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "status": { "enum": ["draft", "certified"] },
+        "certifiedBy": { "type": "string", "maxLength": 255 }
+      },
+      "additionalProperties": false
+    },
     "markingPropagation": {
       "type": "object",
       "required": ["apiName", "objectType", "links"],
@@ -1428,6 +1453,11 @@
           "type": "array",
           "maxItems": 200,
           "items": { "$ref": "#/$defs/semanticConcept" }
+        },
+        "knowledgePages": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/knowledgePage" }
         },
         "markingPropagations": {
           "type": "array",

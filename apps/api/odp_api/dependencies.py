@@ -40,6 +40,7 @@ from odp_db.function_service import FunctionService
 from odp_db.impact_service import ImpactService
 from odp_db.import_service import ImportService
 from odp_db.integration_service import IntegrationService
+from odp_db.knowledge_page_service import KnowledgePageService
 from odp_db.kpi_service import KpiService
 from odp_db.mcp_runtime import McpRuntime
 from odp_db.multi_source_view_service import MultiSourceViewService
@@ -372,6 +373,12 @@ def get_data_residency_service(
     return DataResidencyService(session)
 
 
+def get_knowledge_page_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> KnowledgePageService:
+    return KnowledgePageService(session)
+
+
 def get_automation_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> AutomationService:
@@ -559,6 +566,7 @@ ExternalConfigServiceDep = Annotated[ExternalConfigService, Depends(get_external
 UsageServiceDep = Annotated[UsageService, Depends(get_usage_service)]
 TenantDomainServiceDep = Annotated[TenantDomainService, Depends(get_tenant_domain_service)]
 DataResidencyServiceDep = Annotated[DataResidencyService, Depends(get_data_residency_service)]
+KnowledgePageServiceDep = Annotated[KnowledgePageService, Depends(get_knowledge_page_service)]
 AutomationServiceDep = Annotated[AutomationService, Depends(get_automation_service)]
 
 

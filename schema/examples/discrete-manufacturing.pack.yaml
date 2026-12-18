@@ -5442,6 +5442,17 @@ spec:
           path: /suppliers/{supplierId}/quality-scorecard
           scopes: ["supplier:read"]
 
+  # E1: governed knowledge pages that agents can retrieve and contribute drafts to
+  knowledgePages:
+    - apiName: defectSeverityDefinition
+      displayName: 缺陷严重度定义
+      body: "critical 表示影响安全或停产的缺陷；major 影响功能；minor 表示外观轻微缺陷。"
+      synonyms: [缺陷等级, severity, 严重度定义]
+      source: odp-content-team
+      sourceRefs: [Defect.severity]
+      status: certified
+      certifiedBy: odp-content-team
+
   # D11: restricted Python subset (AST whitelist, no I/O/imports/attribute access)
   functions:
     - apiName: defectExposureScore

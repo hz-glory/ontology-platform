@@ -526,6 +526,17 @@ FDE 可从任意**已发布版本**拉出工作分支，在分支上独立编辑
 
 ![本体分支与合并](./images/81-ontology-branches.png)
 
+## 治理知识页（E1）
+
+本体包可声明 `spec.knowledgePages`：带 apiName、displayName、body、synonyms、sourceRefs 与 `status: draft|certified` 的业务定义。只有 certified 页对 agent 可见并参与 `ontology_search`；draft 是 agent 贡献的待审知识，不进入运行时。
+
+- **Agent 检索**：MCP `ontology_search` 返回认证定义与 sourceRefs，回答可引用同一业务术语。
+- **反馈**：`ontology_submit_feedback` 记录有用性与备注，写 `ontology.feedback_submitted` 审计，供 FDE 治理人排序改进；不直接改本体。
+- **贡献**：`ontology_create_page` 只写 draft（member 角色即可），经 schema 校验并 bump draft revision，写 `ontology.page_draft_created` 审计；owner/admin 通过 `POST .../certify` 认证（`ontology.page_certified`）后，经既有 draft → publish 流程发布才对整个组织生效。
+- **分支审阅**：`knowledgePages` 已纳入 Global Branching 的 `globalResources`，变更在分支中标记 added/removed/conflict。
+
+**API**：`GET/POST /api/v1/projects/{id}/knowledge-pages`、`POST .../knowledge-pages/{apiName}/feedback`、`POST .../knowledge-pages/{apiName}/certify`。
+
 ## 发布与版本
 
 - **draft → publish**：一键发布生成不可变版本（version 递增），运行时读取的是已发布索引。

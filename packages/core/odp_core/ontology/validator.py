@@ -122,6 +122,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     explorer_charts = _dict_items(spec.get("explorerCharts"))
     explorer_comparisons = _dict_items(spec.get("explorerComparisons"))
     explorer_pivots = _dict_items(spec.get("explorerPivots"))
+    knowledge_pages = _dict_items(spec.get("knowledgePages"))
     semantic_concepts = _dict_items(spec.get("semanticConcepts"))
     marking_propagations = _dict_items(spec.get("markingPropagations"))
 
@@ -150,6 +151,7 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
         ("explorerCharts", _api_names(explorer_charts)),
         ("explorerComparisons", _api_names(explorer_comparisons)),
         ("explorerPivots", _api_names(explorer_pivots)),
+        ("knowledgePages", _api_names(knowledge_pages)),
         ("semanticConcepts", _api_names(semantic_concepts)),
         ("markingPropagations", _api_names(marking_propagations)),
     ]:
@@ -204,6 +206,19 @@ def validate_pack_semantics(pack: Any) -> ValidationResult:
     object_map = {obj["apiName"]: obj for obj in objects if isinstance(obj.get("apiName"), str)}
     link_map = {item["apiName"]: item for item in links if isinstance(item.get("apiName"), str)}
 
+    for page in knowledge_pages:
+        page_name = page.get("apiName")
+        if not isinstance(page_name, str):
+            continue
+        if page.get("status") == "certified" and not page.get("certifiedBy"):
+            issues.append(
+                _issue(
+                    stage,
+                    "KNOWLEDGE_PAGE_CERTIFIER_REQUIRED",
+                    f"knowledgePage {page_name}: certified pages require certifiedBy",
+                    path=f"knowledgePages.{page_name}",
+                )
+            )
     for concept in semantic_concepts:
         concept_name = concept.get("apiName")
         if not isinstance(concept_name, str):

@@ -21,6 +21,7 @@ from odp_db.auth_service import AuthServiceError
 from odp_db.automation_service import AutomationDisabled, AutomationNotFound
 from odp_db.data_residency_service import DataResidencyError, DataResidencyViolation
 from odp_db.external_config_service import ExternalConfigError
+from odp_db.knowledge_page_service import KnowledgePageError
 from odp_db.multi_source_view_service import MultiSourceViewNotFound
 from odp_db.notification_service import NotificationServiceError
 from odp_db.object_comment_service import InvalidComment
@@ -104,6 +105,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(TenantDomainError, resource_version_error_handler)
     app.add_exception_handler(DataResidencyViolation, usage_error_handler)
     app.add_exception_handler(DataResidencyError, usage_error_handler)
+    app.add_exception_handler(KnowledgePageError, resource_version_error_handler)
     app.add_exception_handler(MultiSourceViewNotFound, domain_error_handler)
     app.add_exception_handler(AutomationNotFound, domain_error_handler)
     app.add_exception_handler(AutomationDisabled, domain_error_handler)
