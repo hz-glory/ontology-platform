@@ -32,6 +32,10 @@
 
 ### 本轮已完成
 
+- **阶段 C 四轮：多区域清单贯通（2026-12-18）**：`deploy/private/values.yaml` 新增 `region`，`make private-render` 将其渲染为 API/worker/mcp 的 `ODP_DATA_REGION` 环境、工作负载 `odp.core/region` 标签与 `odp.core/data-region` 注解；渲染器校验小写 slug，非法值拒绝。运维在不同集群分别渲染实现多区域，平台不跨区域复制数据。无新端点，OpenAPI 256/304。
+  - **验证**：`make private-render` / `make private-validate` 通过，新增区域渲染与非法值单测；全量 **1007 passed**；ruff/mypy（215 files）/ schema 全绿。
+  - **手册同步**：11 私有化部署清单贯通说明、PRD §11.10 与 PROGRESS 同步。
+
 - **阶段 C 三轮：数据驻留与导出护栏（2026-12-18）**：
   - `tenants` 新增 `data_region` / `residency_override`（迁移 0049），部署侧用 `ODP_DATA_REGION` 固定区域；`GET/PUT /api/v1/tenants/{id}/data-residency` 返回合规状态并由 owner/admin 配置，写 `tenant.data_residency_updated` 审计。
   - 项目/租户导出在创建前检查：租户区域与部署区域不一致且无显式 override 时返回 409 `DATA_RESIDENCY_VIOLATION`；未配置区域不启用护栏，行为不变。只做配置与拦截，不跨区域搬运数据。
@@ -3227,6 +3231,7 @@ npm run build
 - [x] 阶段 C 用量计量与配额（2026-12-18：四指标月度配额 + 429 拦截 + 审计，OpenAPI 253/299，全量 1000 passed）
 - [x] 阶段 C 自定义域名（2026-12-18：两步验证 + 绝对链接 + 审计，OpenAPI 255/302，全量 1003 passed）
 - [x] 阶段 C 数据驻留与导出护栏（2026-12-18：区域配置 + 409 拦截 + override 审计，OpenAPI 256/304，全量 1006 passed）
+- [x] 阶段 C 多区域清单贯通（2026-12-18：values.region → 容器环境/标签/注解，全量 1007 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

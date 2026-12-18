@@ -1,5 +1,8 @@
 namespace: odp
 release: odp-core
+# 部署区域；设置后会写入 ODP_DATA_REGION 与 odp.core/region 标签/注解，
+# 与租户 data-residency 配置配合做导出护栏。留空表示不启用。
+region: ""
 image:
   python: odp-python:dev
   web: odp-web:dev

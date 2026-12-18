@@ -34,6 +34,7 @@ make private-validate    # 校验清单结构与 HA 基线
 - 交付前按 [Runbook 第 11 节](../runbook.md#11-容量与长稳基线) 跑一次容量基线（`make benchmark`）与只读长稳（`make soak ARGS="..."`），把报告 JSON 随交付物归档。
 - 升级/回滚窗口前按 [Runbook 第 12 节](../runbook.md#12-升级与回滚演练) 在独立 scratch 库跑 `make upgrade-drill`（`ODP_DRILL_DATABASE_URL` 必填，且不得指向源库），确认迁移 down/up 不丢数据后再动生产库。
 - **数据驻留**：部署时设置 `ODP_DATA_REGION=<区域标识>`，并通过 `GET/PUT /api/v1/tenants/{id}/data-residency` 为每个租户声明 `dataRegion`。两者不一致时，项目/租户导出返回 409 `DATA_RESIDENCY_VIOLATION`；确需跨区域导出时由 owner/admin 显式设置 `override=true`（写审计）。未配置区域时不启用该护栏，行为与之前一致。该能力只做配置与导出拦截，不跨区域搬运数据。
+- **清单贯通**：在 `deploy/private/values.yaml` 设置 `region: <slug>`（留空即不启用）后，`make private-render` 会把 `ODP_DATA_REGION` 写入 API/worker/mcp 容器环境，并给工作负载打 `odp.core/region` 标签与 `odp.core/data-region` 注解；渲染器校验区域为小写 slug，非法值直接报错。多区域部署由运维在不同集群分别渲染，平台不跨区域复制数据。
 
 ## 首次部署
 

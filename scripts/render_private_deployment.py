@@ -9,6 +9,7 @@ HPAs encode the single-customer HA baseline (PRD §11.10 Phase B).
 from __future__ import annotations
 
 import argparse
+import re
 from pathlib import Path
 from typing import Any
 
@@ -25,22 +26,33 @@ def load_values(path: Path) -> dict[str, Any]:
     data = yaml.safe_load(path.read_text())
     if not isinstance(data, dict):
         raise ValueError("values must be a mapping")
+    region = data.get("region", "")
+    if not isinstance(region, str) or (region and not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", region)):
+        raise ValueError("region must be an empty string or a lowercase slug")
     return data
 
 
+def region_of(values: dict[str, Any]) -> str:
+    return str(values.get("region") or "")
+
+
 def labels(values: dict[str, Any], component: str) -> dict[str, str]:
-    return {
+    result = {
         "app.kubernetes.io/name": "odp-core",
         "app.kubernetes.io/instance": str(values["release"]),
         "app.kubernetes.io/component": component,
         "app.kubernetes.io/managed-by": "odp-private-deployment",
     }
+    if region_of(values):
+        result["odp.core/region"] = region_of(values)
+    return result
 
 
 def _env(values: dict[str, Any], component: str) -> list[dict[str, Any]]:
     settings = values["settings"]
     common: list[dict[str, Any]] = [
         {"name": "APP_ENV", "value": "production"},
+        *([{"name": "ODP_DATA_REGION", "value": region_of(values)}] if region_of(values) else []),
         {"name": "AUTH_MODE", "value": str(values["auth"]["mode"])},
         {"name": "LOG_LEVEL", "value": str(values["observability"]["logLevel"])},
         {"name": "SERVICE_NAME", "value": f"{values['observability']['serviceNamePrefix']}-{component}"},
@@ -152,10 +164,17 @@ def _deployment(values: dict[str, Any], component: str) -> dict[str, Any]:
                 "persistentVolumeClaim": {"claimName": values["storage"]["importClaimName"]},
             }
         ]
+    metadata: dict[str, Any] = {
+        "name": f"odp-{component}",
+        "namespace": values["namespace"],
+        "labels": pod_labels,
+    }
+    if region_of(values):
+        metadata["annotations"] = {"odp.core/data-region": region_of(values)}
     return {
         "apiVersion": "apps/v1",
         "kind": "Deployment",
-        "metadata": {"name": f"odp-{component}", "namespace": values["namespace"], "labels": pod_labels},
+        "metadata": metadata,
         "spec": spec,
     }
 

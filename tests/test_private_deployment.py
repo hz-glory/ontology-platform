@@ -55,6 +55,30 @@ def test_workloads_are_ha_and_rolling() -> None:
             assert "readinessProbe" in container and "livenessProbe" in container
 
 
+def test_region_is_rendered_into_env_labels_and_annotations(tmp_path: Path) -> None:
+    values = load_values(DEFAULT_VALUES)
+    values["region"] = "cn-hangzhou"
+    docs = render(values)
+    deployment = docs["10-workloads"][0]
+    assert deployment["metadata"]["annotations"]["odp.core/data-region"] == "cn-hangzhou"
+    assert deployment["metadata"]["labels"]["odp.core/region"] == "cn-hangzhou"
+    env = {
+        item["name"]: item
+        for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+    }
+    assert env["ODP_DATA_REGION"]["value"] == "cn-hangzhou"
+
+    values["region"] = "Bad Region"
+    path = tmp_path / "values.yaml"
+    path.write_text(yaml.safe_dump(values), encoding="utf-8")
+    try:
+        load_values(path)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid region must be rejected")
+
+
 def test_migration_job_and_ingress_and_secrets() -> None:
     docs = _docs()
     migration = docs["02-migrate"][0]
