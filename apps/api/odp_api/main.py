@@ -18,6 +18,7 @@ from odp_api.routers import (
     actions,
     agent,
     agent_eval_experiments,
+    agent_gateway,
     api_keys,
     attachments,
     audit,
@@ -172,6 +173,7 @@ OPENAPI_TAGS = [
     {"name": "ontology-exchange", "description": "Open-format ontology export and draft import."},
     {"name": "ontology-health", "description": "Knowledge usage, feedback and gap insights."},
     {"name": "ontology-eval", "description": "Schema-only vs ontology-grounded A/B evaluation."},
+    {"name": "agent-gateway", "description": "Governed external agent clients, tool allowlists and usage."},
     {"name": "automations", "description": "FDE-defined conditions that submit governed actions."},
     {"name": "scenarios", "description": "Read-only what-if previews across a filtered object set."},
     {"name": "impact", "description": "Publish-time blast-radius analysis for ontology changes."},
@@ -278,6 +280,7 @@ def create_app() -> FastAPI:
     app.include_router(ontology_exchange.router)
     app.include_router(ontology_health.router)
     app.include_router(ontology_eval.router)
+    app.include_router(agent_gateway.router)
     app.include_router(functions.router)
     app.include_router(exports.router)
     app.include_router(kpis.router)

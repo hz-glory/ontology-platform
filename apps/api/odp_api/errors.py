@@ -16,6 +16,7 @@ from odp_core.auth import AuthenticationError, AuthorizationError
 from odp_core.i18n import locale_from_header, translate_error
 from odp_core.ids import uuid7
 from odp_db.action_log_object_service import ActionLogNotFound
+from odp_db.agent_gateway_service import GatewayError
 from odp_db.api_key_service import ApiKeyServiceError
 from odp_db.auth_service import AuthServiceError
 from odp_db.automation_service import AutomationDisabled, AutomationNotFound
@@ -108,6 +109,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(DataResidencyError, usage_error_handler)
     app.add_exception_handler(KnowledgePageError, resource_version_error_handler)
     app.add_exception_handler(ExchangeError, resource_version_error_handler)
+    app.add_exception_handler(GatewayError, usage_error_handler)
     app.add_exception_handler(MultiSourceViewNotFound, domain_error_handler)
     app.add_exception_handler(AutomationNotFound, domain_error_handler)
     app.add_exception_handler(AutomationDisabled, domain_error_handler)

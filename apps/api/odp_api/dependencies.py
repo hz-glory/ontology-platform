@@ -18,6 +18,7 @@ from odp_core.settings import Settings, get_settings
 from odp_db.action_log_object_service import ActionLogObjectService
 from odp_db.action_service import ActionService
 from odp_db.agent_eval_service import AgentEvalService
+from odp_db.agent_gateway_service import AgentGatewayService
 from odp_db.agent_service import AgentService
 from odp_db.api_key_service import ApiKeyService
 from odp_db.approval_delegation_service import ApprovalDelegationService
@@ -400,6 +401,12 @@ def get_ontology_eval_service(
     return OntologyEvalService(session)
 
 
+def get_agent_gateway_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> AgentGatewayService:
+    return AgentGatewayService(session)
+
+
 def get_automation_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> AutomationService:
@@ -591,6 +598,7 @@ KnowledgePageServiceDep = Annotated[KnowledgePageService, Depends(get_knowledge_
 OntologyExchangeServiceDep = Annotated[OntologyExchangeService, Depends(get_ontology_exchange_service)]
 OntologyHealthServiceDep = Annotated[OntologyHealthService, Depends(get_ontology_health_service)]
 OntologyEvalServiceDep = Annotated[OntologyEvalService, Depends(get_ontology_eval_service)]
+AgentGatewayServiceDep = Annotated[AgentGatewayService, Depends(get_agent_gateway_service)]
 AutomationServiceDep = Annotated[AutomationService, Depends(get_automation_service)]
 
 

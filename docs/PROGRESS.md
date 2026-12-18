@@ -32,6 +32,14 @@
 
 ### 本轮已完成
 
+- **收口：演示基线刷新至迁移 0051（2026-12）**：E1–E6 的新表（ontology_feedback / agent_gateway_clients 等）进入演示快照；从旧 dump 恢复到临时库后 `alembic upgrade head`，重新打包 `artifacts/demo-snapshot.dump`（210,474 对象 / 180,474 语义索引行）。`make demo-reset` 实测 31.2s 走快照恢复，恢复后 revision=0051 且各新表齐备。
+
+- **E6 外部 Agent MCP 网关（2026-12）**：
+  - 新增 `agent_gateway_clients`（迁移 0051）与 `AgentGatewayService`：owner/admin 登记客户端名 + 工具白名单，一次性返回 secret（仅存 SHA-256）；invoke 校验密钥/状态/白名单，以只读 viewer 身份调用 MCP runtime，写 `mcp.gateway_call` 审计并更新 lastUsedAt；客户端列表带调用总数与按工具计数。
+  - 新增 3 个 REST 操作，OpenAPI 265/315。
+  - **验证**：PG（注册/错误密钥拒绝/白名单拒绝/成功调用与用量统计）+ API 测试；全量 **1028 passed**；ruff/mypy（231 files）/ schema / alembic check 全绿。
+  - **手册同步**：09 外部 Agent 网关与工具清单、10 计数、PRD §11.12 与 PROGRESS 同步。
+
 - **E5 从 DDL + 查询历史 + 映射自动生成草稿（2026-12）**：
   - `OntologyAssistService.suggest` 新增 `query_history` / `mapping_hints` 输入：重复 ≥2 次的业务词与映射字段名生成概念词条候选与指标定义知识页草稿，每条附 `evidence`（来源类型/词/次数）；产出仍为可 diff 的 draft，不自动发布。
   - API 的 `assist/suggest` 请求支持 `queryHistory` / `mappingHints`；无新端点，OpenAPI 263/312。
@@ -3278,6 +3286,7 @@ npm run build
 - [x] E3 本体健康度与缺口洞察（2026-12：使用/反馈/草稿派生建议，OpenAPI 262/311，全量 1020 passed）
 - [x] E4 本体对照评测（2026-12：schema-only vs grounded A/B + CLI，OpenAPI 263/312，全量 1024 passed）
 - [x] E5 DDL+查询历史+映射自动草稿（2026-12：概念/指标定义候选带来源证据，全量 1025 passed）
+- [x] E6 外部 Agent MCP 网关（2026-12：密钥/白名单/审计/用量，OpenAPI 265/315）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

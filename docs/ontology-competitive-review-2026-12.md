@@ -175,4 +175,4 @@ E6 可并行（复用 E1 的 MCP 工具）
 ## 6. 与既有文档的关系
 
 - 本文是对 [`ontology-platform-parity-review-2026-11-29.md`](./ontology-platform-parity-review-2026-11-29.md) 的**增量复审**，不是替代；Palantir 部分结论仍有效。
-- Optimization 路线 E1–E6 是新的候选路线，未写入 `odp-prd.md` 的已排期范围；启动前需按用户口径确认优先级。
+- Optimization 路线 E1–E6 **已于 2026-12 全部交付**（知识回流与审阅、开放交换、健康度、对照评测、自动草稿、外部 agent 网关）；详见 `odp-prd.md` §11.12 与 `docs/PROGRESS.md`。未追清单保持不变。

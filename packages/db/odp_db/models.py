@@ -284,6 +284,37 @@ class OntologyVersion(TimestampMixin, Base):
     )
 
 
+class AgentGatewayClient(TimestampMixin, Base):
+    """A governed external agent client allowed to call a subset of MCP tools."""
+
+    __tablename__ = "agent_gateway_clients"
+    __table_args__ = (
+        UniqueConstraint("project_id", "name", name="uq_agent_gateway_project_name"),
+        Index("ix_agent_gateway_project", "project_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    secret_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    allowed_tools: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="active", server_default="active"
+    )
+    created_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class OntologyFeedback(TimestampMixin, Base):
     """Agent feedback about one governed knowledge page."""
 

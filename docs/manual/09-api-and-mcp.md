@@ -4,7 +4,7 @@
 
 ## OpenAPI 文档与交互式调试
 
-API 遵循 **OpenAPI 3.1** 规范，当前 **263 个路径 / 312 个操作**全部自动生成文档。错误响应支持中英文：客户端传 `Accept-Language: en`（或 `zh`）即可切换稳定错误码的文案，响应带 `X-Locale`；未收录的动态消息保持原文（[08](./08-auth-and-org.md#接口错误文案双语)）。（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
+API 遵循 **OpenAPI 3.1** 规范，当前 **265 个路径 / 315 个操作**全部自动生成文档。错误响应支持中英文：客户端传 `Accept-Language: en`（或 `zh`）即可切换稳定错误码的文案，响应带 `X-Locale`；未收录的动态消息保持原文（[08](./08-auth-and-org.md#接口错误文案双语)）。（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
 
 - **Swagger UI**：<http://localhost:8000/docs> —— 按功能分组浏览、在线调试、查看请求/响应 schema：
 
@@ -53,6 +53,7 @@ API 遵循 **OpenAPI 3.1** 规范，当前 **263 个路径 / 312 个操作**全�
 | **开放格式交换** | `GET /api/v1/projects/{id}/ontology/exchange/export?format=ossie\|turtle`、`POST .../ontology/exchange/import` | [03](./03-ontology-modeling.md) |
 | **本体健康度** | `GET /api/v1/projects/{id}/ontology-health` | [03](./03-ontology-modeling.md) |
 | **本体对照评测** | `POST /api/v1/projects/{id}/ontology-eval`（CLI：`scripts/ontology_eval.py`） | [03](./03-ontology-modeling.md) |
+| **外部 Agent 网关** | `GET/POST /api/v1/projects/{id}/agent-gateway/clients`、`POST .../agent-gateway/invoke` | [09](./09-api-and-mcp.md#外部-agent-网关e6) |
 | **外部配置全局分支** | `GET/POST /api/v1/projects/{id}/external-configs`、`GET /api/v1/projects/{id}/ontology/branches/{branchId}/external-plan`、`POST .../external-plan/review` | [03](./03-ontology-modeling.md) |
 | **用量与配额** | `GET /api/v1/tenants/{id}/usage`、`GET/PUT /api/v1/tenants/{id}/usage-quota` | [08](./08-auth-and-org.md) |
 | **自定义域名** | `GET/POST /api/v1/tenants/{id}/domains`、`POST .../domains/{domainId}/verify` | [08](./08-auth-and-org.md) |
@@ -259,7 +260,7 @@ assert hmac.compare_digest(expected, request.headers["X-ODP-Signature"])
 - **认证**：生产模式用 `X-API-Key`（Settings · 开发者创建）或 `Authorization: Bearer <session token>`；开发模式为 development owner。`llms.txt` 提供模型/人可读的工具说明。
 - **工具目录（Web/REST）**：`GET /api/v1/projects/{id}/mcp/tools` 返回当前项目可见的工具及参数 schema——先查目录再调用，避免猜工具名。
 
-静态工具共 18 个（其中 6 个 builder profile 工具），按权限动态可见：
+静态工具共 21 个（其中 6 个 builder profile 工具），按权限动态可见：
 
 | 类别 | 工具 | 说明 |
 | --- | --- | --- |
@@ -267,6 +268,7 @@ assert hmac.compare_digest(expected, request.headers["X-ODP-Signature"])
 | 对象读取 | `query_objects`、`get_object`、`list_links` | 按本体字段筛选对象实例、按主键取详情、查关系 |
 | 检索 | `semantic_search` | 混合语义检索（概念扩展 + RRF 融合向量/BM25，默认 `mode=hybrid`），回答带对象引用；`mode` 可选 `vector`/`bm25`；索引需先按本章「语义索引」建立 |
 | 治理只读 | `get_action_execution`、`list_audit_events` | 查执行状态与审计轨迹 |
+| 知识回流（E1） | `ontology_search`、`ontology_submit_feedback`、`ontology_create_page` | 检索认证知识页、提交审计反馈、只写 draft 的知识贡献（需人工认证发布） |
 | 数据录入 | `create_object`、`update_object` | 必填 `objectType`、属性 `data`、幂等键 `idempotencyKey`；更新另需 `primaryKey` 与 `expectedRevision` 乐观锁。与 REST 共用 service 层（角色门、校验、审计一致），写 `mcp.tool_called` 审计；`data:write` scope 的 API Key 可录数据但不能执行动作（需 `write`） |
 | 动作 | 每个启用的动作类型一个工具 | 名称取 `projections.mcp.toolName`，未配置时取动作 API 名的 snake_case（如 `approve_refund`）；仅 `projections.mcp.enabled=true` 的动作会暴露。提交后进入与人工完全相同的审批状态机——**Agent 没有审批工具，不能自批**（见 [05](./05-actions-governance.md)） |
 | Builder profile | `get_ontology_draft`、`update_ontology_draft`、`validate_ontology_draft`、`diff_ontology_draft`、`submit_publish_proposal`、`list_publish_proposals` | 仅 builder+ 角色、持 `ontology:write` scope 的 API Key 或 `ontology:write_draft` 支持授权的调用方可见。读写草稿、做 schema/语义/兼容性校验与 diff，并把草稿提交为**待客户审批的发布提案**；**没有 `publish` 工具**——Agent 可以改本体但不能自行发布 |
@@ -274,6 +276,10 @@ assert hmac.compare_digest(expected, request.headers["X-ODP-Signature"])
 > 注意：`query_objects` 是**对象实例筛选工具**，不是 SQL 查询类型；SQL/聚合查询类型是独立的 REST 能力（见下节）。
 
 MCP 是平台接入企业 AI 栈的桥梁：Claude、Cursor 或自建 Agent 都能通过它读写本体数据、发起受治理的动作。Agent/Copilot 复用同一套运行时，因此工具清单、权限与审计完全一致。
+
+## 外部 Agent 网关（E6）
+
+不把 ODP 的 API Key 直接交给外部 agent。owner/admin 用 `POST /api/v1/projects/{id}/agent-gateway/clients` 登记客户端名与工具白名单，响应**一次性返回** clientId 与 secret（仅存 SHA-256）。外部 agent 调 `POST .../agent-gateway/invoke` 并附 clientId/secret/tool/arguments；平台校验密钥、状态与工具白名单，以只读 viewer 身份调用 MCP runtime，写 `mcp.gateway_call` 审计并更新 lastUsedAt。`GET .../agent-gateway/clients` 列出客户端、调用总数与按工具计数，便于安全团队查看使用与收敛白名单。写工具与动作仍需走带 scope/审批的人类或 API Key 路径，网关默认只读。
 
 ## 查询类型（Query Types）
 
