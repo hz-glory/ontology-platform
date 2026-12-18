@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **E4 “仅 schema vs 有本体”对照评测（2026-12）**：
+  - `OntologyEvalService` 对固定问题集跑两种检索：baseline 仅用已发布对象类型/属性名，grounded 额外用认证知识页与概念词条；逐题报告两组证据、命中分、delta 与 improved/regressed，并给出均值与门禁。
+  - 新增示例套件 `schema/examples/ontology-eval.yaml`、CLI `scripts/ontology_eval.py`（slug 解析、报告归档 artifacts）与 `POST /projects/{id}/ontology-eval`。OpenAPI 263/312。
+  - **验证**：suite loader + PG（有本体组分数提升/改进列表）+ API 测试；全量 **1024 passed**；ruff/mypy（228 files）/ schema 全绿。
+  - **手册同步**：03 本体对照评测、09 端点与计数、10 计数、PRD §11.12 与 PROGRESS 同步。
+
 - **E3 本体健康度与知识缺口洞察（2026-12）**：
   - `OntologyHealthService` 从现有审计与反馈派生认证/草稿页与概念数、检索次数、逐页引用/有用/无用计数，输出低使用、否定反馈、待审草稿与缺概念四类建议；`ontology_search` 写 `ontology.page_retrieved` 审计作为使用信号。只读，不改本体；明确引用≠正确性。
   - 新增 `GET /projects/{id}/ontology-health`，OpenAPI 262/311。
@@ -3264,6 +3270,7 @@ npm run build
 - [x] E1 Agent 知识回流与草稿审阅（2026-12：MCP 检索/反馈/贡献 + 认证，OpenAPI 259/308，全量 1013 passed）
 - [x] E2 本体开放格式交换（2026-12：Ossie YAML + RDF/OWL Turtle 子集，OpenAPI 261/310，全量 1017 passed）
 - [x] E3 本体健康度与缺口洞察（2026-12：使用/反馈/草稿派生建议，OpenAPI 262/311，全量 1020 passed）
+- [x] E4 本体对照评测（2026-12：schema-only vs grounded A/B + CLI，OpenAPI 263/312，全量 1024 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

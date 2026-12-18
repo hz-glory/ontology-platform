@@ -1,0 +1,18 @@
+apiVersion: odp.eval/v1alpha1
+kind: OntologyEvalSuite
+metadata:
+  name: ontology-grounding-baseline
+  description: Schema-only vs ontology-grounded retrieval cases for the manufacturing demo.
+cases:
+  - id: defect-severity
+    question: 什么是 defects 的 critical severity 定义？
+    expectedPages: [defectSeverityDefinition]
+    expectedConcepts: []
+  - id: supplier-risk
+    question: supplier risk 的定义是什么？
+    expectedPages: []
+    expectedConcepts: [supplierRiskConcept]
+  - id: revenue-definition
+    question: net revenue 如何计算？
+    expectedPages: [revenueDefinition]
+    expectedConcepts: []

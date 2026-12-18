@@ -537,6 +537,10 @@ FDE 可从任意**已发布版本**拉出工作分支，在分支上独立编辑
 
 **API**：`GET/POST /api/v1/projects/{id}/knowledge-pages`、`POST .../knowledge-pages/{apiName}/feedback`、`POST .../knowledge-pages/{apiName}/certify`。
 
+### 本体对照评测（E4）
+
+`POST /api/v1/projects/{id}/ontology-eval`（或 `uv run python scripts/ontology_eval.py`，按 slug 解析项目）对同一问题集跑两次：baseline 只拿已发布对象类型/属性名作为上下文，grounded 额外拿认证知识页与业务概念词条。报告逐题给出两组检索证据、命中分、delta 与 `improved`/`regressed` 列表，并在固定模型/库/问题口径下给出均值。示例套件 `schema/examples/ontology-eval.yaml`。这是**检索证据命中**评测，不是端到端模型准确率；答对与否仍需 golden eval。
+
 ### 本体健康度（E3）
 
 `GET /api/v1/projects/{id}/ontology-health` 从已有审计与反馈派生 FDE 视角的运营指标：认证/草稿知识页数、概念数、检索次数、反馈数、逐页引用/有用/无用计数，以及建议列表（从未被检索的认证页、收到否定反馈的页、待审草稿、缺少概念词条）。引用次数**只代表使用量不代表正确性**，应与 golden eval 准确率并列解读；该接口只读，不写本体。

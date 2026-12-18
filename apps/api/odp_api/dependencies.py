@@ -55,6 +55,7 @@ from odp_db.object_view_service import ObjectViewService
 from odp_db.oidc_service import OidcService
 from odp_db.ontology_assist_service import OntologyAssistService
 from odp_db.ontology_branch_service import OntologyBranchService
+from odp_db.ontology_eval_service import OntologyEvalService
 from odp_db.ontology_exchange_service import OntologyExchangeService
 from odp_db.ontology_health_service import OntologyHealthService
 from odp_db.ontology_service import OntologyService
@@ -393,6 +394,12 @@ def get_ontology_health_service(
     return OntologyHealthService(session)
 
 
+def get_ontology_eval_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> OntologyEvalService:
+    return OntologyEvalService(session)
+
+
 def get_automation_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> AutomationService:
@@ -583,6 +590,7 @@ DataResidencyServiceDep = Annotated[DataResidencyService, Depends(get_data_resid
 KnowledgePageServiceDep = Annotated[KnowledgePageService, Depends(get_knowledge_page_service)]
 OntologyExchangeServiceDep = Annotated[OntologyExchangeService, Depends(get_ontology_exchange_service)]
 OntologyHealthServiceDep = Annotated[OntologyHealthService, Depends(get_ontology_health_service)]
+OntologyEvalServiceDep = Annotated[OntologyEvalService, Depends(get_ontology_eval_service)]
 AutomationServiceDep = Annotated[AutomationService, Depends(get_automation_service)]
 
 
