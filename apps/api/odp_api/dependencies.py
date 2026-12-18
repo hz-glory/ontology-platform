@@ -55,6 +55,7 @@ from odp_db.object_view_service import ObjectViewService
 from odp_db.oidc_service import OidcService
 from odp_db.ontology_assist_service import OntologyAssistService
 from odp_db.ontology_branch_service import OntologyBranchService
+from odp_db.ontology_exchange_service import OntologyExchangeService
 from odp_db.ontology_service import OntologyService
 from odp_db.outbox_service import OutboxService
 from odp_db.overlay_service import OverlayService
@@ -379,6 +380,12 @@ def get_knowledge_page_service(
     return KnowledgePageService(session)
 
 
+def get_ontology_exchange_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> OntologyExchangeService:
+    return OntologyExchangeService(session)
+
+
 def get_automation_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> AutomationService:
@@ -567,6 +574,7 @@ UsageServiceDep = Annotated[UsageService, Depends(get_usage_service)]
 TenantDomainServiceDep = Annotated[TenantDomainService, Depends(get_tenant_domain_service)]
 DataResidencyServiceDep = Annotated[DataResidencyService, Depends(get_data_residency_service)]
 KnowledgePageServiceDep = Annotated[KnowledgePageService, Depends(get_knowledge_page_service)]
+OntologyExchangeServiceDep = Annotated[OntologyExchangeService, Depends(get_ontology_exchange_service)]
 AutomationServiceDep = Annotated[AutomationService, Depends(get_automation_service)]
 
 

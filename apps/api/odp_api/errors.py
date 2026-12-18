@@ -28,6 +28,7 @@ from odp_db.object_comment_service import InvalidComment
 from odp_db.object_explorer_service import ExplorerPanelNotFound
 from odp_db.object_history_service import ObjectHistoryError
 from odp_db.object_inline_edit_service import InlineEditInvalid
+from odp_db.ontology_exchange_service import ExchangeError
 from odp_db.ontology_service import OntologyServiceError
 from odp_db.resource_version_service import ResourceVersionError
 from odp_db.revert_service import RevertServiceError
@@ -106,6 +107,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(DataResidencyViolation, usage_error_handler)
     app.add_exception_handler(DataResidencyError, usage_error_handler)
     app.add_exception_handler(KnowledgePageError, resource_version_error_handler)
+    app.add_exception_handler(ExchangeError, resource_version_error_handler)
     app.add_exception_handler(MultiSourceViewNotFound, domain_error_handler)
     app.add_exception_handler(AutomationNotFound, domain_error_handler)
     app.add_exception_handler(AutomationDisabled, domain_error_handler)

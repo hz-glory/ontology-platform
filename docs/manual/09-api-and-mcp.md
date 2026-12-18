@@ -4,7 +4,7 @@
 
 ## OpenAPI 文档与交互式调试
 
-API 遵循 **OpenAPI 3.1** 规范，当前 **259 个路径 / 308 个操作**全部自动生成文档。错误响应支持中英文：客户端传 `Accept-Language: en`（或 `zh`）即可切换稳定错误码的文案，响应带 `X-Locale`；未收录的动态消息保持原文（[08](./08-auth-and-org.md#接口错误文案双语)）。（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
+API 遵循 **OpenAPI 3.1** 规范，当前 **261 个路径 / 310 个操作**全部自动生成文档。错误响应支持中英文：客户端传 `Accept-Language: en`（或 `zh`）即可切换稳定错误码的文案，响应带 `X-Locale`；未收录的动态消息保持原文（[08](./08-auth-and-org.md#接口错误文案双语)）。（另有 2 个不进入 schema 的内部指标端点）。可用 `GET /openapi.json` 自行核对数量：
 
 - **Swagger UI**：<http://localhost:8000/docs> —— 按功能分组浏览、在线调试、查看请求/响应 schema：
 
@@ -50,6 +50,7 @@ API 遵循 **OpenAPI 3.1** 规范，当前 **259 个路径 / 308 个操作**全�
 | **细粒度资源版本** | `GET /api/v1/projects/{id}/resource-versions/{kind}/{apiName}`、`POST .../{kind}/{apiName}/diff`、`POST .../{kind}/{apiName}/rollback` | [03](./03-ontology-modeling.md) |
 | **对象历史快照** | `GET /api/v1/projects/{id}/objects/{type}/{key}/history`、`GET .../history/snapshot?revision=..&at=..`、`GET .../history/export?format=json\|csv` | [04](./04-object-data.md) |
 | **治理知识页** | `GET/POST /api/v1/projects/{id}/knowledge-pages`、`POST .../knowledge-pages/{apiName}/feedback`、`POST .../knowledge-pages/{apiName}/certify` | [03](./03-ontology-modeling.md) |
+| **开放格式交换** | `GET /api/v1/projects/{id}/ontology/exchange/export?format=ossie\|turtle`、`POST .../ontology/exchange/import` | [03](./03-ontology-modeling.md) |
 | **外部配置全局分支** | `GET/POST /api/v1/projects/{id}/external-configs`、`GET /api/v1/projects/{id}/ontology/branches/{branchId}/external-plan`、`POST .../external-plan/review` | [03](./03-ontology-modeling.md) |
 | **用量与配额** | `GET /api/v1/tenants/{id}/usage`、`GET/PUT /api/v1/tenants/{id}/usage-quota` | [08](./08-auth-and-org.md) |
 | **自定义域名** | `GET/POST /api/v1/tenants/{id}/domains`、`POST .../domains/{domainId}/verify` | [08](./08-auth-and-org.md) |
