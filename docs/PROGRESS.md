@@ -32,6 +32,8 @@
 
 ### 本轮已完成
 
+- **明确不追特性的逐项理由（2026-12）**：新增 [`docs/exclusion-rationale.md`](./exclusion-rationale.md)，依据 PRD §0.3/§2.3/§11.9A/§11.11D，对 13 类排除项逐条给出原决策、不追原因、替代方案与重新评估条件，并归纳产品定位/治理确定性/部署成本/商业方向四类判断标准与统一重评门槛。PRD §11.12 增补指引。纯文档更新。
+
 - **剩余特性优先级排序（2026-12）**：新增 [`docs/remaining-feature-prioritization.md`](./remaining-feature-prioritization.md)。建议 P0 = 无障碍合规 / 移动端现场适配 / 跨类型对象集组合；P1 = 时序插值降采样 / Web 全量英文 i18n / 地理甘特流程挖掘；P2 = 完整 RDF-OWL 推理 / Marketplace；并列出明确排除清单（流式索引、原生连接器、搭建器、图算法、Agent Builder 等）。纯文档更新，无代码/端点变化。
 
 - **收口：演示基线刷新至迁移 0051（2026-12）**：E1–E6 的新表（ontology_feedback / agent_gateway_clients 等）进入演示快照；从旧 dump 恢复到临时库后 `alembic upgrade head`，重新打包 `artifacts/demo-snapshot.dump`（210,474 对象 / 180,474 语义索引行）。`make demo-reset` 实测 31.2s 走快照恢复，恢复后 revision=0051 且各新表齐备。

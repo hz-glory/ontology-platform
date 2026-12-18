@@ -2799,6 +2799,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - 结论：ODP 在“动作事务 / 审批 / 写回 / CBAC / 版本与分支 / 私有化交付”上领先；主要缺口在“agent 知识回流、本体即代码 API、RDF/OWL/Ossie 交换、本体健康度、仅 schema vs 有本体的对照评测”。
 - 候选路线 **E1–E6**（知识回流与审阅 → 开放交换 → 健康度 → 对照评测 → 自动生成 → 外部 agent 网关）**已全部完成（2026-12）**，全量 1028 passed，OpenAPI 265/315，迁移头 0051_agent_gateway。不追低代码搭建器、图算法、GPU 分析栈、lakehouse 重引擎与 Marketplace。
 - **剩余特性排序**：见 [`docs/remaining-feature-prioritization.md`](./docs/remaining-feature-prioritization.md)；建议 P0 = 无障碍合规 / 移动端适配 / 跨类型对象集组合，P1 = 时序插值 / Web i18n / 地理甘特流程挖掘，P2 = 完整 RDF/OWL / Marketplace；排除清单维持不变。
+- **排除项逐项理由**：见 [`docs/exclusion-rationale.md`](./docs/exclusion-rationale.md)，按产品定位/治理确定性/部署成本/商业方向四类标准解释，并给出重新评估门槛。
 - **E1 交付**：`knowledgePages`（draft/certified）+ `ontology_feedback`（迁移 0050）+ MCP `ontology_search`/`ontology_submit_feedback`/`ontology_create_page` + 4 个 REST 操作；draft 不进运行时，认证后经 draft→publish 生效。OpenAPI 259/308。
 - **E2 交付**：`OntologyExchangeService` 导出 Ossie 兼容 YAML / RDF-OWL Turtle 子集，导入只写 draft 并写审计；2 个 REST 操作。OpenAPI 261/310。
 - **E3 交付**：`OntologyHealthService` 从审计/反馈派生使用量、逐页统计与四类缺口建议；`GET /projects/{id}/ontology-health`。OpenAPI 262/311。
