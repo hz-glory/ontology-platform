@@ -95,6 +95,8 @@ class OntologyAssistService:
         *,
         ddl: str | None = None,
         tables: list[dict[str, Any]] | None = None,
+        query_history: list[str] | None = None,
+        mapping_hints: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         require_role(principal, BUILDER_ROLES)
         project = self.session.get(Project, project_id)
@@ -110,6 +112,13 @@ class OntologyAssistService:
                 "applicable": False,
             }
         spec = self._build_spec(parsed_tables)
+        evidence = self._build_knowledge_suggestions(
+            spec, query_history or [], mapping_hints or []
+        )
+        if evidence.get("semanticConcepts"):
+            spec["semanticConcepts"] = evidence["semanticConcepts"]
+        if evidence.get("knowledgePages"):
+            spec["knowledgePages"] = evidence["knowledgePages"]
         validation = validate_pack_semantics({"spec": spec})
         suggestions = self._suggestions(parsed_tables, spec)
         pack = {
@@ -133,6 +142,7 @@ class OntologyAssistService:
             "warnings": [issue.to_dict() for issue in validation.issues],
             "applicable": validation.ok,
             "sourceTables": len(parsed_tables),
+            "evidence": evidence["evidence"],
         }
 
     def apply(
@@ -178,6 +188,84 @@ class OntologyAssistService:
     # ------------------------------------------------------------------
     # Parsing and drafting
     # ------------------------------------------------------------------
+    def _build_knowledge_suggestions(
+        self,
+        spec: dict[str, Any],
+        query_history: list[str],
+        mapping_hints: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Derive concept/metric drafts with source evidence from usage signals."""
+
+        object_types = [
+            item.get("apiName")
+            for item in (spec.get("objectTypes") or [])
+            if isinstance(item, dict) and isinstance(item.get("apiName"), str)
+        ]
+        if not object_types:
+            return {"semanticConcepts": [], "knowledgePages": [], "evidence": []}
+        default_type = str(object_types[0])
+
+        counts: dict[str, int] = {}
+        for question in query_history:
+            if not isinstance(question, str):
+                continue
+            for term in set(re.findall(r"[A-Za-z][A-Za-z0-9_-]{2,}", question.lower())):
+                counts[term] = counts.get(term, 0) + 1
+        mapping_terms: list[str] = []
+        for hint in mapping_hints:
+            if not isinstance(hint, dict):
+                continue
+            for key in ("propertyName", "columnName", "property", "column"):
+                value = hint.get(key)
+                if isinstance(value, str) and len(value) > 2:
+                    mapping_terms.append(value)
+
+        concepts: list[dict[str, Any]] = []
+        evidence: list[dict[str, Any]] = []
+        for term, count in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
+            if count < 2:
+                continue
+            api_name = _camel(term)
+            concepts.append(
+                {
+                    "apiName": api_name,
+                    "displayName": term.replace("_", " ").title(),
+                    "description": f"从查询历史推导（出现 {count} 次）",
+                    "terms": [term],
+                    "objectType": default_type,
+                }
+            )
+            evidence.append({"kind": "query_history", "term": term, "count": count})
+        for term in dict.fromkeys(mapping_terms):
+            api_name = _camel(term)
+            if any(item["apiName"] == api_name for item in concepts):
+                continue
+            concepts.append(
+                {
+                    "apiName": api_name,
+                    "displayName": term.replace("_", " ").title(),
+                    "description": "从字段映射推导",
+                    "terms": [term],
+                    "objectType": default_type,
+                }
+            )
+            evidence.append({"kind": "mapping", "term": term, "count": 1})
+
+        pages: list[dict[str, Any]] = []
+        for item in concepts[:10]:
+            pages.append(
+                {
+                    "apiName": f"{item['apiName']}MetricDefinition",
+                    "displayName": f"{item['displayName']} 定义",
+                    "body": f"{item['description']}；待 FDE 确认业务口径。",
+                    "synonyms": [item["terms"][0]],
+                    "source": "ontology-assist",
+                    "sourceRefs": [default_type],
+                    "status": "draft",
+                }
+            )
+        return {"semanticConcepts": concepts[:50], "knowledgePages": pages, "evidence": evidence[:100]}
+
     def _parse_tables(
         self, ddl: str | None, tables: list[dict[str, Any]] | None
     ) -> list[dict[str, Any]]:

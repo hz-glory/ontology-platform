@@ -2802,6 +2802,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - **E2 交付**：`OntologyExchangeService` 导出 Ossie 兼容 YAML / RDF-OWL Turtle 子集，导入只写 draft 并写审计；2 个 REST 操作。OpenAPI 261/310。
 - **E3 交付**：`OntologyHealthService` 从审计/反馈派生使用量、逐页统计与四类缺口建议；`GET /projects/{id}/ontology-health`。OpenAPI 262/311。
 - **E4 交付**：`OntologyEvalService` + 示例套件 + CLI + `POST /projects/{id}/ontology-eval`，固定问题/库/模型口径下对比 schema-only 与本体检索证据命中，报告改进/退化。OpenAPI 263/312。
+- **E5 交付**：`OntologyAssistService.suggest` 接受 queryHistory/mappingHints，生成带 evidence 的概念/指标定义草稿；不自动发布。OpenAPI 不变。
 
 ---
 

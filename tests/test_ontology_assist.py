@@ -54,6 +54,24 @@ class _FakeSession:
         return object()
 
 
+def test_query_history_and_mapping_produce_evidence_backed_drafts() -> None:
+    result = OntologyAssistService(_FakeSession()).suggest(
+        uuid.uuid4(),
+        OWNER,
+        ddl=DDL,
+        query_history=["revenue by supplier", "revenue last month", "revenue by region"],
+        mapping_hints=[{"propertyName": "supplierRisk", "columnName": "risk_tier"}],
+    )
+    assert result["applicable"] is True
+    concepts = result["spec"]["semanticConcepts"]
+    assert any(item["apiName"] == "revenue" for item in concepts)
+    assert any(item["apiName"] == "supplierrisk" for item in concepts)
+    assert any(item["kind"] == "query_history" for item in result["evidence"])
+    pages = result["spec"]["knowledgePages"]
+    assert pages and all(page["status"] == "draft" for page in pages)
+    assert validate_pack_document(result["pack"]).ok  # type: ignore[attr-defined]
+
+
 def test_parse_ddl_into_valid_pack() -> None:
     result = OntologyAssistService(_FakeSession()).suggest(
         uuid.uuid4(), OWNER, ddl=DDL

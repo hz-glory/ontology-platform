@@ -21,6 +21,8 @@ router = APIRouter(
 class SuggestRequest(BaseModel):
     ddl: str | None = Field(default=None, max_length=200_000)
     tables: list[dict[str, Any]] | None = None
+    queryHistory: list[str] = Field(default_factory=list, max_length=200)
+    mappingHints: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
 
 
 class ApplyRequest(BaseModel):
@@ -39,7 +41,12 @@ def suggest(
     service: OntologyAssistServiceDep,
 ) -> dict[str, Any]:
     return service.suggest(
-        project_id, principal, ddl=body.ddl, tables=body.tables
+        project_id,
+        principal,
+        ddl=body.ddl,
+        tables=body.tables,
+        query_history=body.queryHistory,
+        mapping_hints=body.mappingHints,
     )
 
 

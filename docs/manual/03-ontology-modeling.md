@@ -502,6 +502,8 @@ spec:
 
 FDE 可把现有 DDL 或表结构直接交给平台生成可审阅的本体草稿：「Ontology · AI 建模」页粘贴 `CREATE TABLE` 语句，或调用 API 传 `tables` 结构。提取器确定性解析表名、列、类型、主键与外键，生成对象类型、属性与外键关系（snake_case 自动转 lowerCamel / PascalCase），并给出逐条建议与置信度。
 
+E5 起可附加 `queryHistory`（历史问题）与 `mappingHints`（字段映射）作为来源信号：重复出现 ≥2 次的业务词与映射字段名生成带 `evidence`（来源类型/词/次数）的概念词条候选与指标定义知识页草稿；产出仍是 draft，需 FDE 审阅认证与发布，不绕过现有流程。
+
 - 产出是**完整 pack 草稿**，可直接 diff、逐条人工覆盖；`applicable=false` 时说明存在校验问题，先修输入。
 - `POST /api/v1/projects/{id}/ontology/assist/apply` 在 FDE 审核后把 pack 写入当前 draft（带 `If-Match` revision），写 `ontology.assist_applied` 审计；**不会自动发布**。
 - 不做 OCR/VLM 文档抽取，也不取代 FDE 判断；模型网关只用于可选润色，核心抽取与校验离线可用。

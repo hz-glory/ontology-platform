@@ -33,6 +33,8 @@ class FakeService:
         *,
         ddl: str | None = None,
         tables: list[dict[str, Any]] | None = None,
+        query_history: list[str] | None = None,
+        mapping_hints: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         return {"applicable": True, "sourceTables": 1, "pack": {"spec": {}}}
 

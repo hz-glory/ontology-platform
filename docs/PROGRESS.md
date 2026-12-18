@@ -32,6 +32,12 @@
 
 ### 本轮已完成
 
+- **E5 从 DDL + 查询历史 + 映射自动生成草稿（2026-12）**：
+  - `OntologyAssistService.suggest` 新增 `query_history` / `mapping_hints` 输入：重复 ≥2 次的业务词与映射字段名生成概念词条候选与指标定义知识页草稿，每条附 `evidence`（来源类型/词/次数）；产出仍为可 diff 的 draft，不自动发布。
+  - API 的 `assist/suggest` 请求支持 `queryHistory` / `mappingHints`；无新端点，OpenAPI 263/312。
+  - **验证**：单测（证据字段、概念与草稿生成、pack 通过 schema + 语义校验）+ API 测试；全量 **1025 passed**；ruff/mypy（228 files）/ schema 全绿。
+  - **手册同步**：03 AI 建模节、PRD §11.12 与 PROGRESS 同步。
+
 - **E4 “仅 schema vs 有本体”对照评测（2026-12）**：
   - `OntologyEvalService` 对固定问题集跑两种检索：baseline 仅用已发布对象类型/属性名，grounded 额外用认证知识页与概念词条；逐题报告两组证据、命中分、delta 与 improved/regressed，并给出均值与门禁。
   - 新增示例套件 `schema/examples/ontology-eval.yaml`、CLI `scripts/ontology_eval.py`（slug 解析、报告归档 artifacts）与 `POST /projects/{id}/ontology-eval`。OpenAPI 263/312。
@@ -3271,6 +3277,7 @@ npm run build
 - [x] E2 本体开放格式交换（2026-12：Ossie YAML + RDF/OWL Turtle 子集，OpenAPI 261/310，全量 1017 passed）
 - [x] E3 本体健康度与缺口洞察（2026-12：使用/反馈/草稿派生建议，OpenAPI 262/311，全量 1020 passed）
 - [x] E4 本体对照评测（2026-12：schema-only vs grounded A/B + CLI，OpenAPI 263/312，全量 1024 passed）
+- [x] E5 DDL+查询历史+映射自动草稿（2026-12：概念/指标定义候选带来源证据，全量 1025 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 
