@@ -269,7 +269,11 @@ def _project_link(session: Session, project: Project, suffix: str) -> str | None
     tenant = session.get(Tenant, project.tenant_id)
     if tenant is None:
         return None
-    return f"/w/{tenant.slug}/p/{project.slug}/{suffix}"
+    from odp_db.tenant_domain_service import verified_domain
+
+    base = verified_domain(session, project.tenant_id)
+    path = f"/w/{tenant.slug}/p/{project.slug}/{suffix}"
+    return f"{base}{path}" if base else path
 
 
 def _requester_recipients(execution: ActionExecution) -> list[uuid.UUID | None]:

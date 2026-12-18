@@ -70,6 +70,7 @@ from odp_db.semantic_runtime_service import SemanticRuntimeService
 from odp_db.session import get_session
 from odp_db.supply_risk_service import SupplyRiskService
 from odp_db.support_grant_service import SupportGrantService
+from odp_db.tenant_domain_service import TenantDomainService
 from odp_db.tenant_service import TenantService
 from odp_db.timeseries_service import TimeSeriesService
 from odp_db.usage_service import UsageService
@@ -358,6 +359,12 @@ def get_usage_service(
     return UsageService(session)
 
 
+def get_tenant_domain_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> TenantDomainService:
+    return TenantDomainService(session)
+
+
 def get_automation_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> AutomationService:
@@ -543,6 +550,7 @@ ResourceVersionServiceDep = Annotated[ResourceVersionService, Depends(get_resour
 ObjectHistoryServiceDep = Annotated[ObjectHistoryService, Depends(get_object_history_service)]
 ExternalConfigServiceDep = Annotated[ExternalConfigService, Depends(get_external_config_service)]
 UsageServiceDep = Annotated[UsageService, Depends(get_usage_service)]
+TenantDomainServiceDep = Annotated[TenantDomainService, Depends(get_tenant_domain_service)]
 AutomationServiceDep = Annotated[AutomationService, Depends(get_automation_service)]
 
 

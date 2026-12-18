@@ -222,6 +222,12 @@ owner/admin 可按租户设置月度用量配额并查看当期用量：`GET /ap
 
 这是计费的**计量基础**，不含 Stripe/发票/多区域计费或 Marketplace；客户合同计费仍由商务流程处理。
 
+## 自定义域名（阶段 C）
+
+owner/admin 可用 `GET/POST /api/v1/tenants/{id}/domains` 登记租户访问域名（纯主机名、无 scheme/路径/端口、全局唯一），平台返回一次性验证 token；客户在 DNS 配置 TXT 后由管理员调 `POST .../domains/{domainId}/verify` 并回填 token 完成验证。验证分两步且写 `tenant_domain.added` / `tenant_domain.verified` 审计；平台**不主动发起外部 DNS/HTTP 请求**，符合私有化网络边界。
+
+只有 `verified` 的域名会被用于生成绝对链接：通知中心、审批提醒等原本的 `/w/{tenant}/{project}/...` 相对路径会变成 `https://<verified-domain>/w/...`；未配置或未验证时保持相对路径，行为不变。
+
 ---
 
 回到[手册目录](./README.md)。

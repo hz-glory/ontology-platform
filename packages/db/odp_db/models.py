@@ -51,6 +51,28 @@ class Tenant(TimestampMixin, Base):
     )
 
 
+class TenantDomain(TimestampMixin, Base):
+    """A verified custom host used to build absolute workspace links."""
+
+    __tablename__ = "tenant_domains"
+    __table_args__ = (UniqueConstraint("domain", name="uq_tenant_domains_domain"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    domain: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending", server_default="pending"
+    )
+    verification_token: Mapped[str] = mapped_column(String(64), nullable=False)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(255), nullable=False)
+
+
 class UsageQuota(TimestampMixin, Base):
     """Monthly usage limits for one tenant (metering foundation for billing)."""
 

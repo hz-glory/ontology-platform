@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **阶段 C 次轮：自定义域名（2026-12-18）**：
+  - 新增 `tenant_domains`（迁移 0048）与 `TenantDomainService`：owner/admin 登记纯主机名（全局唯一），生成一次性验证 token；客户在 DNS 配 TXT 后由管理员回填 token 完成验证，写 `tenant_domain.added`/`verified` 审计。平台不主动发起外部 DNS/HTTP 请求。
+  - 只有 verified 域名用于绝对链接：通知/审批等 `/w/...` 相对路径变为 `https://<domain>/w/...`；未配置/未验证时行为不变。
+  - 新增 3 个 REST 操作，OpenAPI 255/302。
+  - **验证**：PG（非法域名拒绝、注册/验证/token 不匹配、绝对链接切换）+ API 测试；全量 **1003 passed**；ruff/mypy（212 files）/ schema / alembic check 全绿。
+  - **手册同步**：08 自定义域名节、09 端点与计数、10 计数、PRD §11.10 与 PROGRESS 同步。
+
 - **阶段 C 首轮：用量计量与配额（2026-12-18）**：
   - 新增 `usage_quotas` / `usage_counters`（迁移 0047）与 `UsageService`：按租户设置自然月配额，计量 `api_requests` / `object_writes` / `action_executions` / `semantic_searches`；未配置配额的租户不写计数行，行为不变。
   - 对象写入、动作执行、语义检索在写入/查询前检查配额；API 请求由 `UsageMiddleware` 计量（带 project→tenant 缓存）。超限返回 429 `USAGE_QUOTA_EXCEEDED`（metric/limit/period），`enforcement=false` 只计量不拦截；幂等重放不重复计数，事务回滚不留用量。
@@ -3211,6 +3218,7 @@ npm run build
 - [x] 阶段 B API 安全响应头加固（2026-12-17：统一安全头 + 生产 HSTS，全量 972 passed）
 - [x] D11 受限 Python 子集沙箱（2026-12-17：AST 白名单解释器 + 版本化审计，非任意代码，全量 995 passed）
 - [x] 阶段 C 用量计量与配额（2026-12-18：四指标月度配额 + 429 拦截 + 审计，OpenAPI 253/299，全量 1000 passed）
+- [x] 阶段 C 自定义域名（2026-12-18：两步验证 + 绝对链接 + 审计，OpenAPI 255/302，全量 1003 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 

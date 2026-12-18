@@ -2654,6 +2654,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 - N3 明确不做：接口继承与接口级动作约束、属性格式表达式的任意代码执行、typeGroups 的 overlay patch。
 - N4 明确不做：真实流式索引（Flink/Kafka）、SAP/Salesforce 原生连接器、跨记录 `unique` 规则的自动判定。
 - N5 明确不做：OCR/VLM 文档抽取（需外部模型）、Agent Builder/Manager、真实提供方的 LLM-as-judge 回归评测。
+- **阶段 C 次轮：自定义域名（2026-12-18）**：`tenant_domains`（迁移 0048）+ 服务提供 owner/admin 登记、一次性 token、管理员确认 TXT 的两步验证与审计；平台不主动发起 DNS/HTTP 请求。verified 域名用于把通知/审批的相对链接升级为绝对链接，未配置时行为不变。新增 3 个 REST 操作。OpenAPI 255/302。
 - **阶段 C 首轮：用量计量与配额（2026-12-18）**：`usage_quotas`/`usage_counters`（迁移 0047）+ `UsageService` 提供按租户自然月配额与四项指标计量；对象写入/动作执行/语义检索/API 请求在写入前检查，超限 429 `USAGE_QUOTA_EXCEEDED`，`enforcement=false` 只计量不拦截。未配置配额时零计数写入、行为不变；幂等重放不重复计数。新增 3 个 REST 操作与配额变更审计。OpenAPI 253/299。
 - **D11 受限 Python 子集函数沙箱（2026-12-17）**：`restricted_python` 用 AST 白名单解释器实现确定性表达式（无 eval/exec，拒绝导入/属性/循环/推导式/I/O，节点/深度/求值预算与有限性检查）；`functions.language` 支持 `python-restricted`，审计记录 language/runtimeVersion，制造包含示例函数。写操作仍走动作契约，未放宽任意代码边界。无新端点，OpenAPI 251/296。
 - **阶段 B API 安全响应头加固（2026-12-17）**：`SecurityHeadersMiddleware` 对所有响应（含错误/CORS 预检）统一注入 nosniff / DENY framing / Referrer-Policy / Permissions-Policy / 受限 CSP；production 追加 HSTS。会话与 OIDC flow cookie 已核实 HttpOnly + SameSite=Lax + 生产 Secure。无新端点，OpenAPI 251/296。
@@ -2737,7 +2738,7 @@ R4 可复用既有：FDE 提案（§9.85）、发布提案/版本、审计导出
 |---|---|---|---|
 | **A. 已知边界完善** | 消除 §11.9 C 组中影响生产可用性的限制 | 按优先级逐轮：① CBAC 沿关联对象/AI 工具输出传播 + 单元格级标记（✅ 2026-12-10）；② 外部副作用自动撤回/补偿（✅ 2026-12-10）；③ API Key 的 `ontology:write_draft` builder scope（✅ 2026-12-10）；④ 语义索引增量重建（✅ 2026-12-10）；⑤ staged writes 只读预览（✅ 2026-12-10）；⑥ 多源视图黄金记录写回（✅ 2026-12-10）；⑦ 实体解析置信度模型（✅ 2026-12-11）；⑧ Object Explorer pivot（✅ 2026-12-11）；⑨ OSDK 正式分发通道（✅ 2026-12-11）；⑩ Global Branching（✅ 2026-12-11）。纯产品深度项（⑧–⑩）排在私有化必需项之后 | 每项有实现、PG/API 测试、手册与 §11.9 C 组状态更新 |
 | **B. 单客户私有化生产可用** | 可交付、可运维、可恢复、可观测 | K8s 清单渲染 + HA 基线（✅ 2026-12-11）、备份/恢复演练（✅ 2026-12-11）；容量规划、Prometheus/Grafana 监控与告警路由（✅ 2026-12-11）、SLO/Runbook（✅ 2026-12-11）、生产认证与安全加固（多跳 markings 自动继承 ✅ 2026-12-14；API 安全响应头 + 生产 HSTS ✅ 2026-12-17）、升级与回滚手册（演练 ✅ 2026-12-14）、长稳（soak）与容量基线（✅ 2026-12-14） | 在私有化目标环境完成一次完整部署→恢复→升级→回滚演练；监控告警可用；Runbook 覆盖 10 个运维场景；三轮彩排仍全绿 |
-| **C. SaaS 化** | 多租户规模化与商业化 | 计费/用量配额（计量基础 ✅ 2026-12-18）、自定义域名、多区域与数据驻留、英文 i18n、移动端、无障碍、Marketplace/生态 | A/B 已完成，按此顺序推进 |
+| **C. SaaS 化** | 多租户规模化与商业化 | 计费/用量配额（计量基础 ✅ 2026-12-18）、自定义域名（✅ 2026-12-18）、多区域与数据驻留、英文 i18n、移动端、无障碍、Marketplace/生态 | A/B 已完成，按此顺序推进 |
 
 阶段 A 优先级说明：①–④直接影响单客户生产环境的**安全合规、误操作恢复、自动化身份与检索性能**，先做；⑤–⑦提升一致性体验；⑧–⑩属产品深度扩展，可在私有化验收后按客户需求启动。
 

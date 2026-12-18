@@ -72,6 +72,7 @@ from odp_api.routers import (
     semantic,
     semantic_runtime,
     supply_risk,
+    tenant_domains,
     tenants,
     timeseries,
     usage,
@@ -160,6 +161,7 @@ OPENAPI_TAGS = [
     {"name": "object-history", "description": "Read-only object snapshots from audit, point-in-time diff and export."},
     {"name": "external-configs", "description": "FDE app/pipeline config assets and global branch review."},
     {"name": "usage", "description": "Tenant usage metering and quota administration."},
+    {"name": "tenant-domains", "description": "Verified tenant custom domains for workspace links."},
     {"name": "automations", "description": "FDE-defined conditions that submit governed actions."},
     {"name": "scenarios", "description": "Read-only what-if previews across a filtered object set."},
     {"name": "impact", "description": "Publish-time blast-radius analysis for ontology changes."},
@@ -260,6 +262,7 @@ def create_app() -> FastAPI:
     app.include_router(object_history.router)
     app.include_router(external_configs.router)
     app.include_router(usage.router)
+    app.include_router(tenant_domains.router)
     app.include_router(functions.router)
     app.include_router(exports.router)
     app.include_router(kpis.router)
