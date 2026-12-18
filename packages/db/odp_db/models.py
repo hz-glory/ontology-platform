@@ -45,6 +45,10 @@ class Tenant(TimestampMixin, Base):
     locale: Mapped[str] = mapped_column(
         String(16), nullable=False, default="en", server_default="en"
     )
+    data_region: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    residency_override: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     projects: Mapped[list[Project]] = relationship(
         back_populates="tenant", cascade="all, delete-orphan"

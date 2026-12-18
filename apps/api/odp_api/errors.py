@@ -18,6 +18,7 @@ from odp_db.action_log_object_service import ActionLogNotFound
 from odp_db.api_key_service import ApiKeyServiceError
 from odp_db.auth_service import AuthServiceError
 from odp_db.automation_service import AutomationDisabled, AutomationNotFound
+from odp_db.data_residency_service import DataResidencyError, DataResidencyViolation
 from odp_db.external_config_service import ExternalConfigError
 from odp_db.multi_source_view_service import MultiSourceViewNotFound
 from odp_db.notification_service import NotificationServiceError
@@ -100,6 +101,8 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(UsageQuotaExceeded, usage_error_handler)
     app.add_exception_handler(UsageError, usage_error_handler)
     app.add_exception_handler(TenantDomainError, resource_version_error_handler)
+    app.add_exception_handler(DataResidencyViolation, usage_error_handler)
+    app.add_exception_handler(DataResidencyError, usage_error_handler)
     app.add_exception_handler(MultiSourceViewNotFound, domain_error_handler)
     app.add_exception_handler(AutomationNotFound, domain_error_handler)
     app.add_exception_handler(AutomationDisabled, domain_error_handler)

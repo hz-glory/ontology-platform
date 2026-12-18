@@ -26,6 +26,7 @@ from odp_core.auth import Principal, require_role
 from odp_core.enums import MANAGER_ROLES
 from odp_core.ids import uuid7
 from odp_db.audit_service import CSV_COLUMNS
+from odp_db.data_residency_service import DataResidencyService
 from odp_db.models import (
     AuditEvent,
     ExportJob,
@@ -102,6 +103,7 @@ class ExportService:
             raise ProjectNotFound(project_id)
         if principal.tenant_id is not None and project.tenant_id != principal.tenant_id:
             raise ProjectNotFound(project_id)
+        DataResidencyService(self.session).assert_export_allowed(project.tenant_id)
         return self._create(
             scope="project",
             tenant_id=project.tenant_id,
@@ -116,6 +118,7 @@ class ExportService:
             raise TenantNotFound("tenant not found")
         if not principal.is_development and principal.tenant_id != tenant_id:
             raise TenantNotFound("tenant not found")
+        DataResidencyService(self.session).assert_export_allowed(tenant.id)
         return self._create(
             scope="tenant",
             tenant_id=tenant.id,

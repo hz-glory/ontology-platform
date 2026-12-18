@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     auth_mode: Literal["none", "dev", "jwt"] = "none"
 
     database_url: str = "postgresql+psycopg://odp:odp@localhost:5432/odp"
+    # Deployment region used by data-residency checks; empty means unspecified
+    # and disables enforcement until the operator pins a region.
+    data_region: str = ""
 
     public_web_url: str = "http://localhost:3000"
     public_api_url: str = "http://localhost:8000"

@@ -26,6 +26,7 @@ from odp_db.audit_retention_service import AuditRetentionService
 from odp_db.audit_service import AuditService
 from odp_db.auth_service import AuthService
 from odp_db.automation_service import AutomationService
+from odp_db.data_residency_service import DataResidencyService
 from odp_db.derived_materialization_service import DerivedMaterializationService
 from odp_db.document_intelligence_service import DocumentIntelligenceService
 from odp_db.embedding_service import SemanticSearchService
@@ -365,6 +366,12 @@ def get_tenant_domain_service(
     return TenantDomainService(session)
 
 
+def get_data_residency_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> DataResidencyService:
+    return DataResidencyService(session)
+
+
 def get_automation_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> AutomationService:
@@ -551,6 +558,7 @@ ObjectHistoryServiceDep = Annotated[ObjectHistoryService, Depends(get_object_his
 ExternalConfigServiceDep = Annotated[ExternalConfigService, Depends(get_external_config_service)]
 UsageServiceDep = Annotated[UsageService, Depends(get_usage_service)]
 TenantDomainServiceDep = Annotated[TenantDomainService, Depends(get_tenant_domain_service)]
+DataResidencyServiceDep = Annotated[DataResidencyService, Depends(get_data_residency_service)]
 AutomationServiceDep = Annotated[AutomationService, Depends(get_automation_service)]
 
 

@@ -24,6 +24,7 @@ from odp_api.routers import (
     audit_retention,
     auth,
     automations,
+    data_residency,
     delegations,
     derived,
     dev,
@@ -162,6 +163,7 @@ OPENAPI_TAGS = [
     {"name": "external-configs", "description": "FDE app/pipeline config assets and global branch review."},
     {"name": "usage", "description": "Tenant usage metering and quota administration."},
     {"name": "tenant-domains", "description": "Verified tenant custom domains for workspace links."},
+    {"name": "data-residency", "description": "Tenant region configuration and export guardrails."},
     {"name": "automations", "description": "FDE-defined conditions that submit governed actions."},
     {"name": "scenarios", "description": "Read-only what-if previews across a filtered object set."},
     {"name": "impact", "description": "Publish-time blast-radius analysis for ontology changes."},
@@ -263,6 +265,7 @@ def create_app() -> FastAPI:
     app.include_router(external_configs.router)
     app.include_router(usage.router)
     app.include_router(tenant_domains.router)
+    app.include_router(data_residency.router)
     app.include_router(functions.router)
     app.include_router(exports.router)
     app.include_router(kpis.router)

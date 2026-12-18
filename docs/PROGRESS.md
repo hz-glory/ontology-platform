@@ -32,6 +32,13 @@
 
 ### 本轮已完成
 
+- **阶段 C 三轮：数据驻留与导出护栏（2026-12-18）**：
+  - `tenants` 新增 `data_region` / `residency_override`（迁移 0049），部署侧用 `ODP_DATA_REGION` 固定区域；`GET/PUT /api/v1/tenants/{id}/data-residency` 返回合规状态并由 owner/admin 配置，写 `tenant.data_residency_updated` 审计。
+  - 项目/租户导出在创建前检查：租户区域与部署区域不一致且无显式 override 时返回 409 `DATA_RESIDENCY_VIOLATION`；未配置区域不启用护栏，行为不变。只做配置与拦截，不跨区域搬运数据。
+  - 新增 2 个 REST 操作，OpenAPI 256/304。
+  - **验证**：PG（区域校验、合规报告、导出拦截与 override 放行）+ API 测试；全量 **1006 passed**；ruff/mypy（215 files）/ schema / alembic check 全绿。
+  - **手册同步**：11 私有化部署、09 端点与计数、10 计数、PRD §11.10 与 PROGRESS 同步。
+
 - **阶段 C 次轮：自定义域名（2026-12-18）**：
   - 新增 `tenant_domains`（迁移 0048）与 `TenantDomainService`：owner/admin 登记纯主机名（全局唯一），生成一次性验证 token；客户在 DNS 配 TXT 后由管理员回填 token 完成验证，写 `tenant_domain.added`/`verified` 审计。平台不主动发起外部 DNS/HTTP 请求。
   - 只有 verified 域名用于绝对链接：通知/审批等 `/w/...` 相对路径变为 `https://<domain>/w/...`；未配置/未验证时行为不变。
@@ -3219,6 +3226,7 @@ npm run build
 - [x] D11 受限 Python 子集沙箱（2026-12-17：AST 白名单解释器 + 版本化审计，非任意代码，全量 995 passed）
 - [x] 阶段 C 用量计量与配额（2026-12-18：四指标月度配额 + 429 拦截 + 审计，OpenAPI 253/299，全量 1000 passed）
 - [x] 阶段 C 自定义域名（2026-12-18：两步验证 + 绝对链接 + 审计，OpenAPI 255/302，全量 1003 passed）
+- [x] 阶段 C 数据驻留与导出护栏（2026-12-18：区域配置 + 409 拦截 + override 审计，OpenAPI 256/304，全量 1006 passed）
 
 **P2 — 规模化/商业化（非功能与商业化项，按用户口径不计入功能缺口）**
 
