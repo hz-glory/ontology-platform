@@ -537,6 +537,10 @@ FDE 可从任意**已发布版本**拉出工作分支，在分支上独立编辑
 
 **API**：`GET/POST /api/v1/projects/{id}/knowledge-pages`、`POST .../knowledge-pages/{apiName}/feedback`、`POST .../knowledge-pages/{apiName}/certify`。
 
+### 本体健康度（E3）
+
+`GET /api/v1/projects/{id}/ontology-health` 从已有审计与反馈派生 FDE 视角的运营指标：认证/草稿知识页数、概念数、检索次数、反馈数、逐页引用/有用/无用计数，以及建议列表（从未被检索的认证页、收到否定反馈的页、待审草稿、缺少概念词条）。引用次数**只代表使用量不代表正确性**，应与 golden eval 准确率并列解读；该接口只读，不写本体。
+
 ### 开放格式交换（E2）
 
 `GET /api/v1/projects/{id}/ontology/exchange/export?format=ossie|turtle` 从已发布本体确定性导出：Ossie 兼容 YAML（concepts + mappings）与 RDF/OWL Turtle 子集（owl:Class / DatatypeProperty / ObjectProperty、skos:Concept/altLabel）。`POST .../ontology/exchange/import` 接受两种格式，只把可支持的资源（知识页、概念词条）写入当前 draft，经过 pack schema + 语义校验并 bump revision，写 `ontology.external_imported` 审计；**不直接发布、不修改已发布版本**。不实现完整 OWL 推理，导入格式为本文记录的子集。

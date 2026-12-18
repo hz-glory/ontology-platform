@@ -57,6 +57,7 @@ from odp_api.routers import (
     ontology_assist,
     ontology_branches,
     ontology_exchange,
+    ontology_health,
     outbox,
     overlay,
     projects,
@@ -168,6 +169,7 @@ OPENAPI_TAGS = [
     {"name": "data-residency", "description": "Tenant region configuration and export guardrails."},
     {"name": "knowledge-pages", "description": "Governed ontology knowledge with agent feedback and drafts."},
     {"name": "ontology-exchange", "description": "Open-format ontology export and draft import."},
+    {"name": "ontology-health", "description": "Knowledge usage, feedback and gap insights."},
     {"name": "automations", "description": "FDE-defined conditions that submit governed actions."},
     {"name": "scenarios", "description": "Read-only what-if previews across a filtered object set."},
     {"name": "impact", "description": "Publish-time blast-radius analysis for ontology changes."},
@@ -272,6 +274,7 @@ def create_app() -> FastAPI:
     app.include_router(data_residency.router)
     app.include_router(knowledge_pages.router)
     app.include_router(ontology_exchange.router)
+    app.include_router(ontology_health.router)
     app.include_router(functions.router)
     app.include_router(exports.router)
     app.include_router(kpis.router)

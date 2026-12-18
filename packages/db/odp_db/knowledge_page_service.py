@@ -117,7 +117,28 @@ class KnowledgePageService:
                 payload["score"] = score
                 scored.append((score, payload))
         scored.sort(key=lambda item: (-item[0], str(item[1]["apiName"])))
-        return [payload for _, payload in scored[:limit]]
+        results = [payload for _, payload in scored[:limit]]
+        if results:
+            project = self._project(project_id, principal)
+            self.session.add(
+                AuditEvent(
+                    id=uuid7(),
+                    tenant_id=project.tenant_id,
+                    project_id=project.id,
+                    actor_type=(
+                        principal.actor_type.value
+                        if hasattr(principal.actor_type, "value")
+                        else str(principal.actor_type)
+                    ),
+                    actor_id=principal.actor_id,
+                    event_type="ontology.page_retrieved",
+                    resource_type="knowledge_page",
+                    resource_id=str(results[0]["apiName"]),
+                    event_metadata={"pages": [item["apiName"] for item in results]},
+                )
+            )
+            self.session.commit()
+        return results
 
     def submit_feedback(
         self,
